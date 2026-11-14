@@ -20,7 +20,8 @@
     "scripts/build-public-release.mjs",
     "scripts/check-public-boundary.mjs",
     "scripts/refuse-direct-publish.mjs",
-    "test/**/*.test.mjs"
+    "test/**/*.test.mjs",
+    "test/call-counter-child.ts"
   ],
   "ignorePatterns": [
     "src/profile/schema/profile-validator.generated.ts",
