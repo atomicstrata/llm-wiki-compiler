@@ -31,6 +31,7 @@ import {
   resolveAtlasCloudBaseURLFromEnv,
 } from "../providers/atlascloud.js";
 import { RuncrateProvider } from "../providers/runcrate.js";
+import { MorseProvider } from "../providers/morse.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -128,6 +129,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getAtlasCloudProvider();
     case "runcrate":
       return getRuncrateProvider();
+    case "morse":
+      return getMorseProvider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -187,7 +190,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -252,6 +255,17 @@ function getRuncrateProvider(): RuncrateProvider {
     );
   }
   return new RuncrateProvider(getModelForProvider("runcrate"), apiKey);
+}
+
+function getMorseProvider(): MorseProvider {
+  const apiKey = readOptionalEnv("MORSE_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Morse provider requires MORSE_API_KEY environment variable.\n" +
+      "  Set it with: export MORSE_API_KEY=your_key",
+    );
+  }
+  return new MorseProvider(getModelForProvider("morse"), apiKey);
 }
 
 function getAnthropicProvider(): AnthropicProvider {
@@ -319,6 +333,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse",
   );
 }

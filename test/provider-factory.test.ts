@@ -14,7 +14,8 @@ import { OllamaProvider } from "../src/providers/ollama.js";
 import { MiniMaxProvider } from "../src/providers/minimax.js";
 import { AtlasCloudProvider } from "../src/providers/atlascloud.js";
 import { RuncrateProvider } from "../src/providers/runcrate.js";
-import { ATLASCLOUD_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
+import { MorseProvider } from "../src/providers/morse.js";
+import { ATLASCLOUD_BASE_URL, MORSE_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
 import { OrcaRouterProvider } from "../src/providers/orcarouter.js";
 
 const TEST_SETTINGS_PATH_ENV = "LLMWIKI_CLAUDE_SETTINGS_PATH";
@@ -73,6 +74,7 @@ describe("getProvider", () => {
     delete process.env.ATLAS_CLOUD_BASE_URL;
     delete process.env.ORCAROUTER_API_KEY;
     delete process.env.RUNCRATE_API_KEY;
+    delete process.env.MORSE_API_KEY;
 
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
@@ -214,6 +216,38 @@ describe("getProvider", () => {
     process.env.LLMWIKI_PROVIDER = "runcrate";
 
     expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.runcrate);
+  });
+
+  it("returns MorseProvider when LLMWIKI_PROVIDER=morse", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+    process.env.MORSE_API_KEY = "morse-test-key";
+
+    const provider = getProvider();
+
+    expect(provider).toBeInstanceOf(MorseProvider);
+    expect(Reflect.get(provider, "model")).toBe(PROVIDER_MODELS.morse);
+    expectClientBaseURL(provider, "client", MORSE_BASE_URL);
+  });
+
+  it("honors LLMWIKI_MODEL for the morse provider", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+    process.env.MORSE_API_KEY = "morse-test-key";
+    process.env.LLMWIKI_MODEL = "deepseek-ai/deepseek-v4.1-flash-uncensored";
+
+    expect(Reflect.get(getProvider(), "model")).toBe("deepseek-ai/deepseek-v4.1-flash-uncensored");
+    expect(resolveActiveModelId()).toBe("deepseek-ai/deepseek-v4.1-flash-uncensored");
+  });
+
+  it("throws when MORSE_API_KEY is absent for morse provider", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+
+    expect(() => getProvider()).toThrow("MORSE_API_KEY");
+  });
+
+  it("resolves the Morse default model", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+
+    expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.morse);
   });
 
   it("returns OrcaRouterProvider when LLMWIKI_PROVIDER=orcarouter", () => {

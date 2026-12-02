@@ -33,6 +33,7 @@ const { setEnv, restore } = createEnvSnapshot([
   "VOYAGE_API_KEY",
   "ANTHROPIC_API_KEY",
   "RUNCRATE_API_KEY",
+  "MORSE_API_KEY",
 ]);
 
 afterEach(restore);
@@ -101,20 +102,28 @@ describe("ensureProviderAvailable — the default path stays soft", () => {
   });
 });
 
-describe("runcrate chat provider — embeddings need their own backend", () => {
-  it("rejects the default configuration before a refresh can consume retry attempts", () => {
-    setEnv({ LLMWIKI_PROVIDER: "runcrate", RUNCRATE_API_KEY: "k" });
-    expect(() => ensureCompileProviderAvailable()).toThrow(/LLMWIKI_EMBEDDING_PROVIDER/);
-    expect(() => ensureProviderAvailable()).toThrow(/LLMWIKI_EMBEDDING_PROVIDER/);
-  });
+/** Chat-only gateway providers whose embed() fails closed, with the key each one needs. */
+const CHAT_ONLY_GATEWAYS = [
+  { provider: "runcrate", keyVar: "RUNCRATE_API_KEY" },
+  { provider: "morse", keyVar: "MORSE_API_KEY" },
+] as const;
 
-  it("accepts disabled embeddings and an explicit supported backend", () => {
-    setEnv({ LLMWIKI_PROVIDER: "runcrate", RUNCRATE_API_KEY: "k", LLMWIKI_EMBEDDINGS: "off" });
-    expect(() => ensureCompileProviderAvailable()).not.toThrow();
-    setEnv({ LLMWIKI_PROVIDER: "runcrate", RUNCRATE_API_KEY: "k", LLMWIKI_EMBEDDINGS: undefined, LLMWIKI_EMBEDDING_PROVIDER: "ollama" });
-    expect(() => ensureCompileProviderAvailable()).not.toThrow();
+for (const { provider, keyVar } of CHAT_ONLY_GATEWAYS) {
+  describe(`${provider} chat provider — embeddings need their own backend`, () => {
+    it("rejects the default configuration before a refresh can consume retry attempts", () => {
+      setEnv({ LLMWIKI_PROVIDER: provider, [keyVar]: "k" });
+      expect(() => ensureCompileProviderAvailable()).toThrow(/LLMWIKI_EMBEDDING_PROVIDER/);
+      expect(() => ensureProviderAvailable()).toThrow(/LLMWIKI_EMBEDDING_PROVIDER/);
+    });
+
+    it("accepts disabled embeddings and an explicit supported backend", () => {
+      setEnv({ LLMWIKI_PROVIDER: provider, [keyVar]: "k", LLMWIKI_EMBEDDINGS: "off" });
+      expect(() => ensureCompileProviderAvailable()).not.toThrow();
+      setEnv({ LLMWIKI_PROVIDER: provider, [keyVar]: "k", LLMWIKI_EMBEDDINGS: undefined, LLMWIKI_EMBEDDING_PROVIDER: "ollama" });
+      expect(() => ensureCompileProviderAvailable()).not.toThrow();
+    });
   });
-});
+}
 
 describe("ensureCompileProviderAvailable — disabled refreshes", () => {
   it("accepts codex-agent without an embedding backend", () => {
