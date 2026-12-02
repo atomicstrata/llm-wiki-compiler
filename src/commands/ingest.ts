@@ -6,7 +6,9 @@
  * markdown file with YAML frontmatter in the sources/ directory.
  *
  * Source type is persisted in frontmatter under the `sourceType` key for
- * downstream tooling and human readers.
+ * downstream tooling and human readers. URL sources also record a `retrieval`
+ * block (final URL after redirects, media type, extractor); `source` stays the
+ * requested URL.
  *
  * ONE BODY PER ENTRY, TWO PROJECT STEPS. {@link ingestSourceWith} and
  * {@link ingestTextSourceWith} decide over {@link IngestProjectSteps}: the gated
@@ -27,7 +29,7 @@ import { appendLog } from "../utils/activity-log.js";
 import { MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IMAGE_EXTENSIONS, TRANSCRIPT_EXTENSIONS, resolveMaxSourceChars } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
-import ingestWeb from "../ingest/web.js";
+import ingestWeb, { type WebRetrievalRecord } from "../ingest/web.js";
 import ingestFile from "../ingest/file.js";
 import ingestPdf from "../ingest/pdf.js";
 import ingestImage from "../ingest/image.js";
@@ -231,6 +233,7 @@ export function buildDocument(
   source: string,
   result: TruncateResult,
   sourceType?: SourceType,
+  retrieval?: WebRetrievalRecord,
 ): string {
   const meta: Record<string, unknown> = {
     title,
@@ -244,6 +247,9 @@ export function buildDocument(
     meta.truncated = true;
     meta.originalChars = result.originalChars;
   }
+  if (retrieval !== undefined) {
+    meta.retrieval = retrieval;
+  }
   const frontmatter = buildFrontmatter(meta);
 
   return `${frontmatter}\n\n${result.content}\n`;
@@ -253,10 +259,12 @@ export function buildDocument(
 async function fetchContent(
   source: string,
   sourceType: SourceType,
-): Promise<{ title: string; content: string }> {
+): Promise<{ title: string; content: string; retrieval?: WebRetrievalRecord }> {
   switch (sourceType) {
-    case "web":
-      return ingestWeb(source);
+    case "web": {
+      const { title, content, meta } = await ingestWeb(source);
+      return { title, content, retrieval: meta.retrieval };
+    }
     case "pdf":
       return ingestPdf(source);
     case "image":
@@ -372,12 +380,12 @@ export async function ingestSourceWith(steps: IngestProjectSteps, source: string
   output.status("*", output.info(`Ingesting [${sourceType}]: ${source}`));
   verbose(`source type: ${sourceType}`);
 
-  const { title, content } = await fetchContent(source, sourceType);
+  const { title, content, retrieval } = await fetchContent(source, sourceType);
   verbose(`fetched: ${content.length} chars`);
 
   const result = enforceCharLimit(content);
   enforceMinContent(result.content);
-  const document = buildDocument(title, source, result, sourceType);
+  const document = buildDocument(title, source, result, sourceType, retrieval);
   return saveThenJournal(steps, { title, source, document, extracted: result, sourceType },
     (savedPath) => verbose(`saved: ${savedPath} (${result.content.length} chars extracted)`));
 }
