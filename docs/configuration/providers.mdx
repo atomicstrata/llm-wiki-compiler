@@ -280,14 +280,24 @@ llmwiki compile
 [AssetFeed](https://assetfeed.com/models/embeddings) serves an OpenAI-format embeddings endpoint, so it works through the embeddings override. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). `assetfeed/assetfeed-embed-v1` returns 1024-dimension vectors by default.
 
 ```bash
-export LLMWIKI_EMBEDDING_PROVIDER=openai
-export LLMWIKI_EMBEDDING_MODEL=assetfeed/assetfeed-embed-v1
-export OPENAI_EMBEDDINGS_BASE_URL=https://api.assetfeed.com/api/v1/models
-export OPENAI_EMBEDDINGS_API_KEY=$ASSETFEED_API_KEY
-export LLMWIKI_EMBED_BATCH_SIZE=64
+if [[ -z "${ASSETFEED_API_KEY:+${ASSETFEED_API_KEY//[[:space:]]/}}" ]]; then
+  echo "Set ASSETFEED_API_KEY to your AssetFeed key first." >&2
+else
+  export LLMWIKI_EMBEDDING_PROVIDER=openai
+  export LLMWIKI_EMBEDDING_MODEL=assetfeed/assetfeed-embed-v1
+  export OPENAI_EMBEDDINGS_BASE_URL=https://api.assetfeed.com/api/v1/models
+  export OPENAI_EMBEDDINGS_API_KEY=$ASSETFEED_API_KEY
+  export LLMWIKI_EMBED_BATCH_SIZE=64
+fi
 ```
 
+Run the snippet only with a nonempty `ASSETFEED_API_KEY`. llmwiki treats an empty or blank `OPENAI_EMBEDDINGS_API_KEY` as unset and sends `OPENAI_API_KEY` to the embeddings endpoint instead, which would give your generation key to AssetFeed. The check above configures nothing when the key is missing.
+
 The endpoint accepts up to 64 inputs per request, while the `openai` embedding default is 256, so set `LLMWIKI_EMBED_BATCH_SIZE` to 64 or less. Chat can stay on any other provider.
+
+<Warning>
+  Data use depends on how you pay. Per AssetFeed's [Inference API Data Policy](https://assetfeed.com/inference-data-policy), Models API requests paid for with the free plan's free credits may be stored and used to train its models, may be read by its team, and are kept for up to 24 months. Requests paid for with purchased or subscription credits are processed in memory, are not logged, and are not used for training. Do not send private wiki content to an embeddings endpoint on free credits.
+</Warning>
 
 **Request timeout**
 

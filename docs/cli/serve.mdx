@@ -131,7 +131,7 @@ The three paged tools read one bounded page at a time and apply to a project who
 
 ## MCP resources
 
-The server exposes 7 read-only resources under the `llmwiki://` URI scheme. MCP clients can attach these as passive context without invoking a tool.
+With `--project`, the server registers no resources: the `llmwiki://` resources below exist only when you serve a directory. The server exposes 7 read-only resources under the `llmwiki://` URI scheme. MCP clients can attach these as passive context without invoking a tool.
 
 | URI | Returns |
 |-----|---------|
