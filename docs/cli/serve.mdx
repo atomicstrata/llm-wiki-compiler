@@ -15,6 +15,7 @@ With the server running, an agent can ingest new sources, trigger a compile, que
 ```bash
 llmwiki serve                        # serve the current directory
 llmwiki serve --root /path/to/wiki   # serve a specific project root
+llmwiki serve --project <ref>        # experimental: serve a portable project
 ```
 
 The server uses stdio transport. It starts immediately and doesn't require LLM credentials at startup - only tools that make LLM calls validate credentials lazily when they're invoked.
@@ -100,9 +101,39 @@ Path confinement prevents reads outside the `sources/` directory, but only enabl
 
 ---
 
+## Experimental: portable project tools
+
+`llmwiki serve --project <ref>` serves one [portable project](/cli/project) instead of a directory. `<ref>` is a registered local directory, or a host URL ending in a project id. For a hosted project, pass `--token` or set `LLMWIKI_PROJECT_TOKEN`. Prefer the environment variable: a command-line token can be visible in the process list.
+
+In this mode the server registers only the `portable_*` tools below. It never registers the tools in the table above, and it never falls back to them. `--root` is unused. Every call is authorized as the principal behind the configured credential. No tool takes a principal, role, or label.
+
+| Tool | What it does | LLM credentials needed? |
+|------|-------------|------------------------|
+| `portable_list_pages` | List the published pages the principal may read. | No |
+| `portable_read_page` | Read one published page by id. | No |
+| `portable_search` | Deterministic keyword search over published pages. Uses no model and no embeddings. | No |
+| `portable_allocate_operation` | Allocate an operation id before proposing. Keep it to retry safely or to ask what happened after a lost response. | No |
+| `portable_operation_status` | Report the recorded outcome of an operation by the id you kept. `not_found` never permits a new id. | No |
+| `portable_propose` | Run the compile in review mode inside the host and persist a proposal for human review. Writes no page. Retry with the same operation id. | Host-side |
+| `portable_list_candidates` | List the candidates of one proposal. | No |
+| `portable_read_candidate` | Read one candidate in full: the exact draft and what it would replace. | No |
+| `portable_list_pages_paged` | One page of the sorted page catalog. Pass the returned cursor for the next page. A `stale_cursor` refusal means start again without one. | No |
+| `portable_open_page` | Open one page by id. Its metadata is checked before its body is read. | No |
+| `portable_search_paged` | Keyword search under a declared scan budget. `truncated=true` means the budget ended the scan and matches may be missing. `availability=index_behind` means some readable pages were not searched yet. | No |
+
+`portable_propose` needs a model that the host supplies. A hosted project proposes under the model its host configured. For a local directory, the proposal is refused with `capability_unsupported` because the directory has no configured host model, and the server never falls back to provider environment settings. See [Proposing needs a model you supply](/cli/project#proposing-needs-a-model-you-supply).
+
+The three paged tools read one bounded page at a time and apply to a project whose store has a catalog.
+
+<Warning>
+  Agents can read and propose over MCP. Approval and apply are not available: a person reviews and decides outside the agent. A hosted project receives your token as the bearer, so use `https://` unless the host runs on your machine.
+</Warning>
+
+---
+
 ## MCP resources
 
-The server exposes 7 read-only resources under the `llmwiki://` URI scheme. MCP clients can attach these as passive context without invoking a tool.
+With `--project`, the server registers no resources: the `llmwiki://` resources below exist only when you serve a directory. The server exposes 7 read-only resources under the `llmwiki://` URI scheme. MCP clients can attach these as passive context without invoking a tool.
 
 | URI | Returns |
 |-----|---------|
