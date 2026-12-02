@@ -284,9 +284,10 @@ export LLMWIKI_EMBEDDING_PROVIDER=openai
 export LLMWIKI_EMBEDDING_MODEL=assetfeed/assetfeed-embed-v1
 export OPENAI_EMBEDDINGS_BASE_URL=https://api.assetfeed.com/api/v1/models
 export OPENAI_EMBEDDINGS_API_KEY=$ASSETFEED_API_KEY
+export LLMWIKI_EMBED_BATCH_SIZE=64
 ```
 
-Chat can stay on any other provider.
+The endpoint accepts up to 64 inputs per request, while the `openai` embedding default is 256, so set `LLMWIKI_EMBED_BATCH_SIZE` to 64 or less. Chat can stay on any other provider.
 
 **Request timeout**
 
