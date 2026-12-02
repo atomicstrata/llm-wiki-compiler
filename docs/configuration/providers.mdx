@@ -275,6 +275,19 @@ export OPENAI_EMBEDDINGS_BASE_URL=http://localhost:8081/v1
 llmwiki compile
 ```
 
+**AssetFeed embeddings**
+
+[AssetFeed](https://assetfeed.com/models/embeddings) serves an OpenAI-format embeddings endpoint, so it works through the embeddings override. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). `assetfeed/assetfeed-embed-v1` returns 1024-dimension vectors by default.
+
+```bash
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export LLMWIKI_EMBEDDING_MODEL=assetfeed/assetfeed-embed-v1
+export OPENAI_EMBEDDINGS_BASE_URL=https://api.assetfeed.com/api/v1/models
+export OPENAI_EMBEDDINGS_API_KEY=$ASSETFEED_API_KEY
+```
+
+Chat can stay on any other provider.
+
 **Request timeout**
 
 The OpenAI SDK defaults to a 10-minute per-request timeout. For slower local models that can take longer to produce a full page, override it:
