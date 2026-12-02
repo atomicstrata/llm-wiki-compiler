@@ -10,6 +10,7 @@ import type { ClientOptions } from "@anthropic-ai/sdk";
 import { normalizeUsage, recordUsage, usageEnabled } from "./usage.js";
 import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
 import { VoyageEmbeddingProvider } from "./voyage-embed.js";
+import { resolveToolChoice, type ToolChoiceMode } from "./tool-choice.js";
 
 /**
  * Builds the client options for the Anthropic SDK.
@@ -57,6 +58,7 @@ export function buildAnthropicClientOptions(
 export class AnthropicProvider extends VoyageEmbeddingProvider implements LLMProvider {
   private readonly clientOptions: ClientOptions;
   private readonly model: string;
+  private readonly toolChoice: ToolChoiceMode;
   private client?: Promise<Anthropic>;
 
   constructor(model: string, options: AnthropicProviderOptions = {}) {
@@ -64,6 +66,7 @@ export class AnthropicProvider extends VoyageEmbeddingProvider implements LLMPro
     usageEnabled();
     this.model = model;
     this.clientOptions = buildAnthropicClientOptions(options);
+    this.toolChoice = resolveToolChoice("LLMWIKI_ANTHROPIC_TOOL_CHOICE");
   }
 
   /**
@@ -142,7 +145,7 @@ export class AnthropicProvider extends VoyageEmbeddingProvider implements LLMPro
       system,
       messages,
       tools: anthropicTools,
-      tool_choice: { type: "any" },
+      tool_choice: { type: this.toolChoice },
     });
 
     recordUsage(() => ({ provider: "anthropic", model: response.model || this.model, requestId: response._request_id, responseId: response.id, operation: "toolCall", usage: anthropicUsage(response.usage) }));
