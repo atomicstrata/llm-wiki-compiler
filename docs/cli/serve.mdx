@@ -121,6 +121,8 @@ In this mode the server registers only the `portable_*` tools below. It never re
 | `portable_open_page` | Open one page by id. Its metadata is checked before its body is read. | No |
 | `portable_search_paged` | Keyword search under a declared scan budget. `truncated=true` means the budget ended the scan and matches may be missing. `availability=index_behind` means some readable pages were not searched yet. | No |
 
+`portable_propose` needs a model that the host supplies. A hosted project proposes under the model its host configured. For a local directory, the proposal is refused with `capability_unsupported` because the directory has no configured host model, and the server never falls back to provider environment settings. See [Proposing needs a model you supply](/cli/project#proposing-needs-a-model-you-supply).
+
 The three paged tools read one bounded page at a time and apply to a project whose store has a catalog.
 
 <Warning>
