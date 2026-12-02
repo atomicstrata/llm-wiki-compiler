@@ -102,6 +102,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "atlas-cloud",
   "atlas",
   "runcrate",
+  "morse",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -136,6 +137,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // compile's extraction pass needs tool calls, so the default is an open model
   // that advertises `tools`.
   runcrate: "Qwen/Qwen3-235B-A22B-Instruct-2507",
+  // Morse's catalogue includes uncensored open-weight models; compile's
+  // extraction pass needs tool calls, and this default supports them.
+  morse: "z-ai/glm-5.3-flash-uncensored",
 };
 
 /** Default Ollama API base URL. */
@@ -155,6 +159,9 @@ export const ATLASCLOUD_BASE_URL_ENV_VARS = ["ATLASCLOUD_BASE_URL", "ATLAS_CLOUD
 
 /** Runcrate OpenAI-compatible API base URL. */
 export const RUNCRATE_BASE_URL = "https://api.runcrate.ai/v1";
+
+/** Morse OpenAI-compatible API base URL. */
+export const MORSE_BASE_URL = "https://inference.trymorse.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

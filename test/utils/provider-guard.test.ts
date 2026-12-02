@@ -54,6 +54,21 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(() => ensureProviderAvailable()).not.toThrow();
   });
 
+  it("throws ProviderUnavailableError naming MORSE_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.MORSE_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "morse");
+    expect(err.missing).toContain("MORSE_API_KEY");
+  });
+
+  it("accepts the morse provider when MORSE_API_KEY is set", () => {
+    process.env.LLMWIKI_PROVIDER = "morse";
+    process.env.MORSE_API_KEY = "morse-test-key";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    expect(() => ensureProviderAvailable()).not.toThrow();
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;
