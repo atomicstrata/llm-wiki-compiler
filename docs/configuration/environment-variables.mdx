@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `worldrouter`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -191,6 +191,16 @@ Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the defaul
 | `RUNCRATE_API_KEY` | Yes (for `runcrate` provider) | API key for [Runcrate](https://www.runcrate.ai), an AI cloud with an OpenAI-compatible API at `https://api.runcrate.ai/v1`. The default model is `Qwen/Qwen3-235B-A22B-Instruct-2507` and `LLMWIKI_MODEL` overrides it |
 
 An override must be an open model Runcrate lists as supporting tools, because `compile` extracts concepts through a tool call. Embeddings are not wired up for this provider.
+
+---
+
+## WorldRouter
+
+| Variable | Required | Description |
+|---|---|---|
+| `WORLDROUTER_API_KEY` | Yes (for `worldrouter` provider) | API key for [WorldRouter](https://router.worldclaw.ai), a multi-model gateway (Claude, GPT, DeepSeek, GLM and others) with an OpenAI-compatible endpoint at `https://inference-api.worldrouter.ai/v1`. The default model is `claude-sonnet-4-6:value-lite` and `LLMWIKI_MODEL` overrides it |
+
+An override must be a model that supports forced tool calls, because `compile` extracts concepts through a tool call (`GET https://inference-api.worldrouter.ai/v1/models` lists the catalogue). The `:value-lite` suffix selects one of WorldRouter's pricing routes for the same model. Embeddings are not wired up for this provider.
 
 ---
 
