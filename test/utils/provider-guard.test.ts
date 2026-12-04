@@ -69,6 +69,21 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(() => ensureProviderAvailable()).not.toThrow();
   });
 
+  it("throws ProviderUnavailableError naming WORLDROUTER_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.WORLDROUTER_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "worldrouter");
+    expect(err.missing).toContain("WORLDROUTER_API_KEY");
+  });
+
+  it("accepts the worldrouter provider when WORLDROUTER_API_KEY is set", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+    process.env.WORLDROUTER_API_KEY = "worldrouter-test-key";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    expect(() => ensureProviderAvailable()).not.toThrow();
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;
