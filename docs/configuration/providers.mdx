@@ -35,6 +35,12 @@ Set either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` - either one satisfies 
 
 `ANTHROPIC_BASE_URL` accepts any valid HTTP or HTTPS URL. Claude-style path endpoints such as `https://api.example.com/coding/` are supported; trailing slashes are normalized automatically.
 
+Structured calls force a tool call by default. Some models reject forced tool
+selection with HTTP 400 (`tool_choice: type "tool" and "any" are not supported
+for this model`), for example Claude Sonnet 5.5. For those, set
+`LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto`. Extraction still fails unless the model
+calls the requested tool; a text-only reply is an error.
+
 **Example**
 
 ```bash

@@ -73,6 +73,7 @@ An index built before llmwiki recorded the endpoint carries only its model name,
 | `ANTHROPIC_API_KEY` | One of the two | Standard Anthropic API key |
 | `ANTHROPIC_AUTH_TOKEN` | One of the two | Alternative auth token accepted by Anthropic-compatible gateways |
 | `ANTHROPIC_BASE_URL` | No | Custom base URL for proxies or alternate Claude endpoints. Accepts HTTP(S) URLs including Claude-style path endpoints |
+| `LLMWIKI_ANTHROPIC_TOOL_CHOICE` | No | `any` (default) or `auto`. Set `auto` for models that reject forced tool selection, such as Claude Sonnet 5.5 |
 
 Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - you do not need both. If neither is set in your environment or `.env`, llmwiki attempts to read these values from `~/.claude/settings.json`.
 
