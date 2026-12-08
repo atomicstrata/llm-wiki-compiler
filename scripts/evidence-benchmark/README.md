@@ -50,7 +50,7 @@ Outcome, first stage lost wins: `compile_miss`, `selection_miss`, `answer_miss` 
 
 ## Evidence strength and run identity
 
-Present evidence is counted twice per stage in `evidenceStrength`: `located` (source bytes inside the expected lines, via a source window or cited span) versus `textOnly` (verbatim wiki text, location not checked). They are different strengths of evidence and are not summed into one number. The receipt carries `corpusDigest` and `inputsDigest` (questions, gold, evidence and raw answers). Evidence needs at least one location; a span past the end of a present source file, or whose lines do not hold the evidence text, is refused, while a location whose source file is missing is allowed and measured as unknown.
+Each case with present evidence counts once per stage in `evidenceStrength`. It counts as `located` if any accepted variant matches source bytes inside the expected lines via a source window or cited span. Otherwise, a verbatim wiki text match counts as `textOnly`. The receipt carries `corpusDigest` and `inputsDigest` (questions, gold, evidence and raw answers). Evidence needs at least one location. The benchmark rejects spans past the end of a present source file and requires each variant with available sources to match at least one of its available locations. A missing source file can leave compile visibility unknown.
 
 ## Environment
 
