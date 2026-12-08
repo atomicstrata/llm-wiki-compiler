@@ -22,15 +22,17 @@ describe("Anthropic tool selection", () => {
   let server: Server;
   let baseURL: string;
   let requestBodies: Record<string, unknown>[];
+  let responseBody: unknown;
 
   beforeEach(async () => {
     requestBodies = [];
+    responseBody = TOOL_RESPONSE;
     server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       requestBodies.push(JSON.parse(Buffer.concat(chunks).toString()));
       response.setHeader("Content-Type", "application/json");
-      response.end(JSON.stringify(TOOL_RESPONSE));
+      response.end(JSON.stringify(responseBody));
     });
     baseURL = await listenLoopback(server);
   });
@@ -55,6 +57,22 @@ describe("Anthropic tool selection", () => {
   it("sends auto for models that reject forced selection", async () => {
     stubEnv("LLMWIKI_ANTHROPIC_TOOL_CHOICE", "auto");
     expect(await sentToolChoice()).toEqual({ type: "auto" });
+  });
+
+  it("refuses a text-only reply in auto mode instead of returning it as a result", async () => {
+    stubEnv("LLMWIKI_ANTHROPIC_TOOL_CHOICE", "auto");
+    responseBody = { ...TOOL_RESPONSE, stop_reason: "end_turn", content: [{ type: "text", text: "No concepts here." }] };
+    const provider = new AnthropicProvider("claude-test", { apiKey: "test-key", baseURL });
+    await expect(provider.toolCall("Extract", [{ role: "user", content: "Facts" }], TOOLS, 128))
+      .rejects.toThrow("did not contain a requested tool call");
+  });
+
+  it("refuses a call to a tool that was not requested in auto mode", async () => {
+    stubEnv("LLMWIKI_ANTHROPIC_TOOL_CHOICE", "auto");
+    responseBody = { ...TOOL_RESPONSE, content: [{ type: "tool_use", id: "toolu_2", name: "other_tool", input: {} }] };
+    const provider = new AnthropicProvider("claude-test", { apiKey: "test-key", baseURL });
+    await expect(provider.toolCall("Extract", [{ role: "user", content: "Facts" }], TOOLS, 128))
+      .rejects.toThrow("did not contain a requested tool call");
   });
 
   it("rejects an unknown value before any request", () => {

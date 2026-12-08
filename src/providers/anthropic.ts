@@ -150,8 +150,13 @@ export class AnthropicProvider extends VoyageEmbeddingProvider implements LLMPro
 
     recordUsage(() => ({ provider: "anthropic", model: response.model || this.model, requestId: response._request_id, responseId: response.id, operation: "toolCall", usage: anthropicUsage(response.usage) }));
     const toolBlock = response.content.find((block) => block.type === "tool_use");
-    if (toolBlock?.type === "tool_use") {
+    if (toolBlock?.type === "tool_use" && (this.toolChoice === "any" || tools.some((t) => t.name === toolBlock.name))) {
       return JSON.stringify(toolBlock.input);
+    }
+    // With `auto` the model may answer in text instead. Callers would read that
+    // as an empty extraction and mark the source done, so refuse it.
+    if (this.toolChoice === "auto") {
+      throw new Error("Anthropic response did not contain a requested tool call");
     }
 
     const textBlock = response.content.find((block) => block.type === "text");

@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LLMWIKI_ANTHROPIC_TOOL_CHOICE` (`any` by default, or `auto`) lets the
   Anthropic provider compile with models that reject forced tool selection,
   such as Claude Sonnet 5.5. Before, every structured call sent
-  `tool_choice: any` and these models failed on the first extraction.
+  `tool_choice: any` and these models failed on the first extraction. With `auto`, a reply
+  that does not call a requested tool is an error, not an empty result.
 
 - `runCompilerOperation` lets SDK hosts provide operation-scoped completion
   and embedding callbacks for compile and strict read-only query.
