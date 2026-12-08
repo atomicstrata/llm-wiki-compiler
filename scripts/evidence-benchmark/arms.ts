@@ -41,6 +41,7 @@ export async function loadCorpus(root: string): Promise<Corpus> {
 /** Build the final context an agent would receive for `query` under one arm. */
 export async function buildArmContext(arm: Arm, root: string, corpus: Corpus, query: string, budget: number): Promise<DeliveredContext> {
   if (arm === "direct-source") return directSourceContext(corpus, query, budget);
+  if (arm === "whole-document") return wholeDocumentContext(corpus);
   return packContext(root, query, budget, arm === "wiki-plus-source");
 }
 
@@ -90,4 +91,12 @@ function sourceWindows(file: string, content: string): DeliveredContext["windows
     windows.push({ file, start, end, text: lines.slice(start - 1, end).join("\n") });
   }
   return windows;
+}
+
+/** Every source file in full, one window per file. Uncapped by design: the reference for what a model does when selection cannot lose evidence. */
+function wholeDocumentContext(corpus: Corpus): DeliveredContext {
+  const windows = [...corpus.sources].sort(([a], [b]) => a.localeCompare(b))
+    .map(([file, text]) => ({ file, start: 1, end: text.replace(/\n$/, "").split("\n").length, text }));
+  const estimatedTokens = windows.reduce((sum, w) => sum + estimateTokens(w.text), 0);
+  return { texts: [], windows, budget: { requestedTokens: estimatedTokens, estimatedTokens, truncated: false, trimmedSections: [] } };
 }

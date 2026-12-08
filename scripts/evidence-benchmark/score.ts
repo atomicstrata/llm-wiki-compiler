@@ -42,7 +42,7 @@ export function scoreCaseArm(
 ): CaseArmResult {
   const variants = evidenceVariants(testCase);
   const hasEvidence = variants.length > 0;
-  const compile = !hasEvidence || arm === "direct-source"
+  const compile = !hasEvidence || arm === "direct-source" || arm === "whole-document"
     ? { stage: "not_applicable" as Stage, via: null }
     : measureCompile(corpus, variants);
   const delivery = hasEvidence ? measureDelivery(context, variants) : { stage: "not_applicable" as Stage, via: null };

@@ -16,7 +16,9 @@
 
 /** The comparison arms. Wiki arms use the production context pack. */
 export const ARMS = ["wiki-only", "wiki-plus-source", "direct-source"] as const;
-export type Arm = (typeof ARMS)[number];
+/** Live-only upper reference: every source file in full. It is not a comparable-limit arm, so the offline default run never includes it. */
+export const ALL_ARMS = [...ARMS, "whole-document"] as const;
+export type Arm = (typeof ALL_ARMS)[number];
 
 /** Source bytes the evidence is expected to come from. Lines are 1-based, inclusive, relative to `sources/`. */
 export interface EvidenceLocation {
@@ -67,10 +69,19 @@ export interface AnswerRow {
   answer: string;
 }
 
+/** Provenance of a live model run; the offline fixture never carries it. */
+export interface LiveModelReceipt {
+  kind: "live-model";
+  note: string;
+  model: string;
+  /** sha256 of the frozen manifest the run followed. */
+  manifestDigest: string;
+}
+
 export interface AnswersInput {
   schemaVersion: 1;
-  /** Where the answers came from. A future model run would be a distinct kind with its own judge. */
-  receipt: { kind: "authored-synthetic"; note: string };
+  /** Where the answers came from; the two kinds are never blended into one claim. */
+  receipt: { kind: "authored-synthetic"; note: string } | LiveModelReceipt;
   answers: AnswerRow[];
 }
 

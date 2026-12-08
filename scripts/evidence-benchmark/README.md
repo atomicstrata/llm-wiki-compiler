@@ -66,3 +66,22 @@ Every arm is given the same requested token budget. Pack arms are trimmed by the
 - With embeddings off, the production pack's page text is a ±60-character snippet around the first query-token match, so `wiki-only` delivery on this fixture is limited to what that snippet carries. A run with an embedding store would add chunk text.
 - Pack and direct-source token overheads differ even at the same budget, so budgets are comparable but not byte-identical.
 - The fixture is small and synthetic. The authored answers demonstrate the report; they are not model results. Large corpora, page vision, external RAG adapters and live answer models need pinned, licensed inputs and are future work.
+
+## Live held-out run (optional, calls a model)
+
+`live.ts` answers the frozen cases with one pinned OpenAI-compatible model for `wiki-only`, `wiki-plus-source` and `direct-source`, then scores them with this same harness and Memrank. It never runs in the offline fixture path.
+
+```sh
+MEMRANK_PYTHON=/path/to/memrank-venv/bin/python OPENAI_BASE_URL=http://localhost:11434/v1 OPENAI_API_KEY=<key or any value for a local server> \
+  bun scripts/evidence-benchmark/live.ts --project <compiled project: wiki/ + sources/> --frozen <dir: manifest.json, benchmark.json, extra-required-spans.json> \
+  --out <new directory> [--timeout-ms 300000] [--whole-document --context-limit-tokens <model window>]
+```
+
+- The compiled project is only read. `--out` is claimed with a single non-recursive `mkdir` after the parent, project and frozen paths are resolved (so symlink aliases cannot place it inside an input); an existing destination is refused untouched, and of several simultaneous runs exactly one wins. Case ids must be file-name safe (`[A-Za-z0-9][A-Za-z0-9._-]*`, case-insensitively unique). It receives `prompts/` (system and user text sent, hashed in full), `contexts/` (the exact delivered context), `journal.jsonl` (one record per call, written as it completes), `answers.json`, `report.json`, `summary.json`, `receipt.json`, and `failure.json` if scoring fails after the calls.
+- Scoring uses the captured contexts and the corpus read before the first call, so a project that changes mid-run cannot change what is graded.
+- Before any call (and before `--out` is created) the driver validates the manifest fields it uses, the endpoint, flags and paths, the gold spans and every extra required span against the compiled project's sources, and rejects a missing project. The model request fields come only from the pinned model name, temperature, reasoning effort and completion limit in the manifest, never from other manifest keys. If `FREEZE-SHA256SUMS.txt` is in the frozen directory it verifies the three frozen files (hashing the same bytes it parses) and any listed `corpus/sources/` entries, and an unreadable or malformed sums file is an error; without it, `receipt.json` says the freeze was not verified. Nothing else in the manifest text is enforced (a failing gold span aborts the run rather than excluding the case).
+- The project must contain compiled wiki pages as well as sources; a missing wiki is refused rather than becoming an empty wiki baseline.
+- Calls have a finite timeout. A timeout, HTTP error, malformed or empty reply leaves the answer unknown (no row, excluded from the answer metric). Token usage the server did not report is `null`, and `summary.json` totals are `null` when any record in the arm lacks it. `summary.json` separates `answerRecords` (one per case) from `httpAttempts` (every request sent, retries included); token totals cover only each record's final attempt, so when `retriedCalls` > 0 they understate the spend and `tokenTotalsComplete` is false.
+- `whole-document` is opt-in, needs `--context-limit-tokens`, and is uncapped by design (not a comparable-limit arm). A prompt whose estimate plus the completion allowance exceeds the limit is not sent and is unknown; a call whose reported prompt tokens leave no room is also made unknown.
+- Extra required spans for synthesis cases are reported `located` (inside their own file and lines), `text-only` (only as pack text) or `missing`. The harness's own evidence score covers only each case's primary span.
+- Limitations: one run per arm, token estimates for the whole-document guard are the harness's rough estimator, and the local reasoning/streaming behaviour of a given server is not probed.
