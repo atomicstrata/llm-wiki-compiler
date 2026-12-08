@@ -8,8 +8,6 @@
 import { ARMS } from "./types.js";
 import type { AnswersInput, BenchmarkInput } from "./types.js";
 
-const SCORES = [0, 0.5, 1];
-const SOURCES = ["authored", "judge"];
 
 function fail(message: string): never {
   throw new Error(`Invalid benchmark input: ${message}`);
@@ -54,12 +52,14 @@ export function validateBenchmark(raw: unknown): BenchmarkInput {
 
 export function validateAnswers(raw: unknown): AnswersInput {
   if (!isRecord(raw) || raw.schemaVersion !== 1) fail("answers schemaVersion must be 1");
-  if (!isRecord(raw.receipt) || !Array.isArray(raw.answers)) fail("answers need receipt and answers");
+  if (!isRecord(raw.receipt) || raw.receipt.kind !== "authored-synthetic" || !Array.isArray(raw.answers)) {
+    fail("answers need an authored-synthetic receipt and answers");
+  }
   const seen = new Set<string>();
   for (const row of raw.answers as unknown[]) {
     const ok = isRecord(row) && typeof row.caseId === "string" && (ARMS as readonly string[]).includes(row.arm as string)
-      && SCORES.includes(row.score as number) && SOURCES.includes(row.source as string);
-    if (!ok) fail("answer rows need caseId, arm, score in {0,0.5,1}, source authored|judge");
+      && typeof row.answer === "string" && row.answer.trim() !== "";
+    if (!ok) fail("answer rows need caseId, arm and a non-empty answer string");
     const key = `${(row as Record<string, unknown>).caseId}|${(row as Record<string, unknown>).arm}`;
     if (seen.has(key)) fail(`duplicate answer for ${key}`);
     seen.add(key);

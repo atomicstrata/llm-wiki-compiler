@@ -6,13 +6,14 @@
  * context), `answer_miss` (evidence was in context, answer still scored below
  * 1) and `success`. `unresolved` is used when a needed measurement is unknown.
  * Unknown and not_applicable values are counted separately and excluded from
- * each metric's denominator; they are never scored as zero. Authored and judge
- * answer grades are averaged separately.
+ * each metric's denominator; they are never scored as zero. Answer grades are
+ * Memrank's deterministic grades of recorded authored synthetic answers; no
+ * independent model judge is involved.
  */
 import { measureCompile, measureDelivery, evidenceVariants } from "./evidence.js";
 import type { Corpus } from "./evidence.js";
 import type {
-  AnswerRow, AnswerSource, Arm, BenchmarkCase, CaseArmResult, DeliveredContext, EvidenceVariant, Outcome, Stage,
+  AnswerGrade, Arm, BenchmarkCase, CaseArmResult, DeliveredContext, EvidenceVariant, Outcome, Stage,
 } from "./types.js";
 
 /** True when at least one expected source file exists, so a miss is a real miss rather than an unverifiable case. */
@@ -37,7 +38,7 @@ function classify(compile: Stage, delivered: Stage, score: number | null): Class
 
 /** Build one case/arm row from the corpus, the arm's final context and the recorded answer grade. */
 export function scoreCaseArm(
-  testCase: BenchmarkCase, arm: Arm, corpus: Corpus, context: DeliveredContext, answer: AnswerRow | undefined,
+  testCase: BenchmarkCase, arm: Arm, corpus: Corpus, context: DeliveredContext, answer: AnswerGrade | null,
 ): CaseArmResult {
   const variants = evidenceVariants(testCase);
   const hasEvidence = variants.length > 0;
@@ -51,7 +52,7 @@ export function scoreCaseArm(
     caseId: testCase.id, arm, category: testCase.category,
     compile: compile.stage, compileVia: compile.via,
     delivered: delivery.stage, deliveredVia: delivery.via,
-    answerScore: score, answerSource: answer?.source ?? null,
+    answer,
     ...classify(compile.stage, delivery.stage, score), budget: context.budget,
   };
 }
@@ -64,18 +65,20 @@ export interface ArmSummary {
   cases: number;
   compileVisible: Rate;
   contextDelivered: Rate;
-  answers: Record<AnswerSource, AnswerSummary>;
+  answers: AnswerSummary;
   /** Counts of values excluded from the metrics above, by reason. */
-  excluded: { compileUnknown: number; compileNotApplicable: number; deliveryNotApplicable: number; answerMissing: number };
+  excluded: { compileUnknown: number; compileNotApplicable: number; deliveryNotApplicable: number; deliveryUnknown: number; answerMissing: number };
   outcomes: Record<Outcome, number>;
+  /** Largest context estimate across the arm's cases, to compare against the requested budget. */
+  maxEstimatedTokens: number;
 }
 
 function rate(numerator: number, denominator: number): Rate {
   return { numerator, denominator, rate: denominator === 0 ? null : numerator / denominator };
 }
 
-function answerSummary(rows: CaseArmResult[], source: AnswerSource): AnswerSummary {
-  const scores = rows.filter((r) => r.answerSource === source && r.answerScore !== null).map((r) => r.answerScore as number);
+function answerSummary(rows: CaseArmResult[]): AnswerSummary {
+  const scores = rows.flatMap((r) => (r.answer ? [r.answer.score] : []));
   const total = scores.reduce((sum, s) => sum + s, 0);
   return { graded: scores.length, mean: scores.length === 0 ? null : total / scores.length };
 }
@@ -91,13 +94,15 @@ export function summarizeArm(arm: Arm, rows: CaseArmResult[]): ArmSummary {
     arm, cases: rows.length,
     compileVisible: rate(compileRows.filter((r) => r.compile === "present").length, compileRows.length),
     contextDelivered: rate(deliveryRows.filter((r) => r.delivered === "present").length, deliveryRows.length),
-    answers: { authored: answerSummary(rows, "authored"), judge: answerSummary(rows, "judge") },
+    answers: answerSummary(rows),
     excluded: {
       compileUnknown: rows.filter((r) => r.compile === "unknown").length,
       compileNotApplicable: rows.filter((r) => r.compile === "not_applicable").length,
       deliveryNotApplicable: rows.filter((r) => r.delivered === "not_applicable").length,
-      answerMissing: rows.filter((r) => r.answerScore === null).length,
+      deliveryUnknown: rows.filter((r) => r.delivered === "unknown").length,
+      answerMissing: rows.filter((r) => r.answer === null).length,
     },
     outcomes,
+    maxEstimatedTokens: Math.max(0, ...rows.map((r) => r.budget.estimatedTokens)),
   };
 }

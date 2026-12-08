@@ -53,21 +53,32 @@ export interface BenchmarkInput {
   cases: BenchmarkCase[];
 }
 
-export type AnswerScore = 0 | 0.5 | 1;
-/** `authored` grades are written by a person; `judge` grades come from an independent judge run. */
-export type AnswerSource = "authored" | "judge";
-
+/**
+ * A recorded raw answer string for one case and arm. These are authored
+ * synthetic answers, not model output; they are never graded here. Memrank's
+ * deterministic grader compares each one with the frozen `answerGold`. A case
+ * and arm with no row has an unknown answer.
+ */
 export interface AnswerRow {
   caseId: string;
   arm: Arm;
-  score: AnswerScore;
-  source: AnswerSource;
+  answer: string;
 }
 
 export interface AnswersInput {
   schemaVersion: 1;
-  receipt: { kind: "authored-fixture" | "live"; model: string | null; rubric: string };
+  /** Where the answers came from. A future model run would be a distinct kind with its own judge. */
+  receipt: { kind: "authored-synthetic"; note: string };
   answers: AnswerRow[];
+}
+
+/** One deterministic Memrank grade of a recorded answer against the frozen gold. */
+export interface AnswerGrade {
+  text: string;
+  score: number;
+  passed: boolean;
+  grader: string;
+  rationale: string;
 }
 
 /** A measured stage value. `unknown` = could not be measured; `not_applicable` = the stage does not exist for this arm/case. */
@@ -93,8 +104,8 @@ export interface CaseArmResult {
   compileVia: DeliveryVia | null;
   delivered: Stage;
   deliveredVia: DeliveryVia | null;
-  answerScore: AnswerScore | null;
-  answerSource: AnswerSource | null;
+  /** The recorded authored answer and Memrank's grade of it; null when no answer was recorded or grading did not run. */
+  answer: AnswerGrade | null;
   outcome: Outcome;
   /** Why the outcome is `unresolved`, otherwise null. */
   unresolvedReason: string | null;

@@ -4,21 +4,31 @@ Reports where the evidence needed to answer a question was lost: when the wiki w
 
 ## Run it
 
+Answers are evaluated and graded by the published [`memrank==0.6.3`](https://pypi.org/project/memrank/0.6.3/) package, used only for this benchmark (it is not a dependency of llmwiki). Install it in a throwaway virtual environment and point `MEMRANK_PYTHON` at it:
+
 ```sh
-bun scripts/evidence-benchmark/run.ts                # text report
-bun scripts/evidence-benchmark/run.ts --json         # full rows, summaries and receipt
-bun scripts/evidence-benchmark/run.ts --budget 400   # smaller token budget (default 2000)
-bun scripts/evidence-benchmark/run.ts --arms wiki-only,direct-source
-bun scripts/evidence-benchmark/run.ts --dir <fixture> # another fixture directory
-bun test test/evidence-benchmark.test.ts
+uv venv /path/to/memrank-venv
+uv pip install --python /path/to/memrank-venv/bin/python "memrank==0.6.3"
+
+MEMRANK_PYTHON=/path/to/memrank-venv/bin/python bun scripts/evidence-benchmark/run.ts          # text report
+MEMRANK_PYTHON=... bun scripts/evidence-benchmark/run.ts --json                                 # rows, summaries, receipt
+MEMRANK_PYTHON=... bun scripts/evidence-benchmark/run.ts --budget 400 --arms wiki-only,direct-source
+bun scripts/evidence-benchmark/run.ts --no-memrank                                              # collection only; every answer unknown
+MEMRANK_PYTHON=... bun test test/evidence-benchmark.test.ts                                     # Memrank-dependent tests skip without it
 ```
 
 A fixture directory holds `benchmark.json`, `answers.json`, a compiled `wiki/` snapshot in the real page format (`^[file.md:4-5]` line citations) and its `sources/`.
 
+## What runs where
+
+- **TypeScript collector** (`arms.ts`, `evidence.ts`): builds each arm's real final context (the production `buildContextPack`, or the direct-source baseline) and measures compile visibility and context delivery. These evidence-specific metrics are not something Memrank measures.
+- **Memrank** (`memrank_bridge.py`): for each arm it writes an evaluation file holding the frozen gold and the `exact` grader, creates a run with `memrank.service.engine.EvaluationService`, carries every step with `memrank.loop.stages.drive` (the agent replays the recorded answer string) and grades each answer with `memrank.loop.judge.RunGrading`. It runs in process, with `judge=False`, with no hosted connect, authentication, upload or judge model. The receipt records the Memrank version, module path, grader and per-arm run counts.
+- The bridge uses Memrank's current in-process service path, not the deprecated `Evaluation`/`WordMatch` API.
+
 ## Inputs (`schemaVersion: 1`)
 
 - `benchmark.json`: cases with `id`, `category`, `question`, `query`, `answerGold` and `evidence` (`text`, `locations[{file,start,end}]`, optional `alternatives`). `evidence: null` marks a case with no expected evidence, such as an unanswerable question. `query` is the keyword query given to retrieval, because the production lexical ranker requires every token to appear in a page.
-- `answers.json`: per case and arm `score` (0, 0.5 or 1) and `source` (`authored` or `judge`), plus a receipt (`authored-fixture` or `live`, model, rubric). A missing row is an unknown answer.
+- `answers.json`: raw answer strings per case and arm, with an `authored-synthetic` receipt. They are written by hand, not model output, and carry no scores. A case and arm with no row has an unknown answer: it is left out of the Memrank run and out of the answer metric.
 
 ## Arms
 
@@ -32,15 +42,19 @@ A fixture directory holds `benchmark.json`, `answers.json`, a compiled `wiki/` s
 
 Each case/arm gets three stage values: `present`, `absent`, `unknown` or `not_applicable`.
 
-- **Compile visibility** (wiki arms): `present` when a wiki page holds the exact evidence text, or cites a line range of the expected file whose source bytes contain it. A paraphrase or a file-only citation does not count. `unknown` when nothing matched and an expected source file is not in the corpus.
-- **Context delivered**: the exact evidence is in the final, post-budget context. Either verbatim text in a pack field (`wiki-text`) or a source window with the same file, overlapping lines and matching bytes (`source-window`). Matching is exact, case-sensitive and whitespace-normalized, so a footnote number such as `(3)` must be present.
-- **Answer**: the recorded 0, 0.5 or 1 grade.
+- **Compile visibility** (wiki arms): `present` when a wiki page holds the exact evidence text (`wiki-text`: text only, location unverified), or cites a line range of the expected file whose source bytes contain it within the lines shared with the expected location (`cited-span`). A paraphrase or a file-only citation does not count. `unknown` when nothing matched and an expected source file is not in the corpus.
+- **Context delivered**: the exact evidence is in the final, post-budget context. Either verbatim text in a pack field (`wiki-text`, the weaker witness), or a source window of the expected file whose lines shared with the expected location contain the matching bytes (`source-window`). Matching is exact, case-sensitive and whitespace-normalized, so a footnote number such as `(3)` must be present, and the same text on a neighbouring line inside a wider window does not count.
+- **Answer**: Memrank's `exact` grade (1 or 0) of the recorded answer against the frozen gold. There is no partial credit and no independent model judge; a future judge would be reported as its own, separate measurement.
 
-Outcome, first stage lost wins: `compile_miss`, `selection_miss`, `answer_miss` (evidence delivered, score below 1), `success`, or `unresolved` (a needed value is unknown). `unknown` and `not_applicable` values are counted under `excluded` and left out of the denominator of the metric they affect; they are never scored as zero. Authored and judge answer means are reported separately and never blended.
+Outcome, first stage lost wins: `compile_miss`, `selection_miss`, `answer_miss` (evidence delivered, score below 1), `success`, or `unresolved` (a needed value is unknown). `unknown` and `not_applicable` values are counted under `excluded` (including `deliveryUnknown`) and left out of the denominator of the metric they affect; they are never scored as zero.
+
+## Budgets
+
+Every arm is given the same requested token budget. Pack arms are trimmed by the production budgeter (its estimate can exceed the request by one token of digit drift); direct-source stops adding windows before the budget. The report prints each arm's largest estimate, so arms with very different actual context size are visible.
 
 ## Limitations
 
 - The wiki pages are a fixed snapshot standing in for compiler output; compilation is not re-run.
 - With embeddings off, the production pack's page text is a ±60-character snippet around the first query-token match, so `wiki-only` delivery on this fixture is limited to what that snippet carries. A run with an embedding store would add chunk text.
 - Pack and direct-source token overheads differ even at the same budget, so budgets are comparable but not byte-identical.
-- The fixture is small and synthetic. Authored answer grades demonstrate the report; they are not model results. Large corpora, page vision, external RAG adapters and live answer models need pinned, licensed inputs and are future work.
+- The fixture is small and synthetic. The authored answers demonstrate the report; they are not model results. Large corpora, page vision, external RAG adapters and live answer models need pinned, licensed inputs and are future work.

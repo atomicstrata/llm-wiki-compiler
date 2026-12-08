@@ -1,142 +1,119 @@
 {
   "schemaVersion": 1,
   "receipt": {
-    "kind": "authored-fixture",
-    "model": null,
-    "rubric": "1 = matches answerGold; 0.5 = partially matches; 0 = wrong or missing"
+    "kind": "authored-synthetic",
+    "note": "Raw answer strings written by hand for the synthetic fixture; graded by Memrank's deterministic exact grader against answerGold. Not model output."
   },
   "answers": [
     {
       "caseId": "margin-full-success",
       "arm": "wiki-only",
-      "score": 1,
-      "source": "authored"
+      "answer": "14.2% of net revenue"
+    },
+    {
+      "caseId": "fleet-electric-selection",
+      "arm": "wiki-only",
+      "answer": "About 20 vehicles"
+    },
+    {
+      "caseId": "harbor-fee-compile-miss",
+      "arm": "wiki-only",
+      "answer": "$1.2 million"
+    },
+    {
+      "caseId": "footnote-3-paraphrase-only",
+      "arm": "wiki-only",
+      "answer": "Revenue includes returns"
+    },
+    {
+      "caseId": "rotterdam-capex-citation-only",
+      "arm": "wiki-only",
+      "answer": "$41.0 million"
+    },
+    {
+      "caseId": "dividend-wrong-answer",
+      "arm": "wiki-only",
+      "answer": "$0.63 per share"
+    },
+    {
+      "caseId": "buyback-unanswerable",
+      "arm": "wiki-only",
+      "answer": "The sources do not say."
     },
     {
       "caseId": "margin-full-success",
       "arm": "wiki-plus-source",
-      "score": 1,
-      "source": "authored"
+      "answer": "14.2% of net revenue"
+    },
+    {
+      "caseId": "fleet-electric-selection",
+      "arm": "wiki-plus-source",
+      "answer": "31 of 212 vehicles"
+    },
+    {
+      "caseId": "harbor-fee-compile-miss",
+      "arm": "wiki-plus-source",
+      "answer": "$1.2 million"
+    },
+    {
+      "caseId": "footnote-3-paraphrase-only",
+      "arm": "wiki-plus-source",
+      "answer": "Revenue includes returns"
+    },
+    {
+      "caseId": "rotterdam-capex-citation-only",
+      "arm": "wiki-plus-source",
+      "answer": "$12.5 million"
+    },
+    {
+      "caseId": "dividend-wrong-answer",
+      "arm": "wiki-plus-source",
+      "answer": "$0.63 per share"
+    },
+    {
+      "caseId": "buyback-unanswerable",
+      "arm": "wiki-plus-source",
+      "answer": "The sources do not say."
     },
     {
       "caseId": "margin-full-success",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "fleet-electric-selection",
-      "arm": "wiki-only",
-      "score": 0,
-      "source": "authored"
-    },
-    {
-      "caseId": "fleet-electric-selection",
-      "arm": "wiki-plus-source",
-      "score": 1,
-      "source": "authored"
+      "answer": "14.2% of net revenue"
     },
     {
       "caseId": "fleet-electric-selection",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "harbor-fee-compile-miss",
-      "arm": "wiki-only",
-      "score": 0,
-      "source": "authored"
-    },
-    {
-      "caseId": "harbor-fee-compile-miss",
-      "arm": "wiki-plus-source",
-      "score": 0,
-      "source": "authored"
+      "answer": "31 of 212 vehicles"
     },
     {
       "caseId": "harbor-fee-compile-miss",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "footnote-3-paraphrase-only",
-      "arm": "wiki-only",
-      "score": 0.5,
-      "source": "authored"
-    },
-    {
-      "caseId": "footnote-3-paraphrase-only",
-      "arm": "wiki-plus-source",
-      "score": 0.5,
-      "source": "authored"
+      "answer": "$3.4 million"
     },
     {
       "caseId": "footnote-3-paraphrase-only",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "rotterdam-capex-citation-only",
-      "arm": "wiki-only",
-      "score": 0,
-      "source": "authored"
-    },
-    {
-      "caseId": "rotterdam-capex-citation-only",
-      "arm": "wiki-plus-source",
-      "score": 1,
-      "source": "authored"
+      "answer": "Revenue excludes returns reserved after year end."
     },
     {
       "caseId": "rotterdam-capex-citation-only",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "dividend-wrong-answer",
-      "arm": "wiki-only",
-      "score": 0,
-      "source": "authored"
-    },
-    {
-      "caseId": "dividend-wrong-answer",
-      "arm": "wiki-plus-source",
-      "score": 0,
-      "source": "authored"
+      "answer": "$12.5 million"
     },
     {
       "caseId": "dividend-wrong-answer",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "buyback-unanswerable",
-      "arm": "wiki-only",
-      "score": 1,
-      "source": "authored"
-    },
-    {
-      "caseId": "buyback-unanswerable",
-      "arm": "wiki-plus-source",
-      "score": 1,
-      "source": "authored"
+      "answer": "$0.36 per share"
     },
     {
       "caseId": "buyback-unanswerable",
       "arm": "direct-source",
-      "score": 1,
-      "source": "authored"
+      "answer": "The sources do not say."
     },
     {
       "caseId": "archived-note-unknown",
       "arm": "direct-source",
-      "score": 0,
-      "source": "authored"
+      "answer": "The finance director."
     }
   ]
 }

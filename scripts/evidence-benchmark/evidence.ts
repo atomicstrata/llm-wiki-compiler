@@ -3,10 +3,11 @@
  *
  * Matching is exact, whitespace-normalized and case-sensitive so a footnote
  * number such as "(3)" must be present for a footnote to count. Evidence is
- * judged on bytes together with location: a window counts only when the cited
- * file, an overlapping line range and the matching text all agree, and a
- * wiki page that merely cites a file (or paraphrases a fact) does not count as
- * carrying the evidence.
+ * judged on bytes together with location: a window or cited span counts only
+ * when the matching text lies within the lines it shares with the expected
+ * location. A wiki page that merely cites a file (or paraphrases a fact) does
+ * not count as carrying the evidence. Verbatim text in a pack text field
+ * (`wiki-text`) is a separate, weaker witness: text only, location unverified.
  */
 import { extractClaimCitations } from "../../src/utils/markdown.js";
 import type { BenchmarkCase, DeliveredContext, DeliveryVia, EvidenceLocation, EvidenceVariant, Stage } from "./types.js";
@@ -40,6 +41,19 @@ function rangesOverlap(a: { start: number; end: number }, b: { start: number; en
 
 function lineRangeText(source: string, start: number, end: number): string {
   return source.split("\n").slice(start - 1, end).join("\n");
+}
+
+/**
+ * The lines both a delivered block (a source window or a cited span) and the
+ * expected location cover, or null when they do not overlap. Evidence must be
+ * found in this intersection: matching text elsewhere in a broader window is a
+ * different line, not the gold span.
+ */
+function intersectionText(block: { start: number; end: number; text: string }, loc: EvidenceLocation): string | null {
+  if (!rangesOverlap(block, loc)) return null;
+  const start = Math.max(block.start, loc.start);
+  const end = Math.min(block.end, loc.end);
+  return lineRangeText(block.text, start - block.start + 1, end - block.start + 1);
 }
 
 function includesEvidence(haystack: string, evidence: string): boolean {
@@ -81,10 +95,8 @@ function spanCoversEvidence(
   if (!span.lines) return false;
   const source = corpus.sources.get(span.file);
   if (source === undefined) return false;
-  const cited = lineRangeText(source, span.lines.start, span.lines.end);
-  return variant.locations.some(
-    (loc) => loc.file === span.file && rangesOverlap(loc, span.lines!) && includesEvidence(cited, variant.text),
-  );
+  const cited = { ...span.lines, text: lineRangeText(source, span.lines.start, span.lines.end) };
+  return variant.locations.some((loc) => loc.file === span.file && matchesWithin(cited, loc, variant.text));
 }
 
 /** Did the exact evidence reach the final (post-budget) context? */
@@ -103,6 +115,10 @@ function deliveryVia(context: DeliveredContext, variant: EvidenceVariant): Deliv
 }
 
 function windowMatches(window: DeliveredContext["windows"][number], variant: EvidenceVariant): boolean {
-  const covers = (loc: EvidenceLocation) => loc.file === window.file && rangesOverlap(loc, window);
-  return variant.locations.some(covers) && includesEvidence(window.text, variant.text);
+  return variant.locations.some((loc) => loc.file === window.file && matchesWithin(window, loc, variant.text));
+}
+
+function matchesWithin(block: { start: number; end: number; text: string }, loc: EvidenceLocation, evidence: string): boolean {
+  const overlap = intersectionText(block, loc);
+  return overlap !== null && includesEvidence(overlap, evidence);
 }

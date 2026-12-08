@@ -2,33 +2,46 @@
 /**
  * Offline evidence-survival benchmark runner.
  *
- *   bun scripts/evidence-benchmark/run.ts [--dir <fixture>] [--budget <tokens>] [--arms a,b] [--json]
+ *   MEMRANK_PYTHON=<python with memrank==0.6.3> bun scripts/evidence-benchmark/run.ts
+ *     [--dir <fixture>] [--budget <tokens>] [--arms a,b] [--json] [--no-memrank]
  *
  * A fixture directory holds `benchmark.json`, `answers.json`, a compiled
- * `wiki/` snapshot and its `sources/`. No model, network or embedding calls
- * are made. See README.md for score semantics and limitations.
+ * `wiki/` snapshot and its `sources/`. Collection is local TypeScript over the real
+ * context pack; answers are evaluated and graded by Memrank offline through
+ * `memrank_bridge.py`. No model, network, hosted or embedding calls are made. See README.md for score semantics and limitations.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArmContext, DIRECT_WINDOW_LINES, loadCorpus } from "./arms.js";
+import { gradeWithMemrank } from "./memrank-bridge.js";
+import type { BridgeRow, MemrankReceipt } from "./memrank-bridge.js";
+import type { Corpus } from "./evidence.js";
 import { scoreCaseArm, summarizeArm } from "./score.js";
 import type { ArmSummary } from "./score.js";
 import { formatReport } from "./report.js";
 import { ARMS } from "./types.js";
-import type { AnswersInput, Arm, BenchmarkInput, CaseArmResult } from "./types.js";
+import type { AnswersInput, Arm, BenchmarkInput, CaseArmResult, DeliveredContext } from "./types.js";
 import { validateAnswers, validateBenchmark } from "./validate.js";
 
 export const DEFAULT_FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "synthetic-v1");
 export const DEFAULT_BUDGET_TOKENS = 2000;
 
-export interface RunOptions { dir: string; budget: number; arms: Arm[] }
+export interface RunOptions {
+  dir: string;
+  budget: number;
+  arms: Arm[];
+  /** Interpreter with `memrank==0.6.3` installed, or null to skip grading (every answer is then unknown). */
+  python: string | null;
+  command?: string;
+}
 
 export interface BenchmarkReport {
   receipt: {
     schemaVersion: 1; benchmark: string; corpusDigest: string; budgetTokens: number;
     retrieval: string; directSourceWindowLines: number; answers: AnswersInput["receipt"];
+    command: string | null; memrank: MemrankReceipt | null;
   };
   summaries: ArmSummary[];
   results: CaseArmResult[];
@@ -45,6 +58,29 @@ function digestCorpus(corpus: Awaited<ReturnType<typeof loadCorpus>>): string {
   return hash.digest("hex");
 }
 
+/** Collect each arm's real final context for every case, before any answer is graded. */
+async function collectContexts(options: RunOptions, benchmark: BenchmarkInput, corpus: Corpus) {
+  const contexts = new Map<string, DeliveredContext>();
+  for (const arm of options.arms) {
+    for (const testCase of benchmark.cases) {
+      contexts.set(`${arm}|${testCase.id}`, await buildArmContext(arm, options.dir, corpus, testCase.query, options.budget));
+    }
+  }
+  return contexts;
+}
+
+/** Rows handed to Memrank: the frozen gold and the recorded answer (null when none was recorded). */
+function bridgeRows(options: RunOptions, benchmark: BenchmarkInput, answers: AnswersInput): Partial<Record<Arm, BridgeRow[]>> {
+  const rows: Partial<Record<Arm, BridgeRow[]>> = {};
+  for (const arm of options.arms) {
+    rows[arm] = benchmark.cases.map((c) => ({
+      caseId: c.id, question: c.question, gold: c.answerGold,
+      answer: answers.answers.find((a) => a.caseId === c.id && a.arm === arm)?.answer ?? null,
+    }));
+  }
+  return rows;
+}
+
 /** Run every selected arm over every case and return rows, per-arm summaries and a receipt. */
 export async function runBenchmark(options: RunOptions): Promise<BenchmarkReport> {
   const benchmark: BenchmarkInput = validateBenchmark(await readJson(path.join(options.dir, "benchmark.json")));
@@ -53,33 +89,51 @@ export async function runBenchmark(options: RunOptions): Promise<BenchmarkReport
   const stray = answers.answers.filter((a) => !caseIds.has(a.caseId));
   if (stray.length > 0) throw new Error(`answers reference unknown case(s): ${stray.map((a) => a.caseId).join(", ")}`);
   const corpus = await loadCorpus(options.dir);
-  const results: CaseArmResult[] = [];
-  for (const arm of options.arms) {
-    for (const testCase of benchmark.cases) {
-      const context = await buildArmContext(arm, options.dir, corpus, testCase.query, options.budget);
-      const answer = answers.answers.find((a) => a.caseId === testCase.id && a.arm === arm);
-      results.push(scoreCaseArm(testCase, arm, corpus, context, answer));
-    }
-  }
+  const contexts = await collectContexts(options, benchmark, corpus);
+  const graded = options.python ? await gradeWithMemrank(options.python, bridgeRows(options, benchmark, answers)) : null;
+  const results = options.arms.flatMap((arm) => benchmark.cases.map((testCase) =>
+    scoreCaseArm(testCase, arm, corpus, contexts.get(`${arm}|${testCase.id}`)!, graded?.grades[arm]?.[testCase.id] ?? null)));
   return {
     receipt: {
       schemaVersion: 1, benchmark: benchmark.name, corpusDigest: digestCorpus(corpus), budgetTokens: options.budget,
       retrieval: "deterministic lexical; embeddings off; no model calls", directSourceWindowLines: DIRECT_WINDOW_LINES,
-      answers: answers.receipt,
+      answers: answers.receipt, command: options.command ?? null, memrank: graded?.receipt ?? null,
     },
     summaries: options.arms.map((arm) => summarizeArm(arm, results.filter((r) => r.arm === arm))),
     results,
   };
 }
 
-function parseArgs(argv: string[]): { options: RunOptions; json: boolean } {
-  const read = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
-  const arms = (read("--arms")?.split(",") ?? [...ARMS]) as Arm[];
+function flagValue(argv: string[], flag: string): string | undefined {
+  const index = argv.indexOf(flag);
+  return index >= 0 ? argv[index + 1] : undefined;
+}
+
+function parseArms(argv: string[]): Arm[] {
+  const arms = (flagValue(argv, "--arms")?.split(",") ?? [...ARMS]) as Arm[];
   const unknown = arms.filter((a) => !(ARMS as readonly string[]).includes(a));
   if (unknown.length > 0) throw new Error(`Unknown arm(s): ${unknown.join(", ")}`);
-  const budget = Number(read("--budget") ?? DEFAULT_BUDGET_TOKENS);
+  return arms;
+}
+
+function parseBudget(argv: string[]): number {
+  const budget = Number(flagValue(argv, "--budget") ?? DEFAULT_BUDGET_TOKENS);
   if (!Number.isInteger(budget) || budget <= 0) throw new Error("--budget must be a positive integer");
-  return { options: { dir: path.resolve(read("--dir") ?? DEFAULT_FIXTURE), budget, arms }, json: argv.includes("--json") };
+  return budget;
+}
+
+/** The interpreter that has memrank installed; grading is never silently skipped. */
+function parsePython(argv: string[]): string | null {
+  if (argv.includes("--no-memrank")) return null;
+  const python = flagValue(argv, "--python") ?? process.env.MEMRANK_PYTHON;
+  if (!python) throw new Error("Set MEMRANK_PYTHON (or --python) to an interpreter with memrank==0.6.3, or pass --no-memrank to leave every answer unknown");
+  return python;
+}
+
+function parseArgs(argv: string[]): { options: RunOptions; json: boolean } {
+  const dir = path.resolve(flagValue(argv, "--dir") ?? DEFAULT_FIXTURE);
+  const command = `bun scripts/evidence-benchmark/run.ts ${argv.join(" ")}`.trim();
+  return { options: { dir, budget: parseBudget(argv), arms: parseArms(argv), python: parsePython(argv), command }, json: argv.includes("--json") };
 }
 
 if (import.meta.main) {
