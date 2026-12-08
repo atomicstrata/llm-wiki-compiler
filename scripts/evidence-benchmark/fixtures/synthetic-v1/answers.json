@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "receipt": {
     "kind": "authored-synthetic",
-    "note": "Raw answer strings written by hand for the synthetic fixture; graded by Memrank's deterministic exact grader against answerGold. Not model output."
+    "note": "Raw answer strings written by hand for the synthetic fixture; graded by Memrank's deterministic exact grader against answerGold, or by its Program grader over the case's frozen answerRubric. Not model output."
   },
   "answers": [
     {
@@ -23,7 +23,7 @@
     {
       "caseId": "footnote-3-paraphrase-only",
       "arm": "wiki-only",
-      "answer": "Revenue includes returns"
+      "answer": "Revenue excludes returns"
     },
     {
       "caseId": "rotterdam-capex-citation-only",
@@ -58,7 +58,7 @@
     {
       "caseId": "footnote-3-paraphrase-only",
       "arm": "wiki-plus-source",
-      "answer": "Revenue includes returns"
+      "answer": "Revenue excludes returns"
     },
     {
       "caseId": "rotterdam-capex-citation-only",
@@ -93,7 +93,7 @@
     {
       "caseId": "footnote-3-paraphrase-only",
       "arm": "direct-source",
-      "answer": "Revenue excludes returns reserved after year end."
+      "answer": "(3) Revenue excludes returns reserved after year end."
     },
     {
       "caseId": "rotterdam-capex-citation-only",

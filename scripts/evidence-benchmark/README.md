@@ -27,7 +27,7 @@ A fixture directory holds `benchmark.json`, `answers.json`, a compiled `wiki/` s
 
 ## Inputs (`schemaVersion: 1`)
 
-- `benchmark.json`: cases with `id`, `category`, `question`, `query`, `answerGold` and `evidence` (`text`, `locations[{file,start,end}]`, optional `alternatives`). `evidence: null` marks a case with no expected evidence, such as an unanswerable question. `query` is the keyword query given to retrieval, because the production lexical ranker requires every token to appear in a page.
+- `benchmark.json`: cases with `id`, `category`, `question`, `query`, `answerGold`, optional `answerRubric` and `evidence` (`text`, `locations[{file,start,end}]`, optional `alternatives`). `evidence: null` marks a case with no expected evidence, such as an unanswerable question. `query` is the keyword query given to retrieval, because the production lexical ranker requires every token to appear in a page.
 - `answers.json`: raw answer strings per case and arm, with an `authored-synthetic` receipt. They are written by hand, not model output, and carry no scores. A case and arm with no row has an unknown answer: it is left out of the Memrank run and out of the answer metric.
 
 ## Arms
@@ -44,9 +44,17 @@ Each case/arm gets three stage values: `present`, `absent`, `unknown` or `not_ap
 
 - **Compile visibility** (wiki arms): `present` when a wiki page holds the exact evidence text (`wiki-text`: text only, location unverified), or cites a line range of the expected file whose source bytes contain it within the lines shared with the expected location (`cited-span`). A paraphrase or a file-only citation does not count. `unknown` when nothing matched and an expected source file is not in the corpus.
 - **Context delivered**: the exact evidence is in the final, post-budget context. Either verbatim text in a pack field (`wiki-text`, the weaker witness), or a source window of the expected file whose lines shared with the expected location contain the matching bytes (`source-window`). Matching is exact, case-sensitive and whitespace-normalized, so a footnote number such as `(3)` must be present, and the same text on a neighbouring line inside a wider window does not count.
-- **Answer**: Memrank's `exact` grade (1 or 0) of the recorded answer against the frozen gold. There is no partial credit and no independent model judge; a future judge would be reported as its own, separate measurement.
+- **Answer**: a Memrank deterministic grade of the recorded answer. Ordinary cases use the built-in `exact` grader against the frozen gold (1 or 0). A case with a frozen `answerRubric` (a short list of required phrases) uses Memrank's `Program` grader (`rubric_grader.py`): the score is the fraction of phrases found, so a two-phrase rubric gives 0, 0.5 or 1. No model judge is involved; a future independent judge would be reported as its own, separate measurement.
 
 Outcome, first stage lost wins: `compile_miss`, `selection_miss`, `answer_miss` (evidence delivered, score below 1), `success`, or `unresolved` (a needed value is unknown). `unknown` and `not_applicable` values are counted under `excluded` (including `deliveryUnknown`) and left out of the denominator of the metric they affect; they are never scored as zero.
+
+## Evidence strength and run identity
+
+Present evidence is counted twice per stage in `evidenceStrength`: `located` (source bytes inside the expected lines, via a source window or cited span) versus `textOnly` (verbatim wiki text, location not checked). They are different strengths of evidence and are not summed into one number. The receipt carries `corpusDigest` and `inputsDigest` (questions, gold, evidence and raw answers). Evidence needs at least one location; a span past the end of a present source file, or whose lines do not hold the evidence text, is refused, while a location whose source file is missing is allowed and measured as unknown.
+
+## Environment
+
+The bridge checks the installed Memrank version before importing anything version-specific and refuses anything but 0.6.3. The Python child receives only `PATH` and the caller's `TMPDIR`, so credentials and config are scrubbed and Memrank's temporary workspace stays in the directory you chose.
 
 ## Budgets
 

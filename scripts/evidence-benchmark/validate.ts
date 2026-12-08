@@ -6,7 +6,7 @@
  * "unknown" measurement.
  */
 import { ARMS } from "./types.js";
-import type { AnswersInput, BenchmarkInput } from "./types.js";
+import type { AnswersInput, BenchmarkInput, EvidenceVariant } from "./types.js";
 
 
 function fail(message: string): never {
@@ -32,6 +32,7 @@ function checkEvidence(caseId: string, evidence: unknown): void {
     fail(`case ${caseId}: evidence must be null or have non-empty text`);
   }
   checkLocations(caseId, (evidence as Record<string, unknown>).locations);
+  if (((evidence as Record<string, unknown>).locations as unknown[]).length === 0) fail(`case ${caseId}: evidence needs at least one location`);
   for (const alt of ((evidence as Record<string, unknown>).alternatives ?? []) as unknown[]) checkEvidence(caseId, alt);
 }
 
@@ -44,6 +45,9 @@ export function validateBenchmark(raw: unknown): BenchmarkInput {
       || typeof c.question !== "string" || typeof c.query !== "string" || typeof c.answerGold !== "string") fail("each case needs id, category, question, answerGold");
     if (ids.has(c.id)) fail(`duplicate case id ${c.id}`);
     ids.add(c.id);
+    if (c.answerRubric !== undefined && !(Array.isArray(c.answerRubric) && c.answerRubric.length > 0 && c.answerRubric.every((p) => typeof p === "string" && p.trim() !== ""))) {
+      fail(`case ${c.id}: answerRubric must be a non-empty array of phrases`);
+    }
     if (!("evidence" in c)) fail(`case ${c.id}: evidence is required (null for none)`);
     checkEvidence(c.id, c.evidence);
   }
@@ -65,4 +69,35 @@ export function validateAnswers(raw: unknown): AnswersInput {
     seen.add(key);
   }
   return raw as unknown as AnswersInput;
+}
+
+/**
+ * Refuse gold spans that are wrong where the source can be checked: a location
+ * past the end of a present source file, or a variant none of whose present
+ * locations holds its text. A location whose source file is absent is allowed;
+ * it is the deliberate missing-source case and is measured as unknown.
+ */
+export function checkGoldSpans(benchmark: BenchmarkInput, sources: Map<string, string>): void {
+  for (const testCase of benchmark.cases) {
+    if (!testCase.evidence) continue;
+    const { alternatives = [], ...primary } = testCase.evidence;
+    for (const variant of [primary, ...alternatives]) checkVariant(testCase.id, variant, sources);
+  }
+}
+
+function sourceLines(sources: Map<string, string>, file: string): string[] {
+  return sources.get(file)!.replace(/\n$/, "").split("\n");
+}
+
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function checkVariant(caseId: string, variant: EvidenceVariant, sources: Map<string, string>): void {
+  const present = variant.locations.filter((loc) => sources.has(loc.file));
+  for (const loc of present) {
+    if (loc.end > sourceLines(sources, loc.file).length) fail(`case ${caseId}: ${loc.file}:${loc.start}-${loc.end} is past the end of the file`);
+  }
+  const holdsText = present.some((loc) => collapse(sourceLines(sources, loc.file).slice(loc.start - 1, loc.end).join(" ")).includes(collapse(variant.text)));
+  if (present.length > 0 && !holdsText) fail(`case ${caseId}: no expected location holds the evidence text`);
 }

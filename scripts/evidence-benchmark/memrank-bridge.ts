@@ -16,7 +16,7 @@ const BRIDGE_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "m
 /** The only Memrank release this benchmark has been exercised against. */
 const MEMRANK_VERSION = "0.6.3";
 
-export interface BridgeRow { caseId: string; question: string; gold: string; answer: string | null }
+export interface BridgeRow { caseId: string; question: string; gold: string; rubric?: string[]; answer: string | null }
 
 export interface MemrankReceipt {
   memrankVersion: string;
@@ -24,6 +24,10 @@ export interface MemrankReceipt {
   python: string;
   path: string;
   grader: string;
+  /** The throwaway directory Memrank worked in (removed after the run). */
+  workspace: string;
+  /** True if a variable the child should not receive (the test's canary) was visible to Memrank. */
+  environmentLeaked: boolean;
   runs: Record<string, Record<string, number | string>>;
 }
 
@@ -35,9 +39,20 @@ export interface BridgeResult {
 
 interface RawGrade { answer: string; score: number; passed: boolean; rationale: string; grader: string }
 
+/**
+ * Everything but PATH and the caller's designated TMPDIR is scrubbed, so no
+ * credential or config reaches Memrank, while its temporary workspace stays in
+ * the directory the caller chose instead of the system temp.
+ */
+function childEnv(): Record<string, string> {
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
+  if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
+  return env;
+}
+
 function runPython(python: string, input: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(python, ["-I", BRIDGE_SCRIPT], { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "" } });
+    const child = spawn(python, ["-I", BRIDGE_SCRIPT], { stdio: ["pipe", "pipe", "pipe"], env: childEnv() });
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk) => { out += chunk; });

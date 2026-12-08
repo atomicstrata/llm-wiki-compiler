@@ -19,24 +19,49 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
 
-import memrank
-from memrank.loop.judge import RunGrading, definition_of
-from memrank.loop.stages import Ceilings, Stages, drive
-from memrank.service.engine import EvaluationService
-from memrank.service.protocol import AgentRef, Op, RunCreate, StepResult
-from memrank.service.store import FolderRunStore
+PINNED_VERSION = "0.6.3"
+
+
+def _require_pinned_memrank() -> None:
+    """Refuse before any version-specific import when memrank is missing or not the pinned release."""
+    try:
+        installed = importlib.metadata.version("memrank")
+    except importlib.metadata.PackageNotFoundError:
+        sys.exit(f"memrank is not installed in this interpreter; install memrank=={PINNED_VERSION}")
+    if installed != PINNED_VERSION:
+        sys.exit(f"memrank {installed} is installed; this benchmark needs memrank=={PINNED_VERSION}")
+
+
+_require_pinned_memrank()
+
+import memrank  # noqa: E402  (imported only after the version check)
+from memrank.loop.judge import RunGrading, definition_of  # noqa: E402
+from memrank.loop.stages import Ceilings, Stages, drive  # noqa: E402
+from memrank.service.engine import EvaluationService  # noqa: E402
+from memrank.service.protocol import AgentRef, Op, RunCreate, StepResult  # noqa: E402
+from memrank.service.store import FolderRunStore  # noqa: E402
 
 GRADER = "exact"
+RUBRIC_PROGRAM = Path(__file__).with_name("rubric_grader.py")
+
+
+def _case(row: dict) -> dict:
+    """Exact grading by default; a case with a frozen rubric is graded by the rubric program."""
+    case = {"id": row["caseId"], "question": row["question"], "answer": [row["gold"]]}
+    if row.get("rubric"):
+        case["rubric"] = row["rubric"]
+        case["grade"] = {"command": ["{python}", str(RUBRIC_PROGRAM)]}
+    return case
 
 
 def _evaluation_file(directory: Path, arm: str, rows: list[dict]) -> Path:
     """An evaluation file with one single-question case per recorded answer."""
-    cases = [{"id": row["caseId"], "question": row["question"], "answer": [row["gold"]]}
-             for row in rows]
+    cases = [_case(row) for row in rows]
     path = directory / f"{arm}.json"
     path.write_text(json.dumps({"name": f"evidence-{arm}", "version": "1", "grade": GRADER,
                                 "cases": cases}), encoding="utf-8")
@@ -82,8 +107,11 @@ def main() -> None:
         "memrankModule": str(Path(memrank.__file__).parent),
         "python": sys.version.split()[0],
         "path": "EvaluationService + loop.stages.drive + loop.judge.RunGrading (in process, judge=False)",
-        "grader": GRADER, "runs": {}}}
+        "grader": f"{GRADER}; Program ({RUBRIC_PROGRAM.name}) for cases with a rubric",
+        "workspace": None, "environmentLeaked": False, "runs": {}}}
+    out["receipt"]["environmentLeaked"] = "EVIDENCE_BENCHMARK_SECRET" in os.environ
     with tempfile.TemporaryDirectory(prefix="evidence-benchmark-memrank-") as tmp:
+        out["receipt"]["workspace"] = tmp
         for arm, rows in request["arms"].items():
             supplied = [r for r in rows if r["answer"] is not None]
             graded, calls = _run_arm(arm, supplied, Path(tmp)) if supplied else ({}, {})

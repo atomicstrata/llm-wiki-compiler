@@ -13,7 +13,7 @@
 import { measureCompile, measureDelivery, evidenceVariants } from "./evidence.js";
 import type { Corpus } from "./evidence.js";
 import type {
-  AnswerGrade, Arm, BenchmarkCase, CaseArmResult, DeliveredContext, EvidenceVariant, Outcome, Stage,
+  AnswerGrade, Arm, BenchmarkCase, CaseArmResult, DeliveredContext, DeliveryVia, EvidenceVariant, Outcome, Stage,
 } from "./types.js";
 
 /** True when at least one expected source file exists, so a miss is a real miss rather than an unverifiable case. */
@@ -57,6 +57,8 @@ export function scoreCaseArm(
   };
 }
 
+interface WitnessCounts { located: number; textOnly: number }
+
 interface Rate { numerator: number; denominator: number; rate: number | null }
 interface AnswerSummary { graded: number; mean: number | null }
 
@@ -69,6 +71,12 @@ export interface ArmSummary {
   /** Counts of values excluded from the metrics above, by reason. */
   excluded: { compileUnknown: number; compileNotApplicable: number; deliveryNotApplicable: number; deliveryUnknown: number; answerMissing: number };
   outcomes: Record<Outcome, number>;
+  /**
+   * How present evidence was witnessed. `located` = bytes inside the expected
+   * lines (source window or cited span); `textOnly` = verbatim wiki text with
+   * no location check, a weaker witness.
+   */
+  evidenceStrength: { compile: WitnessCounts; delivered: WitnessCounts };
   /** Largest context estimate across the arm's cases, to compare against the requested budget. */
   maxEstimatedTokens: number;
 }
@@ -81,6 +89,11 @@ function answerSummary(rows: CaseArmResult[]): AnswerSummary {
   const scores = rows.flatMap((r) => (r.answer ? [r.answer.score] : []));
   const total = scores.reduce((sum, s) => sum + s, 0);
   return { graded: scores.length, mean: scores.length === 0 ? null : total / scores.length };
+}
+
+function witnessCounts(pairs: Array<[Stage, DeliveryVia | null]>): WitnessCounts {
+  const present = pairs.filter(([stage]) => stage === "present");
+  return { located: present.filter(([, via]) => via !== "wiki-text").length, textOnly: present.filter(([, via]) => via === "wiki-text").length };
 }
 
 /** Aggregate one arm's rows. Only measured (present/absent) stage values enter a denominator. */
@@ -103,6 +116,7 @@ export function summarizeArm(arm: Arm, rows: CaseArmResult[]): ArmSummary {
       answerMissing: rows.filter((r) => r.answer === null).length,
     },
     outcomes,
+    evidenceStrength: { compile: witnessCounts(rows.map((r) => [r.compile, r.compileVia])), delivered: witnessCounts(rows.map((r) => [r.delivered, r.deliveredVia])) },
     maxEstimatedTokens: Math.max(0, ...rows.map((r) => r.budget.estimatedTokens)),
   };
 }

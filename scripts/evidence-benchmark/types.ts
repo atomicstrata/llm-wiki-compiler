@@ -43,6 +43,8 @@ export interface BenchmarkCase {
   /** Keyword query handed to retrieval. The production lexical ranker requires every token to appear in a page, so it cannot take a full sentence. */
   query: string;
   answerGold: string;
+  /** Optional frozen required phrases. When present, Memrank's Program grader gives the fraction found (0, 0.5 or 1 for two phrases) instead of exact match. */
+  answerRubric?: string[];
   /** `null` marks a case with no expected evidence (e.g. unanswerable); retrieval stages become not_applicable. */
   evidence: EvidenceSpec | null;
 }

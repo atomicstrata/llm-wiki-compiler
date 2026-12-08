@@ -59,6 +59,10 @@
       "question": "What does footnote 3 say about Marlow revenue?",
       "query": "Marlow revenue returns",
       "answerGold": "Revenue excludes returns reserved after year end.",
+      "answerRubric": [
+        "revenue excludes returns",
+        "reserved after year end"
+      ],
       "evidence": {
         "text": "(3) Revenue excludes returns reserved after year end.",
         "locations": [

@@ -18,6 +18,7 @@ function armBlock(s: ArmSummary): string[] {
     `## ${s.arm} (${s.cases} cases)`,
     `  compile visibility : ${pct(s.compileVisible)}  [unknown ${s.excluded.compileUnknown}, not applicable ${s.excluded.compileNotApplicable} excluded]`,
     `  context delivered  : ${pct(s.contextDelivered)}  [not applicable ${s.excluded.deliveryNotApplicable}, unknown ${s.excluded.deliveryUnknown} excluded]`,
+    `  evidence strength  : compile located ${s.evidenceStrength.compile.located} / text-only ${s.evidenceStrength.compile.textOnly}; delivered located ${s.evidenceStrength.delivered.located} / text-only ${s.evidenceStrength.delivered.textOnly}`,
     `  answer (memrank)   : ${mean(s.answers)}  [${s.excluded.answerMissing} ungraded excluded]`,
     `  budget estimate max: ${s.maxEstimatedTokens} tokens`,
     `  outcomes           : ${Object.entries(s.outcomes).map(([k, v]) => `${k}=${v}`).join(" ")}`,
@@ -28,7 +29,7 @@ export function formatReport(report: BenchmarkReport): string {
   const { receipt } = report;
   const lines = [
     `Evidence-survival benchmark: ${receipt.benchmark}`,
-    `receipt: budget=${receipt.budgetTokens} tokens; ${receipt.retrieval}; corpus ${receipt.corpusDigest.slice(0, 12)}; answers=${receipt.answers.kind}; graded by memrank ${receipt.memrank?.memrankVersion ?? "not run"}; independent judge: none`,
+    `receipt: budget=${receipt.budgetTokens} tokens; ${receipt.retrieval}; corpus ${receipt.corpusDigest.slice(0, 12)}; inputs ${receipt.inputsDigest.slice(0, 12)}; answers=${receipt.answers.kind}; graded by memrank ${receipt.memrank?.memrankVersion ?? "not run"}; independent judge: none`,
     "",
   ];
   for (const summary of report.summaries) lines.push(...armBlock(summary), "");

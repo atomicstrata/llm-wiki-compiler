@@ -23,7 +23,7 @@ import type { ArmSummary } from "./score.js";
 import { formatReport } from "./report.js";
 import { ARMS } from "./types.js";
 import type { AnswersInput, Arm, BenchmarkInput, CaseArmResult, DeliveredContext } from "./types.js";
-import { validateAnswers, validateBenchmark } from "./validate.js";
+import { checkGoldSpans, validateAnswers, validateBenchmark } from "./validate.js";
 
 export const DEFAULT_FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "synthetic-v1");
 export const DEFAULT_BUDGET_TOKENS = 2000;
@@ -39,7 +39,7 @@ export interface RunOptions {
 
 export interface BenchmarkReport {
   receipt: {
-    schemaVersion: 1; benchmark: string; corpusDigest: string; budgetTokens: number;
+    schemaVersion: 1; benchmark: string; corpusDigest: string; inputsDigest: string; budgetTokens: number;
     retrieval: string; directSourceWindowLines: number; answers: AnswersInput["receipt"];
     command: string | null; memrank: MemrankReceipt | null;
   };
@@ -58,6 +58,11 @@ function digestCorpus(corpus: Awaited<ReturnType<typeof loadCorpus>>): string {
   return hash.digest("hex");
 }
 
+/** Identity of the cases (questions, gold, evidence) and the raw recorded answers, apart from the corpus. */
+function digestInputs(benchmark: BenchmarkInput, answers: AnswersInput): string {
+  return createHash("sha256").update(JSON.stringify({ cases: benchmark.cases, answers: answers.answers })).digest("hex");
+}
+
 /** Collect each arm's real final context for every case, before any answer is graded. */
 async function collectContexts(options: RunOptions, benchmark: BenchmarkInput, corpus: Corpus) {
   const contexts = new Map<string, DeliveredContext>();
@@ -74,7 +79,7 @@ function bridgeRows(options: RunOptions, benchmark: BenchmarkInput, answers: Ans
   const rows: Partial<Record<Arm, BridgeRow[]>> = {};
   for (const arm of options.arms) {
     rows[arm] = benchmark.cases.map((c) => ({
-      caseId: c.id, question: c.question, gold: c.answerGold,
+      caseId: c.id, question: c.question, gold: c.answerGold, rubric: c.answerRubric,
       answer: answers.answers.find((a) => a.caseId === c.id && a.arm === arm)?.answer ?? null,
     }));
   }
@@ -89,13 +94,14 @@ export async function runBenchmark(options: RunOptions): Promise<BenchmarkReport
   const stray = answers.answers.filter((a) => !caseIds.has(a.caseId));
   if (stray.length > 0) throw new Error(`answers reference unknown case(s): ${stray.map((a) => a.caseId).join(", ")}`);
   const corpus = await loadCorpus(options.dir);
+  checkGoldSpans(benchmark, corpus.sources);
   const contexts = await collectContexts(options, benchmark, corpus);
   const graded = options.python ? await gradeWithMemrank(options.python, bridgeRows(options, benchmark, answers)) : null;
   const results = options.arms.flatMap((arm) => benchmark.cases.map((testCase) =>
     scoreCaseArm(testCase, arm, corpus, contexts.get(`${arm}|${testCase.id}`)!, graded?.grades[arm]?.[testCase.id] ?? null)));
   return {
     receipt: {
-      schemaVersion: 1, benchmark: benchmark.name, corpusDigest: digestCorpus(corpus), budgetTokens: options.budget,
+      schemaVersion: 1, benchmark: benchmark.name, corpusDigest: digestCorpus(corpus), inputsDigest: digestInputs(benchmark, answers), budgetTokens: options.budget,
       retrieval: "deterministic lexical; embeddings off; no model calls", directSourceWindowLines: DIRECT_WINDOW_LINES,
       answers: answers.receipt, command: options.command ?? null, memrank: graded?.receipt ?? null,
     },
