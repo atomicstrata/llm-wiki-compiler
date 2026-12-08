@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "name": "synthetic-v1",
+  "cases": [
+    {
+      "id": "margin-full-success",
+      "category": "numeric-fact",
+      "question": "What was the Marlow Freight operating margin in fiscal 2025?",
+      "query": "Marlow operating margin",
+      "answerGold": "14.2% of net revenue",
+      "evidence": {
+        "text": "Operating margin was 14.2% of net revenue in fiscal 2025.",
+        "locations": [
+          {
+            "file": "marlow-annual-report.md",
+            "start": 5,
+            "end": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "fleet-electric-selection",
+      "category": "numeric-fact",
+      "question": "How many electric vehicles are in the Marlow fleet?",
+      "query": "Marlow electric vehicles",
+      "answerGold": "31 of 212 vehicles",
+      "evidence": {
+        "text": "Electric vehicles made up 31 of the 212 vehicles.",
+        "locations": [
+          {
+            "file": "fleet-review.md",
+            "start": 4,
+            "end": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "harbor-fee-compile-miss",
+      "category": "contract-term",
+      "question": "What is the termination fee for ending the Harbor Street depot lease early?",
+      "query": "Harbor termination fee",
+      "answerGold": "$3.4 million",
+      "evidence": {
+        "text": "Terminating the lease early carries a termination fee of $3.4 million.",
+        "locations": [
+          {
+            "file": "harbor-lease-notes.md",
+            "start": 4,
+            "end": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "footnote-3-paraphrase-only",
+      "category": "footnote",
+      "question": "What does footnote 3 say about Marlow revenue?",
+      "query": "Marlow revenue returns",
+      "answerGold": "Revenue excludes returns reserved after year end.",
+      "answerRubric": [
+        "revenue excludes returns",
+        "reserved after year end"
+      ],
+      "evidence": {
+        "text": "(3) Revenue excludes returns reserved after year end.",
+        "locations": [
+          {
+            "file": "marlow-annual-report.md",
+            "start": 9,
+            "end": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "rotterdam-capex-citation-only",
+      "category": "footnote",
+      "question": "How much capital expenditure funded the Rotterdam depot?",
+      "query": "Marlow capital expenditure depot",
+      "answerGold": "$12.5 million",
+      "evidence": {
+        "text": "of which $12.5 million funded the Rotterdam depot.",
+        "locations": [
+          {
+            "file": "marlow-annual-report.md",
+            "start": 10,
+            "end": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "dividend-wrong-answer",
+      "category": "numeric-fact",
+      "question": "What dividend per share did the Marlow board declare?",
+      "query": "Marlow dividend",
+      "answerGold": "$0.36 per share",
+      "evidence": {
+        "text": "The board declared a dividend of $0.36 per share.",
+        "locations": [
+          {
+            "file": "marlow-annual-report.md",
+            "start": 6,
+            "end": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "buyback-unanswerable",
+      "category": "unanswerable",
+      "question": "Did Marlow announce a share buyback in 2025?",
+      "query": "Marlow buyback",
+      "answerGold": "The sources do not say.",
+      "evidence": null
+    },
+    {
+      "id": "archived-note-unknown",
+      "category": "contract-term",
+      "question": "Who approved the 2024 pricing exception?",
+      "query": "pricing exception",
+      "answerGold": "The regional controller.",
+      "evidence": {
+        "text": "The regional controller approved the 2024 pricing exception.",
+        "locations": [
+          {
+            "file": "archived-note.md",
+            "start": 2,
+            "end": 2
+          }
+        ]
+      }
+    }
+  ]
+}

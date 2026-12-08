@@ -20,6 +20,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch src --watch scripts --watch tsconfig.json --watch \"packages/*/package.json\" --watch \"packages/*/tsup.config.ts\"",
+    "benchmark:evidence": "bun scripts/evidence-benchmark/run.ts",
     "benchmark:review": "bun scripts/benchmark-review-batch.mjs",
     "dev:view": "bun scripts/dev-viewer.mjs",
     "vendor:fonts": "bun scripts/vendor-fonts.mjs",
