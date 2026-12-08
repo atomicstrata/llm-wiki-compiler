@@ -315,6 +315,9 @@
         "project",
         "scale"
       ],
+      "reviewedAdditions": [
+        "proof"
+      ],
       "excluded": {
         "attest": "internal-product-excluded",
         "changes": "internal-product-excluded",
