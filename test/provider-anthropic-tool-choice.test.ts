@@ -59,17 +59,12 @@ describe("Anthropic tool selection", () => {
     expect(await sentToolChoice()).toEqual({ type: "auto" });
   });
 
-  it("refuses a text-only reply in auto mode instead of returning it as a result", async () => {
+  it.each([
+    ["a text-only reply", [{ type: "text", text: "No concepts here." }]],
+    ["a call to a tool that was not requested", [{ type: "tool_use", id: "toolu_2", name: "other_tool", input: {} }]],
+  ])("refuses %s in auto mode instead of returning it as a result", async (_case, content) => {
     stubEnv("LLMWIKI_ANTHROPIC_TOOL_CHOICE", "auto");
-    responseBody = { ...TOOL_RESPONSE, stop_reason: "end_turn", content: [{ type: "text", text: "No concepts here." }] };
-    const provider = new AnthropicProvider("claude-test", { apiKey: "test-key", baseURL });
-    await expect(provider.toolCall("Extract", [{ role: "user", content: "Facts" }], TOOLS, 128))
-      .rejects.toThrow("did not contain a requested tool call");
-  });
-
-  it("refuses a call to a tool that was not requested in auto mode", async () => {
-    stubEnv("LLMWIKI_ANTHROPIC_TOOL_CHOICE", "auto");
-    responseBody = { ...TOOL_RESPONSE, content: [{ type: "tool_use", id: "toolu_2", name: "other_tool", input: {} }] };
+    responseBody = { ...TOOL_RESPONSE, stop_reason: "end_turn", content };
     const provider = new AnthropicProvider("claude-test", { apiKey: "test-key", baseURL });
     await expect(provider.toolCall("Extract", [{ role: "user", content: "Facts" }], TOOLS, 128))
       .rejects.toThrow("did not contain a requested tool call");
