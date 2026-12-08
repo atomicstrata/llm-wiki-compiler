@@ -16,8 +16,11 @@ export const SAMPLE_SOURCE_FILE = "harbor-ledger-notes.md";
 /** The sentence the proof must retrieve; it sits on line 4 of the source. */
 export const SAMPLE_FACT = "Settled invoices are retained for 2191 days";
 
-/** First and last source line that support {@link SAMPLE_FACT}. */
-export const SAMPLE_FACT_LINES = { start: 4, end: 5 } as const;
+/** The source line that states {@link SAMPLE_FACT}; the cited range is exactly this line. */
+export const SAMPLE_FACT_LINE = "Settled invoices are retained for 2191 days (six years) before the nightly sweep archives them.";
+
+/** First and last source line of the range that supports {@link SAMPLE_FACT}. */
+export const SAMPLE_FACT_LINES = { start: 4, end: 4 } as const;
 
 /** The query the proof asks. Lexical search matches the query as a phrase, so it is a phrase the fact page contains. */
 export const SAMPLE_PROMPT = "settled invoices";
@@ -29,7 +32,7 @@ const SOURCE_LINES = [
   "# Harbor Ledger operations notes",
   "",
   "The Harbor Ledger is the invoice archive of the fictional Marlow Freight company.",
-  "Settled invoices are retained for 2191 days (six years) before the nightly sweep archives them.",
+  SAMPLE_FACT_LINE,
   "The sweep runs at 02:00 UTC and writes one archive manifest per run.",
   "Disputed invoices are never swept; they stay in the active tier until a reviewer closes the dispute.",
   "",
@@ -62,7 +65,7 @@ export function sampleFiles(): Record<string, string> {
       [
         "# Invoice Retention",
         "",
-        `Settled invoices are retained for 2191 days (six years) before the nightly sweep archives them. ^[${SAMPLE_SOURCE_FILE}:4-5]`,
+        `${SAMPLE_FACT_LINE} ^[${SAMPLE_SOURCE_FILE}:${SAMPLE_FACT_LINES.start}-${SAMPLE_FACT_LINES.end}]`,
         "",
         "Disputed invoices are exempt and are covered in [[Dispute Handling]].",
       ].join("\n"),

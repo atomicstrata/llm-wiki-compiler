@@ -24,7 +24,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import path from "path";
 import { tmpdir } from "os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -97,10 +97,39 @@ function installedCommand(bin: string, args: string[]): [string, string[]] {
   return process.platform === "win32" ? [process.execPath, [bin, ...args]] : [bin, args];
 }
 
-/** Serve the proof wiki with the installed binary over real stdio and read the same cited range. */
-async function expectInstalledServeReturnsEvidence(root: string, env: NodeJS.ProcessEnv): Promise<void> {
+/**
+ * A child environment with nothing inherited from the developer's shell: no
+ * provider keys, no user config. HOME and the XDG roots point into `work`, so
+ * a user-level settings file cannot reach the packed CLI or MCP server.
+ */
+function scrubbedEnv(work: string): Record<string, string> {
+  const home = path.join(work, "home");
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_DATA_HOME: path.join(home, ".local", "share"),
+    XDG_STATE_HOME: path.join(home, ".local", "state"),
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    TMPDIR: work,
+  };
+  if (process.platform === "win32") env.SystemRoot = process.env.SystemRoot ?? "";
+  return env;
+}
+
+/** The fields the proof must return: the sample source, its fact line, and that one-line range. */
+const EXPECTED_EVIDENCE = {
+  file: "harbor-ledger-notes.md",
+  start: 4,
+  end: 4,
+  text: "Settled invoices are retained for 2191 days (six years) before the nightly sweep archives them.",
+};
+
+/** Serve the proof wiki with the installed binary over real stdio and read the same cited evidence. */
+async function expectInstalledServeReturnsEvidence(root: string, env: Record<string, string>): Promise<void> {
   const [command, args] = installedCommand(installedBin, ["serve", "--root", root]);
-  const transport = new StdioClientTransport({ command, args, env: env as Record<string, string>, stderr: "ignore" });
+  const transport = new StdioClientTransport({ command, args, env, stderr: "ignore" });
   const client = new Client({ name: "pack-proof", version: "0.0.0" });
   await client.connect(transport);
   try {
@@ -109,9 +138,10 @@ async function expectInstalledServeReturnsEvidence(root: string, env: NodeJS.Pro
       arguments: { prompt: "settled invoices", includeSources: true },
     });
     const text = (result.content as Array<{ text: string }>).map((c) => c.text).join("");
-    const windows = (JSON.parse(text) as { primary: Array<{ sourceWindows: Array<{ start: number; end: number }> }> })
-      .primary.flatMap((p) => p.sourceWindows);
-    expect(windows.map((w) => [w.start, w.end])).toContainEqual([4, 5]);
+    const pack = JSON.parse(text) as { primary: Array<{ citations: unknown[]; sourceWindows: unknown[] }> };
+    const cited = pack.primary.flatMap((p) => p.citations);
+    expect(cited).toContainEqual({ file: EXPECTED_EVIDENCE.file, start: 4, end: 4 });
+    expect(pack.primary.flatMap((p) => p.sourceWindows)).toContainEqual(EXPECTED_EVIDENCE);
   } finally {
     await client.close();
   }
@@ -156,14 +186,15 @@ describeOrSkip("pack-and-install smoke", () => {
   it("proof passes from the packed install with no provider credentials", async () => {
     const work = await mkdtemp(path.join(tmpdir(), "llmwiki-proof-install-"));
     try {
-      const env = { ...process.env, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", LLMWIKI_PROVIDER: "" };
+      await mkdir(path.join(work, "home"));
+      const env = scrubbedEnv(work);
       const { stdout } = await exec(
         ...installedCommand(bin, ["proof", "--json", "--dir", path.join(work, "sample")]),
         { cwd: work, env },
       );
-      const proof = JSON.parse(stdout) as { ok: boolean; evidence: { start: number; end: number } };
+      const proof = JSON.parse(stdout) as { ok: boolean; evidence: unknown };
       expect(proof.ok).toBe(true);
-      expect([proof.evidence.start, proof.evidence.end]).toEqual([4, 5]);
+      expect(proof.evidence).toEqual(EXPECTED_EVIDENCE);
       await expectInstalledServeReturnsEvidence(path.join(work, "sample"), env);
     } finally {
       await rm(work, { recursive: true, force: true });

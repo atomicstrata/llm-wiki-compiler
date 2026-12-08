@@ -23,9 +23,10 @@ import path from "path";
 import { buildContextPack } from "../context/build.js";
 import type { ContextPack } from "../context/types.js";
 import { generateIndex } from "../compiler/indexgen.js";
-import { setQuiet } from "../utils/output.js";
+import { withQuiet } from "../utils/output.js";
 import {
   SAMPLE_FACT,
+  SAMPLE_FACT_LINE,
   SAMPLE_FACT_LINES,
   SAMPLE_PROMPT,
   SAMPLE_SOURCE_FILE,
@@ -70,7 +71,7 @@ export function findProofEvidence(pack: ContextPack): ProofEvidence | null {
     const window = primary.sourceWindows.find(
       (w) => w.file === SAMPLE_SOURCE_FILE && w.start === SAMPLE_FACT_LINES.start && w.end === SAMPLE_FACT_LINES.end,
     );
-    if (cited && window && window.text.includes(SAMPLE_FACT)) {
+    if (cited && window && window.text === SAMPLE_FACT_LINE) {
       return { file: window.file, start: window.start, end: window.end, text: window.text };
     }
   }
@@ -101,20 +102,29 @@ async function writeSample(root: string): Promise<void> {
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content, { encoding: "utf-8", flag: "wx" });
   }
-  setQuiet(true);
-  try {
-    await generateIndex(root);
-  } finally {
-    setQuiet(false);
-  }
+  await withQuiet(() => generateIndex(root));
 }
 
 /** Commands that reuse the sample wiki, as printed and as returned in JSON. */
 function reuseCommands(root: string): { context: string; serve: string } {
   return {
-    context: `llmwiki context "${SAMPLE_PROMPT}" --include-sources`,
-    serve: `llmwiki serve --root ${JSON.stringify(root)}`,
+    context: `llmwiki context ${shellQuote(SAMPLE_PROMPT)} --include-sources`,
+    serve: `llmwiki serve --root ${shellQuote(root)}`,
   };
+}
+
+/**
+ * POSIX single-quote a word so a shell passes it through unchanged, whatever
+ * `$`, backticks, spaces or apostrophes it holds. A double-quoted
+ * `JSON.stringify` is not a substitute: `sh` still expands `$` inside it.
+ */
+function shellQuote(word: string): string {
+  return `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** "line 4" or "lines 4-5". */
+function describeLines(start: number, end: number): string {
+  return start === end ? `line ${start}` : `lines ${start}-${end}`;
 }
 
 /** Human rendering of a passed proof. */
@@ -126,10 +136,10 @@ function renderPass(root: string, evidence: ProofEvidence): string {
     `Sample wiki:  ${root}`,
     `Query:        ${SAMPLE_PROMPT}`,
     `Fact found:   "${SAMPLE_FACT}"`,
-    `Citation:     ${path.join(root, "sources", evidence.file)} lines ${evidence.start}-${evidence.end}`,
+    `Citation:     ${path.join(root, "sources", evidence.file)} ${describeLines(evidence.start, evidence.end)}`,
     "",
     "Reuse this wiki:",
-    `  cd ${JSON.stringify(root)} && ${commands.context}`,
+    `  cd ${shellQuote(root)} && ${commands.context}`,
     `  ${commands.serve}    # stdio MCP server; call the get_context_pack tool with includeSources: true`,
     "",
     "This proves the CLI and the context-pack path. To prove a specific MCP client, connect it to the serve command above and run the same query.",
@@ -144,7 +154,7 @@ function report(root: string, evidence: ProofEvidence | null, json: boolean): vo
   } else if (evidence) {
     process.stdout.write(`${renderPass(root, evidence)}\n`);
   } else {
-    process.stderr.write(`llmwiki proof: FAIL — the context pack did not return "${SAMPLE_FACT}" with ${SAMPLE_SOURCE_FILE} lines ${SAMPLE_FACT_LINES.start}-${SAMPLE_FACT_LINES.end}. Sample left at ${root} for inspection.\n`);
+    process.stderr.write(`llmwiki proof: FAIL — the context pack did not return "${SAMPLE_FACT}" with ${SAMPLE_SOURCE_FILE} ${describeLines(SAMPLE_FACT_LINES.start, SAMPLE_FACT_LINES.end)}. Sample left at ${root} for inspection.\n`);
   }
 }
 
@@ -158,13 +168,7 @@ export default async function proofCommand(
 ): Promise<number> {
   const root = await prepareDirectory(options.dir);
   await writeSample(root);
-  const json = options.json === true;
-  if (json) setQuiet(true);
-  try {
-    const evidence = findProofEvidence(await buildPack(root));
-    report(root, evidence, json);
-    return evidence ? 0 : 1;
-  } finally {
-    if (json) setQuiet(false);
-  }
+  const evidence = findProofEvidence(await withQuiet(() => buildPack(root)));
+  report(root, evidence, options.json === true);
+  return evidence ? 0 : 1;
 }

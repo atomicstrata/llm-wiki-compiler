@@ -306,7 +306,7 @@ export function checkSurface(root, manifest, baseline, reachableFromCli, graph) 
   const coreOrigins = originsOf(root, surface.facades.core.internal);
   const facades = Object.keys(surface.facades).map((key) => [key, facadeViolations(root, surface, baseline, key, key === "root" ? coreOrigins : null)]);
   const cli = registrationViolations("cli", reachableNames(root, reachableFromCli, surface.cli.sources, programCommandsOf), baseline.cliCommands,
-    (name) => surface.cli.scalingAdditions.includes(name), surface.cli.excluded);
+    (name) => surface.cli.scalingAdditions.includes(name) || (surface.cli.reviewedAdditions ?? []).includes(name), surface.cli.excluded);
   const mcp = registrationViolations("mcp", reachableNames(root, reachableFromCli, surface.mcp.sources, registeredToolsOf), baseline.mcpTools,
     (name) => surface.mcp.scalingAdditionPrefixes.some((prefix) => name.startsWith(prefix)), surface.mcp.excluded);
   return {

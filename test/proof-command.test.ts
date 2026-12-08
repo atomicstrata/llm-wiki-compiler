@@ -9,14 +9,18 @@
  * shipped sample cannot be made to fail from the command line.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import os from "os";
 import path from "path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { connectMcpClient, parseToolPayload } from "./fixtures/mcp-test-env.js";
-import { expectCLIExit, expectCLIFailure, runCLI } from "./fixtures/run-cli.js";
+import { CLI_RUNTIME_FLAGS, CLI, expectCLIExit, expectCLIFailure, runCLI } from "./fixtures/run-cli.js";
 import proofCommand, { findProofEvidence } from "../src/commands/proof.js";
-import { SAMPLE_FACT, SAMPLE_PROMPT, SAMPLE_SOURCE_FILE } from "../src/commands/proof-sample.js";
+import { SAMPLE_FACT_LINE, SAMPLE_PROMPT, SAMPLE_SOURCE_FILE } from "../src/commands/proof-sample.js";
 import type { ContextPack } from "../src/context/types.js";
 
 const NO_CREDENTIALS = {
@@ -54,8 +58,7 @@ describe("`llmwiki proof`", () => {
     const proof = await runProof(["--dir", target]);
     expect(proof.ok).toBe(true);
     expect(proof.root).toBe(target);
-    expect(proof.evidence).toMatchObject({ file: SAMPLE_SOURCE_FILE, start: 4, end: 5 });
-    expect(proof.evidence?.text).toContain(SAMPLE_FACT);
+    expect(proof.evidence).toEqual({ file: SAMPLE_SOURCE_FILE, start: 4, end: 4, text: SAMPLE_FACT_LINE });
   });
 
   it("builds a wiki that `llmwiki lint` accepts", async () => {
@@ -92,6 +95,55 @@ describe("`llmwiki proof`", () => {
     expect(code).toBe(1);
     expect(findProofEvidence(emptyPack)).toBeNull();
   });
+});
+
+/** A directory name holding a literal `$` and an apostrophe, which `sh` expands or splits if unquoted. */
+const HOSTILE_COMPONENT = "Archive $2026 it's";
+
+/** A PATH directory whose `llmwiki` runs the built CLI, so printed commands run as a user would type them. */
+async function installShim(dir: string): Promise<string> {
+  const bin = path.join(dir, "bin");
+  await mkdir(bin);
+  const script = `#!/bin/sh\nexec '${process.execPath}' ${CLI_RUNTIME_FLAGS.join(" ")} '${CLI}' "$@"\n`;
+  await writeFile(path.join(bin, "llmwiki"), script, "utf-8");
+  await chmod(path.join(bin, "llmwiki"), 0o755);
+  return bin;
+}
+
+/** A minimal child environment: the shim first on PATH, no provider keys, HOME inside the test tree. */
+function shimEnv(shimBin: string): Record<string, string> {
+  return { PATH: `${shimBin}${path.delimiter}${process.env.PATH ?? ""}`, HOME: cleanDir };
+}
+
+describe("`llmwiki proof` printed reuse commands", () => {
+  it("run under /bin/sh when the path holds a dollar sign and an apostrophe", async () => {
+    const target = path.join(cleanDir, HOSTILE_COMPONENT, "sample");
+    const shimBin = await installShim(cleanDir);
+    const printed = await runCLI(["proof", "--dir", target], cleanDir, NO_CREDENTIALS);
+    expectCLIExit(printed, 0);
+    const contextLine = printed.stdout.split("\n").find((l) => l.includes("llmwiki context"));
+    expect(contextLine).toBeDefined();
+    const env = shimEnv(shimBin);
+    const ran = await promisify(execFile)("/bin/sh", ["-c", contextLine!.trim()], { env });
+    expect(ran.stdout).toContain(SAMPLE_FACT_LINE);
+    expect(ran.stdout).toContain(`${SAMPLE_SOURCE_FILE}:4-4`);
+  });
+
+  it("serve command in the JSON output starts the wiki over stdio under /bin/sh", async () => {
+    const target = path.join(cleanDir, HOSTILE_COMPONENT, "sample");
+    const shimBin = await installShim(cleanDir);
+    const proof = await runProof(["--dir", target]);
+    const env = shimEnv(shimBin);
+    const transport = new StdioClientTransport({ command: "/bin/sh", args: ["-c", proof.commands.serve], env, stderr: "ignore" });
+    const client = new Client({ name: "proof-reuse", version: "0.0.0" });
+    await client.connect(transport);
+    try {
+      const result = await client.callTool({ name: "get_context_pack", arguments: { prompt: SAMPLE_PROMPT, includeSources: true } });
+      expect(findProofEvidence(parseToolPayload<ContextPack>(result as CallToolResult))).toEqual(proof.evidence);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
 });
 
 describe("`llmwiki proof` sample over MCP stdio", () => {
