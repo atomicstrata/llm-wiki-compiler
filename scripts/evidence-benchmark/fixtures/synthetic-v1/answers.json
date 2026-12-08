@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "receipt": {
+    "kind": "authored-fixture",
+    "model": null,
+    "rubric": "1 = matches answerGold; 0.5 = partially matches; 0 = wrong or missing"
+  },
+  "answers": [
+    {
+      "caseId": "margin-full-success",
+      "arm": "wiki-only",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "margin-full-success",
+      "arm": "wiki-plus-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "margin-full-success",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "fleet-electric-selection",
+      "arm": "wiki-only",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "fleet-electric-selection",
+      "arm": "wiki-plus-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "fleet-electric-selection",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "harbor-fee-compile-miss",
+      "arm": "wiki-only",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "harbor-fee-compile-miss",
+      "arm": "wiki-plus-source",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "harbor-fee-compile-miss",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "footnote-3-paraphrase-only",
+      "arm": "wiki-only",
+      "score": 0.5,
+      "source": "authored"
+    },
+    {
+      "caseId": "footnote-3-paraphrase-only",
+      "arm": "wiki-plus-source",
+      "score": 0.5,
+      "source": "authored"
+    },
+    {
+      "caseId": "footnote-3-paraphrase-only",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "rotterdam-capex-citation-only",
+      "arm": "wiki-only",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "rotterdam-capex-citation-only",
+      "arm": "wiki-plus-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "rotterdam-capex-citation-only",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "dividend-wrong-answer",
+      "arm": "wiki-only",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "dividend-wrong-answer",
+      "arm": "wiki-plus-source",
+      "score": 0,
+      "source": "authored"
+    },
+    {
+      "caseId": "dividend-wrong-answer",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "buyback-unanswerable",
+      "arm": "wiki-only",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "buyback-unanswerable",
+      "arm": "wiki-plus-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "buyback-unanswerable",
+      "arm": "direct-source",
+      "score": 1,
+      "source": "authored"
+    },
+    {
+      "caseId": "archived-note-unknown",
+      "arm": "direct-source",
+      "score": 0,
+      "source": "authored"
+    }
+  ]
+}
