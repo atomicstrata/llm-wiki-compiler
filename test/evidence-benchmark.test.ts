@@ -63,7 +63,7 @@ describe("retrieval failure modes stay distinguishable without Memrank", () => {
 
   it("reports a selection miss when the wiki holds evidence the pack did not deliver", async () => {
     const result = row(await retrievalReport(), "wiki-only", "fleet-electric-selection");
-    expect(result).toMatchObject({ compile: "present", compileVia: "wiki-text", delivered: "absent", outcome: "selection_miss" });
+    expect(result).toMatchObject({ compile: "present", compileVia: "cited-span", delivered: "absent", outcome: "selection_miss" });
   });
 
   it("lets source windows recover evidence a wiki-only pack drops", async () => {
@@ -78,7 +78,7 @@ describe("retrieval failure modes stay distinguishable without Memrank", () => {
 
   it("separates location-backed from text-only evidence in the summary", async () => {
     const wiki = (await retrievalReport()).summaries.find((s) => s.arm === "wiki-only")!;
-    expect(wiki.evidenceStrength.compile).toEqual({ located: 1, textOnly: 3 });
+    expect(wiki.evidenceStrength.compile).toEqual({ located: 4, textOnly: 0 });
     expect(wiki.evidenceStrength.delivered).toEqual({ located: 0, textOnly: 1 });
   });
 });
@@ -140,6 +140,42 @@ describe("evidence must sit inside the intersecting expected lines", () => {
     expect(measureCompile(corpus, evidence).stage).toBe("absent");
     corpus.sources.set("sample.md", "other line\ngold fact\n");
     expect(measureCompile(corpus, evidence)).toEqual({ stage: "present", via: "cited-span" });
+  });
+});
+
+describe("location-backed provenance outranks text-only across accepted variants", () => {
+  const budget = { requestedTokens: 1, estimatedTokens: 1, truncated: false, trimmedSections: [] };
+
+  it("labels compile cited-span when a page holds the text and also cites the matching line", () => {
+    const corpus: Corpus = {
+      wikiPages: [{ path: "wiki/concepts/a.md", content: "---\ntitle: A\n---\n\nMargin was 14.2%. ^[a.md:1-1]\n" }],
+      sources: new Map([["a.md", "Margin was 14.2%.\n"]]),
+    };
+    const variants = [{ text: "Margin was 14.2%.", locations: [{ file: "a.md", start: 1, end: 1 }] }];
+    expect(measureCompile(corpus, variants)).toEqual({ stage: "present", via: "cited-span" });
+  });
+
+  it("labels compile cited-span when only a later variant is cited, and wiki-text when none is", () => {
+    const page = (body: string): Corpus => ({
+      wikiPages: [{ path: "wiki/concepts/a.md", content: `---\ntitle: A\n---\n\n${body}\n` }],
+      sources: new Map([["a.md", "first\nMargin is 14.2 percent.\n"]]),
+    });
+    const variants = [
+      { text: "Margin was 14.2%.", locations: [{ file: "a.md", start: 1, end: 1 }] },
+      { text: "Margin is 14.2 percent.", locations: [{ file: "a.md", start: 2, end: 2 }] },
+    ];
+    expect(measureCompile(page("Margin was 14.2%. Margin is 14.2 percent. ^[a.md:2-2]"), variants).via).toBe("cited-span");
+    expect(measureCompile(page("Margin was 14.2%."), variants)).toEqual({ stage: "present", via: "wiki-text" });
+  });
+
+  it("labels delivery source-window when a later accepted variant is verified in a window", () => {
+    const variants = [
+      { text: "Margin was 14.2%.", locations: [{ file: "a.md", start: 1, end: 1 }] },
+      { text: "Margin is 14.2 percent.", locations: [{ file: "a.md", start: 2, end: 2 }] },
+    ];
+    const context: DeliveredContext = { budget, texts: ["Margin was 14.2%."], windows: [{ file: "a.md", start: 1, end: 2, text: "x\nMargin is 14.2 percent." }] };
+    expect(measureDelivery(context, variants)).toEqual({ stage: "present", via: "source-window" });
+    expect(measureDelivery({ ...context, windows: [] }, variants)).toEqual({ stage: "present", via: "wiki-text" });
   });
 });
 

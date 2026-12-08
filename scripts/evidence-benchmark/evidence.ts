@@ -61,19 +61,17 @@ function includesEvidence(haystack: string, evidence: string): boolean {
 }
 
 /**
- * Did compilation preserve the evidence? `present` when a wiki page carries the
- * exact text, or when a page cites a line range of the expected file whose
- * source bytes contain it. `unknown` when neither is found and an expected
+ * Did compilation preserve the evidence? `present` when a page cites a line
+ * range of the expected file whose source bytes contain it (`cited-span`,
+ * preferred across all accepted variants), or else carries the exact text
+ * (`wiki-text`, text only). `unknown` when neither is found and an expected
  * source file is missing from the corpus, so a citation could not be checked.
  */
 export function measureCompile(corpus: Corpus, variants: EvidenceVariant[]): StageMeasurement {
-  for (const variant of variants) {
-    if (corpus.wikiPages.some((page) => includesEvidence(page.content, variant.text))) {
-      return { stage: "present", via: "wiki-text" };
-    }
-  }
-  for (const variant of variants) {
-    if (hasCitedSpan(corpus, variant)) return { stage: "present", via: "cited-span" };
+  // Location-backed provenance across every accepted variant outranks a text-only match.
+  if (variants.some((variant) => hasCitedSpan(corpus, variant))) return { stage: "present", via: "cited-span" };
+  if (variants.some((variant) => corpus.wikiPages.some((page) => includesEvidence(page.content, variant.text)))) {
+    return { stage: "present", via: "wiki-text" };
   }
   const unverifiable = variants.some((v) => v.locations.some((loc) => !corpus.sources.has(loc.file)));
   return { stage: unverifiable ? "unknown" : "absent", via: null };
@@ -101,17 +99,14 @@ function spanCoversEvidence(
 
 /** Did the exact evidence reach the final (post-budget) context? */
 export function measureDelivery(context: DeliveredContext, variants: EvidenceVariant[]): StageMeasurement {
-  for (const variant of variants) {
-    const via = deliveryVia(context, variant);
-    if (via) return { stage: "present", via };
+  // A source window verified for any accepted variant outranks a text-only match for another.
+  if (variants.some((variant) => context.windows.some((window) => windowMatches(window, variant)))) {
+    return { stage: "present", via: "source-window" };
+  }
+  if (variants.some((variant) => context.texts.some((text) => includesEvidence(text, variant.text)))) {
+    return { stage: "present", via: "wiki-text" };
   }
   return { stage: "absent", via: null };
-}
-
-function deliveryVia(context: DeliveredContext, variant: EvidenceVariant): DeliveryVia | null {
-  if (context.windows.some((window) => windowMatches(window, variant))) return "source-window";
-  if (context.texts.some((text) => includesEvidence(text, variant.text))) return "wiki-text";
-  return null;
 }
 
 function windowMatches(window: DeliveredContext["windows"][number], variant: EvidenceVariant): boolean {
