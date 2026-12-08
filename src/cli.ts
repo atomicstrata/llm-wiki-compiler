@@ -87,9 +87,11 @@ const COMMANDS: LazyCommand[] = [
     () => import("./cli/next-command.js").then((m) => m.registerNextCommand)],
   ["context [options] <prompt>", "Build an agent-ready evidence pack for <prompt> from the compiled wiki (read-only; provider credentials optional — semantic retrieval is used when available and falls back to lexical otherwise)",
     () => import("./cli/context-command.js").then((m) => m.registerContextCommand)],
+  ["proof [options]", "Prove the retrieve-and-cite loop on a disposable sample wiki: no provider credentials, no model calls",
+    () => import("./cli/proof-command.js").then((m) => m.registerProofCommand)],
   ["quickstart [options] <source>", "Ingest a source and compile it into a wiki in one step. Recommends the next action when finished.",
     () => import("./cli/quickstart-command.js").then((m) => m.registerQuickstartCommand)],
-  ["serve [options]", "Start an MCP server exposing wiki tools and resources over stdio",
+  ["serve [options]", "Start an MCP server exposing wiki tools and resources over stdio or loopback HTTP",
     () => import("./cli/serve-command.js").then((m) => (command) => m.registerServeCommand(command, version))],
 ];
 
