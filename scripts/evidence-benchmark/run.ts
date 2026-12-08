@@ -21,7 +21,7 @@ import type { Corpus } from "./evidence.js";
 import { scoreCaseArm, summarizeArm } from "./score.js";
 import type { ArmSummary } from "./score.js";
 import { formatReport } from "./report.js";
-import { ARMS } from "./types.js";
+import { ALL_ARMS, ARMS } from "./types.js";
 import type { AnswersInput, Arm, BenchmarkInput, CaseArmResult, DeliveredContext } from "./types.js";
 import { checkGoldSpans, validateAnswers, validateBenchmark } from "./validate.js";
 
@@ -35,6 +35,13 @@ export interface RunOptions {
   /** Interpreter with `memrank==0.6.3` installed, or null to skip grading (every answer is then unknown). */
   python: string | null;
   command?: string;
+  /**
+   * Live runs score exactly what the model was shown: pass the contexts captured
+   * at call time (keyed `${arm}|${caseId}`), the corpus read before the first call,
+   * and the in-memory inputs, so nothing is re-read from a directory that may have
+   * changed since. Omitted, the runner builds and reads everything itself.
+   */
+  captured?: { contexts: Map<string, DeliveredContext>; corpus: Corpus; benchmark: unknown; answers: unknown };
 }
 
 export interface BenchmarkReport {
@@ -74,6 +81,13 @@ async function collectContexts(options: RunOptions, benchmark: BenchmarkInput, c
   return contexts;
 }
 
+/** A captured run must hold a context for every selected arm and case; a gap is an error, never a silent rebuild. */
+function requireCaptured(contexts: Map<string, DeliveredContext>, arms: Arm[], benchmark: BenchmarkInput): Map<string, DeliveredContext> {
+  const missing = arms.flatMap((arm) => benchmark.cases.map((c) => `${arm}|${c.id}`)).filter((key) => !contexts.has(key));
+  if (missing.length > 0) throw new Error(`captured contexts missing for: ${missing.slice(0, 5).join(", ")}`);
+  return contexts;
+}
+
 /** Rows handed to Memrank: the frozen gold and the recorded answer (null when none was recorded). */
 function bridgeRows(options: RunOptions, benchmark: BenchmarkInput, answers: AnswersInput): Partial<Record<Arm, BridgeRow[]>> {
   const rows: Partial<Record<Arm, BridgeRow[]>> = {};
@@ -88,21 +102,22 @@ function bridgeRows(options: RunOptions, benchmark: BenchmarkInput, answers: Ans
 
 /** Run every selected arm over every case and return rows, per-arm summaries and a receipt. */
 export async function runBenchmark(options: RunOptions): Promise<BenchmarkReport> {
-  const benchmark: BenchmarkInput = validateBenchmark(await readJson(path.join(options.dir, "benchmark.json")));
-  const answers = validateAnswers(await readJson(path.join(options.dir, "answers.json")));
+  const { captured } = options;
+  const benchmark: BenchmarkInput = validateBenchmark(captured?.benchmark ?? await readJson(path.join(options.dir, "benchmark.json")));
+  const answers = validateAnswers(captured?.answers ?? await readJson(path.join(options.dir, "answers.json")));
   const caseIds = new Set(benchmark.cases.map((c) => c.id));
   const stray = answers.answers.filter((a) => !caseIds.has(a.caseId));
   if (stray.length > 0) throw new Error(`answers reference unknown case(s): ${stray.map((a) => a.caseId).join(", ")}`);
-  const corpus = await loadCorpus(options.dir);
+  const corpus = captured?.corpus ?? await loadCorpus(options.dir);
   checkGoldSpans(benchmark, corpus.sources);
-  const contexts = await collectContexts(options, benchmark, corpus);
+  const contexts = captured ? requireCaptured(captured.contexts, options.arms, benchmark) : await collectContexts(options, benchmark, corpus);
   const graded = options.python ? await gradeWithMemrank(options.python, bridgeRows(options, benchmark, answers)) : null;
   const results = options.arms.flatMap((arm) => benchmark.cases.map((testCase) =>
     scoreCaseArm(testCase, arm, corpus, contexts.get(`${arm}|${testCase.id}`)!, graded?.grades[arm]?.[testCase.id] ?? null)));
   return {
     receipt: {
       schemaVersion: 1, benchmark: benchmark.name, corpusDigest: digestCorpus(corpus), inputsDigest: digestInputs(benchmark, answers), budgetTokens: options.budget,
-      retrieval: "deterministic lexical; embeddings off; no model calls", directSourceWindowLines: DIRECT_WINDOW_LINES,
+      retrieval: "deterministic lexical; embeddings off; retrieval makes no model calls", directSourceWindowLines: DIRECT_WINDOW_LINES,
       answers: answers.receipt, command: options.command ?? null, memrank: graded?.receipt ?? null,
     },
     summaries: options.arms.map((arm) => summarizeArm(arm, results.filter((r) => r.arm === arm))),
@@ -117,7 +132,7 @@ function flagValue(argv: string[], flag: string): string | undefined {
 
 function parseArms(argv: string[]): Arm[] {
   const arms = (flagValue(argv, "--arms")?.split(",") ?? [...ARMS]) as Arm[];
-  const unknown = arms.filter((a) => !(ARMS as readonly string[]).includes(a));
+  const unknown = arms.filter((a) => !(ALL_ARMS as readonly string[]).includes(a));
   if (unknown.length > 0) throw new Error(`Unknown arm(s): ${unknown.join(", ")}`);
   return arms;
 }

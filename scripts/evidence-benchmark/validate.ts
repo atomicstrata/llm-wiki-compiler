@@ -5,7 +5,7 @@
  * duplicate answer for one case/arm, so a typo cannot silently turn into an
  * "unknown" measurement.
  */
-import { ARMS } from "./types.js";
+import { ALL_ARMS } from "./types.js";
 import type { AnswersInput, BenchmarkInput, EvidenceVariant } from "./types.js";
 
 
@@ -56,12 +56,12 @@ export function validateBenchmark(raw: unknown): BenchmarkInput {
 
 export function validateAnswers(raw: unknown): AnswersInput {
   if (!isRecord(raw) || raw.schemaVersion !== 1) fail("answers schemaVersion must be 1");
-  if (!isRecord(raw.receipt) || raw.receipt.kind !== "authored-synthetic" || !Array.isArray(raw.answers)) {
-    fail("answers need an authored-synthetic receipt and answers");
+  if (!isRecord(raw.receipt) || !["authored-synthetic", "live-model"].includes(raw.receipt.kind as string) || !Array.isArray(raw.answers)) {
+    fail("answers need an authored-synthetic or live-model receipt and answers");
   }
   const seen = new Set<string>();
   for (const row of raw.answers as unknown[]) {
-    const ok = isRecord(row) && typeof row.caseId === "string" && (ARMS as readonly string[]).includes(row.arm as string)
+    const ok = isRecord(row) && typeof row.caseId === "string" && (ALL_ARMS as readonly string[]).includes(row.arm as string)
       && typeof row.answer === "string" && row.answer.trim() !== "";
     if (!ok) fail("answer rows need caseId, arm and a non-empty answer string");
     const key = `${(row as Record<string, unknown>).caseId}|${(row as Record<string, unknown>).arm}`;
