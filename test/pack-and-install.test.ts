@@ -27,6 +27,8 @@ import { promisify } from "util";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import path from "path";
 import { tmpdir } from "os";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { npmCommand } from "./fixtures/npm-command.js";
 
 const exec = promisify(execFile);
@@ -95,6 +97,29 @@ function installedCommand(bin: string, args: string[]): [string, string[]] {
   return process.platform === "win32" ? [process.execPath, [bin, ...args]] : [bin, args];
 }
 
+/** Serve the proof wiki with the installed binary over real stdio and read the same cited range. */
+async function expectInstalledServeReturnsEvidence(root: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const [command, args] = installedCommand(installedBin, ["serve", "--root", root]);
+  const transport = new StdioClientTransport({ command, args, env: env as Record<string, string>, stderr: "ignore" });
+  const client = new Client({ name: "pack-proof", version: "0.0.0" });
+  await client.connect(transport);
+  try {
+    const result = await client.callTool({
+      name: "get_context_pack",
+      arguments: { prompt: "settled invoices", includeSources: true },
+    });
+    const text = (result.content as Array<{ text: string }>).map((c) => c.text).join("");
+    const windows = (JSON.parse(text) as { primary: Array<{ sourceWindows: Array<{ start: number; end: number }> }> })
+      .primary.flatMap((p) => p.sourceWindows);
+    expect(windows.map((w) => [w.start, w.end])).toContainEqual([4, 5]);
+  } finally {
+    await client.close();
+  }
+}
+
+/** Path of the installed binary, set by the suite's beforeAll. */
+let installedBin = "";
+
 const describeOrSkip = SHOULD_RUN ? describe : describe.skip;
 
 describeOrSkip("pack-and-install smoke", () => {
@@ -108,6 +133,7 @@ describeOrSkip("pack-and-install smoke", () => {
     installRoot = await mkdtemp(path.join(tmpdir(), "llmwiki-install-"));
     tarball = await packProject();
     bin = await installTarballInto(installRoot, tarball.paths);
+    installedBin = bin;
   }, INSTALL_TIMEOUT_MS + 60_000);
 
   afterAll(async () => {
@@ -125,6 +151,23 @@ describeOrSkip("pack-and-install smoke", () => {
     expect(stdout).toContain("ingest");
     expect(stdout).toContain("compile");
     expect(stdout).toContain("query");
+  });
+
+  it("proof passes from the packed install with no provider credentials", async () => {
+    const work = await mkdtemp(path.join(tmpdir(), "llmwiki-proof-install-"));
+    try {
+      const env = { ...process.env, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", LLMWIKI_PROVIDER: "" };
+      const { stdout } = await exec(
+        ...installedCommand(bin, ["proof", "--json", "--dir", path.join(work, "sample")]),
+        { cwd: work, env },
+      );
+      const proof = JSON.parse(stdout) as { ok: boolean; evidence: { start: number; end: number } };
+      expect(proof.ok).toBe(true);
+      expect([proof.evidence.start, proof.evidence.end]).toEqual([4, 5]);
+      await expectInstalledServeReturnsEvidence(path.join(work, "sample"), env);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
   });
 
   it("ingest --help exits cleanly", async () => {

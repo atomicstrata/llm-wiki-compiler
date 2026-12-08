@@ -1,0 +1,55 @@
+---
+title: "llmwiki proof - Try the Retrieve-and-Cite Loop Without Credentials"
+sidebarTitle: "Proof"
+description: "llmwiki proof builds a disposable sample wiki and proves that a known fact and its cited source lines come back through the same context-pack path agents use. No API key, no model calls."
+---
+
+`llmwiki proof` checks that an installed llmwiki can retrieve a fact and point at its source. It writes a small authored sample wiki, asks the context-pack path that `llmwiki context` and the MCP `get_context_pack` tool share, and verifies that the fact and the supporting source line range come back.
+
+No provider credentials are needed and no model is called. Retrieval is lexical because the sample has no embeddings store.
+
+## Basic usage
+
+```bash
+llmwiki proof
+```
+
+```
+llmwiki proof: PASS (no provider credentials used, no model calls)
+
+Sample wiki:  /tmp/llmwiki-proof-AbC123
+Query:        settled invoices
+Fact found:   "Settled invoices are retained for 2191 days"
+Citation:     /tmp/llmwiki-proof-AbC123/sources/harbor-ledger-notes.md lines 4-5
+```
+
+The output ends with the commands that reuse the same wiki.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--dir <path>` | Build the sample in this empty or new directory. The default is a new directory under your system temp folder (`TMPDIR`). |
+| `--json` | Print one JSON object with `ok`, `root`, `evidence` and the reuse `commands`. |
+
+## Safety
+
+`llmwiki proof` refuses a directory that already has files in it, before it writes anything, so it cannot overwrite a project. It never touches the current project.
+
+## Exit codes
+
+It exits `0` when the fact and its citation come back. It exits non-zero when verification fails or `--dir` is occupied.
+
+## Connect the same wiki through MCP
+
+The sample is an ordinary wiki. Point the stdio server at it:
+
+```bash
+llmwiki serve --root /path/to/sample
+```
+
+Then call `get_context_pack` with `{"prompt": "settled invoices", "includeSources": true}`. You get the same evidence and the same line range. See the [MCP guide](/guides/mcp-agent-integration).
+
+`llmwiki proof` proves the CLI and context-pack path. Whether a particular MCP client connects is a separate check you run in that client.
+
+To compile your own sources with a provider, use [`llmwiki quickstart`](/quickstart).
