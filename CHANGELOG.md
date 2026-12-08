@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `llmwiki proof` builds a disposable sample wiki and proves, with no credentials and no model calls, that a known fact and its source line range come back through the context-pack path agents use.
+
 ## [1.6.0-rc.2] - Unreleased
 
 ### Added
