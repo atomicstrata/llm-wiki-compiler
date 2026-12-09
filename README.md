@@ -5,32 +5,37 @@
 [![docs](https://img.shields.io/badge/docs-llmwiki.atomicstrata.ai-blue)](https://llmwiki.atomicstrata.ai)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Candidate 1.6.0-rc.2
+## Start with a few sources. Grow your wiki on one machine.
 
-The SDK adds `runCompilerOperation` for hosts that supply explicit model
-callbacks for compile and strict read-only query. See the [SDK guide](docs/guides/sdk.mdx).
+**New in 1.6.** Record how large you expect a wiki to become, and llmwiki prepares a matching layout on the same machine, with a resumable batch compile for the largest one. Both are optional: a wiki with no expected-scale record keeps the simple local layout unchanged. Existing wikis need no migration.
 
-## New in 1.6.0-rc.1 — Expected scale on one machine
+**Try it without an API key:** `llmwiki proof` builds a small sample wiki and shows a fact and its source lines coming back through the same retrieval path agents use. It demonstrates evidence retrieval on a sample. It is not model-free compilation, and it does not verify how large a wiki you can build.
 
-Install this prerelease by exact version: `npm install --global llm-wiki-compiler@1.6.0-rc.1`.
-The npm `latest` dist-tag remains on stable `1.5.0`; the prerelease uses `next`.
+Install by exact version: `npm install --global llm-wiki-compiler@1.6.0`. The supporting packages are pinned to the same version.
 
 - **Choose the size you expect.** Set `--expected-size` or `--expected-documents` when creating a wiki, or change the estimate later with `llmwiki scale set`. A small wiki with no estimate keeps the familiar local layout. Larger local layouts prepare files on the same machine; they do not deploy a service or require another computer. [Scale and catalog](#expected-scale-on-one-machine).
+- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server at `127.0.0.1:<port>/mcp` for a proxy or tunnel, with an optional bearer token, and `--read-only` registers only tools that never write a project file. [Serve docs](docs/cli/serve.mdx).
+- **Prove retrieval with no credentials.** `llmwiki proof` uses no API key and makes no model calls; see [`llmwiki proof`](docs/cli/proof.mdx).
+- **More providers.** `runcrate` and `morse` providers, an AssetFeed embeddings example, and `LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto` for Anthropic models that reject forced tool selection, such as Claude Sonnet 5.5.
+- **Better ingest.** A URL that serves a PDF is read as a PDF, web pages convert to cleaner Markdown, and `LLMWIKI_MAX_SOURCE_CHARS` raises the 100,000-character source limit. Ingest now refuses blank PDFs, binary bodies and login-prompt pages instead of saving them.
+- **For SDK hosts.** `runCompilerOperation` runs compile and strict read-only query with your own model callbacks, and opt-in usage receipts report observed model usage to a host that runs `llmwiki` as a child process.
+- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160---unreleased) for the precise behavior and limits.
+- **Less work at startup.** The CLI loads command implementations only when needed, profile schema validation is compiled ahead of time, and compile, lint and status reuse a page's read when the file is unchanged.
 - **Upgrade an existing wiki without a storage migration.** The expected-scale record is optional. Published-1.5.0 fixture tests cover unchanged original file bytes and read fields across the local layouts, but they do not establish compatibility for every historical wiki. Back up an important wiki before upgrading and verify it with your own CLI or SDK integration.
-- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160-rc1---2026-11-23) for the precise behavior and limits.
-- **Less work at startup.** The CLI loads command implementations only when needed, profile schema validation is compiled ahead of time, and lock-owner checks read kernel process records where supported instead of spawning `ps`.
 - **Bun for contributors, Node for users.** Repository builds and tests use Bun and `bun.lock`; the installed CLI and SDK still run on Node.js 24 or newer.
+
+[What's in 1.6.0](#current-release) · [Changelog](CHANGELOG.md)
 
 ## New in 1.5 — Wiki behavior separated from storage.
 
-`1.5.0` is the stable release on npm `latest`: `npm install --global llm-wiki-compiler`.
+`1.5.0` is the previous stable release.
 
 - **Same wiki, cleaner foundation.** Compilation, retrieval and review now describe what they need from storage instead of touching files directly. Your existing wiki keeps its layout and works as before, with no migration.
 - **Converse gateways.** Use a bearer-authenticated Converse endpoint as your provider.
 - **Pages that fit the source.** `llmwiki compile --no-pages-limit` drops the fixed concept count.
 - **A viewer that keeps up.** `llmwiki view` refreshes after a compile without a restart and reads its port from `LLMWIKI_VIEW_PORT`.
 
-[What's in 1.5.0](#current-release) · [Changelog](CHANGELOG.md)
+[What's in 1.5.0](CHANGELOG.md#150---2026-10-19) · [Changelog](CHANGELOG.md)
 
 ## New in 1.4 — Review answers before publishing.
 
@@ -397,7 +402,7 @@ The current sweet spot is a durable project or domain wiki: research folders, co
 
 ### Expected scale on one machine
 
-The `1.6.0-rc.1` prerelease adds optional commands for projects you expect to
+Release `1.6.0` adds optional commands for projects you expect to
 grow large. Small local wikis can keep the existing layout without an
 expected-scale record.
 
@@ -455,7 +460,15 @@ volta run --node 24 npx mint dev --port 3001
 
 ## Current release
 
-**Stable release `1.5.0`:** The current release on the npm `latest` dist-tag. It ships the same code as the `1.5.0-rc.1` candidate.
+**Stable release `1.6.0`:** Expected-scale layouts and a paged catalog for wikis you expect to grow, batch compile, an experimental portable project path, `llmwiki serve --http` and `--read-only`, `llmwiki proof`, the Runcrate and Morse providers, `LLMWIKI_ANTHROPIC_TOOL_CHOICE`, `LLMWIKI_MAX_SOURCE_CHARS`, PDF and Markdown fidelity for web ingest, opt-in usage receipts, `runCompilerOperation`, and a faster CLI. It supersedes the `1.6.0-rc.1` prerelease, which published to npm `next`; `1.6.0-rc.2` was never published.
+
+```bash
+npm install --global llm-wiki-compiler@1.6.0
+```
+
+The supporting packages are pinned to the same version and install with it. The MCP Registry entry `io.github.atomicstrata/llmwiki` is updated for a stable release after its npm release; release candidates do not update it. Existing projects need no migration; read the [upgrade notes](CHANGELOG.md#160---unreleased) for the lock, SDK interface and web-ingest changes.
+
+**Released `1.5.0`:**
 
 - **Wiki behavior is separated from local file I/O.** The code that decides what a wiki does, such as which sources changed, what a page links to, or whether a review candidate can be approved, used to open, lock and rename files inline. Those rules now work through focused storage boundaries, and the current local-disk layout is their first implementation. Locking, atomic writes, path confinement, symlink handling and recovery stay in the local implementation. For you, nothing changes: the same directory layout, file formats, defaults, and CLI, SDK and MCP entry points, with no migration or storage setting. This is groundwork for alternative storage and for testing wiki logic independently of the disk; it does not add hosted storage, a remote backend, role-based permissions, or a public storage-plugin API. See [`ARCHITECTURE.md`](ARCHITECTURE.md#storage-separation).
 - **Converse gateway provider.** `LLMWIKI_PROVIDER=converse` connects to a bearer-authenticated endpoint speaking the Converse protocols, with streaming and structured extraction. Its AWS protocol packages are optional and load only when you select it. See [provider setup](docs/configuration/providers.mdx).
@@ -464,11 +477,7 @@ volta run --node 24 npx mint dev --port 3001
 - **Correctness fixes.** Wikilink markup in an extracted concept name no longer creates a duplicate page, and GPT-6 Luna models work with the OpenAI provider. MCP wiki tools keep progress output off the stdio protocol stream, and a named pipe in `sources/` no longer hangs freshness checks.
 - **Prompt version `v7`.** Every newly generated page records prompt version `v7`, including pages from default runs. Unchanged sources are not recompiled by upgrading alone.
 
-```bash
-npm install --global llm-wiki-compiler
-```
-
-The supporting packages are pinned to the same version and install with it. The MCP Registry entry `io.github.atomicstrata/llmwiki` is published for `1.5.0` after the npm release. Existing projects need no migration; read the [upgrade notes](CHANGELOG.md#150---2026-10-19) for the prompt-version change and the opt-in Converse dependencies.
+Existing projects needed no migration; the [upgrade notes](CHANGELOG.md#150---2026-10-19) cover the prompt-version change and the opt-in Converse dependencies.
 
 **Released `1.4.2`:** Fixes `llmwiki compile` with the `codex-agent` provider and carries the `1.4.0` features: answer review before publishing, batch approval, extraction reuse, page-level answer citations, and the split-package SDK with matching supporting dependencies.
 

@@ -18,18 +18,28 @@ Fetches `<url>` or reads `<file>` from disk, converts the content to Markdown, e
 
 ### Supported source types
 
-`llmwiki ingest` detects the source type automatically:
+`llmwiki ingest` detects the source type automatically. A URL is routed by what the server returns, not by its extension, so Wikipedia articles and arXiv abstract pages are ordinary web pages, and a URL that serves a PDF is read as a PDF:
 
 | Type | What triggers it | What gets saved |
 |------|-----------------|-----------------|
-| **Web page** | Any `http://` or `https://` URL that isn't a YouTube URL | Full page text converted to Markdown |
-| **Wikipedia** | Wikipedia URLs (treated as web) | Article body converted to Markdown |
-| **arXiv** | arXiv abstract or PDF URLs | Paper text converted to Markdown |
+| **Web page** | An `http://` or `https://` URL (not YouTube) whose response is HTML or other text or markup | Readable page text converted to Markdown, with relative links resolved against the final URL after redirects |
+| **PDF from a URL** | An `http://` or `https://` URL whose response is a PDF, by `application/pdf` media type or a `%PDF-` signature in the leading bytes, even when the server labels it differently | Text extracted by the same extractor as local PDFs |
 | **YouTube transcript** | YouTube URLs (`youtube.com`, `youtu.be`) | Auto-generated or manual transcript |
 | **PDF** | Local `.pdf` file | Text extracted from the PDF |
 | **Image** | Local `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`, `.tif`, `.svg` | LLM-described image content |
 | **Transcript** | Local `.vtt`, `.srt`, or `.txt` files that contain speaker-tag or timestamp patterns | Transcript formatted as Markdown |
 | **Markdown / text** | Any other local file (`.md`, `.txt`, `.rst`, …) | File content verbatim |
+
+### Web ingest refusals and retrieval metadata
+
+Web ingest refuses, and saves nothing for:
+
+- a response that is neither text or markup nor a PDF, reported with its media type;
+- binary content served with a text media type (a NUL byte or many replacement characters in the decoded start of the body);
+- a PDF with no extractable text layer, such as scanned images, since OCR is not available;
+- a page whose readable text is only a short login or sign-up prompt. The check is narrow: articles and help pages that explain signing in are kept. The wanted content may need a signed-in or browser-rendered view.
+
+A URL source's frontmatter keeps `source` as the URL you requested and adds a `retrieval` block with `finalUrl` (where redirects ended), `contentType` (the response media type, or `null` when absent) and `format` (`html` or `pdf`).
 
 Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies.
 

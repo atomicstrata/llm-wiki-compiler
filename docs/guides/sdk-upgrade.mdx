@@ -3,15 +3,52 @@ title: "SDK upgrade notes"
 description: "Compatibility boundaries when adopting the split-package release."
 ---
 
-The first section covers `1.5.0` relative to `1.4.2`. The remaining sections
-cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
+The first section covers `1.6.0` relative to `1.5.0`, the second `1.5.0`
+relative to `1.4.2`. The remaining sections cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
 dist-tag; release candidates use `next`. Use an exact version when testing an
 upgrade.
 
+## 1.6.0
+
+`1.6.0` supersedes the `1.6.0-rc.1` prerelease. Install it by exact version,
+together with its supporting packages, which it pins to the same version:
+
+```bash
+npm install llm-wiki-compiler@1.6.0
+```
+
+**No migration.** The expected-scale record is optional, and a project without
+one keeps its existing layout. Published-`1.5.0` fixture tests cover unchanged
+original file bytes and read fields across the local layouts; they do not
+establish compatibility for every historical wiki. A project that adopts
+portable format 2 is refused by portable-aware `1.5.0` binaries.
+
+**Interface changes to review.**
+
+- `createWikiCore` and `createWiki` return objects that now also have
+  `compileReport`, `scale` and `catalog`. Hand-written full `WikiCore` or `Wiki`
+  mocks, stubs and implementations must add them to type-check.
+- `ScaleReadiness` gains `restoring`. Code with an exhaustive switch or a closed
+  decoder over the earlier values must accept it.
+- `@atomicstrata/llmwiki-core` no longer depends on `commander` and adds a
+  `./modules/*` export used by the CLI's per-command loading. Depend on
+  `commander` directly if you imported it through core.
+- `runCompilerOperation`, `initWiki` and the `batchSize` / `restart` compile
+  options are additions. See the [SDK guide](/guides/sdk).
+
+**Behavior changes.** Ingest, SDK source delete and `schema init` take the
+project lock; one started while a compile holds it waits for the lock's bounded
+time and then refuses with a project-busy message, having written nothing. Web
+ingest routes by response type and refuses blank PDFs, binary bodies and
+login-prompt pages. Lock records keep the `startTime` field that `1.5.0` readers
+compare.
+
+Back up a wiki you care about before upgrading, and reopen it with your actual
+CLI or SDK integration before relying on the new release.
+
 ## 1.5.0
 
-`1.5.0` is the stable release and ships the same code as the `1.5.0-rc.1`
-candidate. Install it by exact version, together with its supporting packages,
+`1.5.0` shipped the same code as the `1.5.0-rc.1` candidate. Install it by exact version, together with its supporting packages,
 which it pins to the same version:
 
 ```bash
@@ -44,8 +81,8 @@ optional peer dependencies; install them only when you select Converse. See
 [provider setup](/configuration/providers).
 
 **MCP Registry.** The registry entry `io.github.atomicstrata/llmwiki` is
-published for `1.5.0` after the npm release. Release candidates do not update
-the registry entry.
+published for a stable release after its npm release. Release candidates do not
+update the registry entry.
 
 Back up a wiki you care about before upgrading, and reopen it with your actual
 CLI or SDK integration before relying on the new release.

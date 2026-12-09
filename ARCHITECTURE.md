@@ -8,7 +8,7 @@ orchestration platform.
 
 ## Compiler and query flow
 
-This document describes the architecture of the `1.5.0` release. The CLI, MCP server,
+This document describes the architecture of the `1.6.0` release. The CLI, MCP server,
 and standard SDK share compiler services rather than maintaining separate
 knowledge stores. Sources live under `sources/`, generated Markdown under
 `wiki/`, and compiler state, review candidates, and recovery metadata under
@@ -111,7 +111,7 @@ interfaces are internal composition contracts, not supported extension points.
 
 ## Expected scale and local layouts
 
-*Release candidate under qualification; not part of `1.5.0`.*
+*Added in `1.6.0`; not part of `1.5.0`.*
 
 A project may record how large it is expected to become. That record selects
 one of a few single-machine layouts and never anything outside this machine:
