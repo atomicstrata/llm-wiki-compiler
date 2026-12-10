@@ -5,17 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
 ## [1.6.0] - 2026-12-09
 
 Plan for a wiki you expect to grow, publish its MCP server over HTTP, verify an
 install without credentials, and use more providers and web sources. Existing
 wikis need no migration; the expected-scale record, batch compile and portable
-project commands are optional and local. This stable release supersedes
-`1.6.0-rc.1`, the only prerelease published to npm `next`. The `1.6.0-rc.2`
-version was never published, and its changes are in this release. These notes
-are self-contained; the `1.6.0-rc.1` notes below are kept as history.
+project commands are optional and local.
 
 ### Highlights
 
@@ -184,8 +179,6 @@ are self-contained; the `1.6.0-rc.1` notes below are kept as history.
   used to write without it. One started while a compile (or `watch`) holds the
   lock now waits for the lock's bounded time and then refuses with a project-busy
   message. Nothing was written: retry once the other operation has finished.
-- **Publishing from the source tree is refused.** A release is staged and
-  verified first; see `CONTRIBUTING.md`, "Releasing".
 - **`WikiCore` and `Wiki` gain three members.** The objects `createWikiCore` and
   `createWiki` return now also have `compileReport`, `scale` and `catalog`. Code
   that only receives these objects is unaffected. Code that builds a complete
@@ -219,8 +212,6 @@ are self-contained; the `1.6.0-rc.1` notes below are kept as history.
 - Review the lock, `ScaleReadiness`, `WikiCore` / `Wiki` and `commander` changes
   above if you embed the SDK, and the stricter web-ingest refusals if you script
   `llmwiki ingest <url>`.
-- The `1.6.0` npm packages, GitHub release and MCP Registry entry are produced
-  at publication; until then, npm `latest` stays on `1.5.0`.
 
 ### Limits
 
@@ -270,9 +261,7 @@ project path, the credential-free `llmwiki proof` (#318), web ingest routing
 
 ## [1.6.0-rc.1] - 2026-11-23
 
-This prerelease is intended for the npm `next` dist-tag. The stable `latest`
-release remains `1.5.0`. Historical notes: `1.6.0` supersedes this prerelease
-and restates everything below.
+This prerelease is intended for the npm `next` dist-tag.
 
 Expected-scale layouts are opt-in and local. With no expected-scale record,
 a project keeps its existing storage layout; the lock behavior and SDK
