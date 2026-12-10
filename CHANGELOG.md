@@ -7,29 +7,272 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+Plan for a wiki you expect to grow, publish its MCP server over HTTP, verify an
+install without credentials, and use more providers and web sources. Existing
+wikis need no migration; the expected-scale record, batch compile and portable
+project commands are optional and local. This stable release supersedes
+`1.6.0-rc.1`, the only prerelease published to npm `next`. The `1.6.0-rc.2`
+version was never published, and its changes are in this release. These notes
+are self-contained; the `1.6.0-rc.1` notes below are kept as history.
+
+### Highlights
+
+- **Expected scale on one machine.** `llmwiki init`, `llmwiki scale` and the
+  `--expected-size` / `--expected-documents` flags record how large you expect a
+  wiki to become and prepare a matching single-machine layout, with a paged
+  `llmwiki catalog` for the largest one. A project with no record keeps its
+  existing layout.
+- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server
+  at `127.0.0.1:<port>/mcp` for a proxy or tunnel, with an optional bearer token,
+  and `--read-only` registers only tools that never write a project file.
+- **A credential-free first run.** `llmwiki proof` builds a disposable sample
+  wiki and proves a known fact and its source line range come back through the
+  context-pack path agents use, with no API key and no model calls.
+- **More providers and models.** New `runcrate` and `morse` providers, an
+  AssetFeed embeddings example, and `LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto` so
+  Anthropic compiles work with models that reject forced tool selection, such as
+  Claude Sonnet 5.5.
+- **Better web and long-document ingest.** A URL that serves a PDF is now read as
+  a PDF, web pages convert to cleaner Markdown, and
+  `LLMWIKI_MAX_SOURCE_CHARS` raises the 100,000-character source limit.
+- **Faster, lighter runs.** The CLI loads only the command being run, compile,
+  lint and status reuse unchanged page reads, and locks and stores make fewer
+  filesystem calls. Behavior is unchanged.
+- **Usage receipts for subprocess hosts.** Opt-in, content-free JSON receipts
+  for model and embedding calls, for hosts that run `llmwiki` as a child process.
+- **Host-supplied models in the SDK.** `runCompilerOperation` runs compile and
+  strict read-only query with completion and embedding callbacks you provide.
+
 ### Added
 
+- **Expected scale on one machine.** `llmwiki init`, `llmwiki scale` and the
+  `--expected-size` / `--expected-documents` flags of `quickstart` record how
+  large you expect a wiki to become and prepare a matching on-disk layout.
+  An expected scale is a planning target, not verified capacity: the profiles
+  choose between single-machine layouts and provision nothing else.
+- **A paged catalog for the largest local layout.** `llmwiki catalog` reports
+  status, reconciles, verifies and pages listings one bounded page at a time,
+  and offers backup, restore, pins and collection of the indexed stores.
+- **Cancel a scale-down before it moves anything.** `llmwiki scale downgrade
+  --cancel <plan> --readers-offline` (and `wiki.scale.downgrade.cancel`)
+  returns an interrupted or refused scale-down that has not moved anything yet
+  to the current indexed layout. It proves nothing moved first and otherwise
+  refuses; it deletes nothing. A scale-down that had fenced the project keeps
+  its planned smaller estimate on the record; one interrupted before fencing
+  writes no record, so the estimate is unchanged. Once installation has begun,
+  the only way forward is `--apply`.
+- **Batch compile.** On a project whose segmented compile state is prepared,
+  `llmwiki compile` runs as a bounded, resumable batch run, with
+  `--batch-size`, `--restart` and a read-only `--report <runId>`.
+- **SDK.** `initWiki`, `wiki.scale`, `wiki.catalog`, `wiki.compileReport` and
+  the `batchSize` / `restart` compile options.
+- **An experimental portable project path.** `llmwiki project` and the
+  `portable_*` MCP tools work on a registered local directory. Its
+  `originals` and `tiers` subcommands require hosted references; `federation`
+  requires an explicit host, receiver and credentials file. Local SDK sessions
+  refuse those capabilities. No remote portable backend ships in this package.
+  Hosted clients send your token to the named host, and federation also sends
+  the receiver your token for every shard you list; use `https://` unless the
+  host runs on this machine. `portable-detached/2` is a contract only, with no
+  detached-compile runtime. `llmwiki project resolve` rechecks a parked
+  operation's target files before acting. If their exact bytes change between
+  checks or before rollback writes, it refuses `targets_changed` without
+  writing or closing the operation. `accept-external-bytes` is refused while a
+  target file cannot be read: make it readable, then resolve again.
+- **`llmwiki serve --http <port>`: the MCP server over streamable HTTP.** It
+  listens on `127.0.0.1:<port>/mcp` for a proxy or tunnel to publish. With
+  `--token-file`, every request must send that file's token as
+  `Authorization: Bearer`, or it gets a 401. Without it the proxy owns
+  authentication and the server admits only requests whose `Host` is
+  `127.0.0.1:<port>` or `localhost:<port>`. In both modes a request with an
+  `Origin` header other than the listener's own loopback origin is refused with
+  403 (clients that send no `Origin` are admitted), and a POST must declare
+  `application/json`. The transport is stateless, with no sessions. `--read-only`,
+  for either transport, registers only the tools that never write a project file;
+  `lint_wiki`, `query_wiki` and `run_eval` are not among them, because each can
+  save a file. See [`docs/cli/serve.mdx`](docs/cli/serve.mdx).
+- **`llmwiki proof`** builds a disposable sample wiki and proves, with no
+  credentials and no model calls, that a known fact and its source line range
+  come back through the context-pack path agents use. It refuses a directory that
+  already has files, before writing, and exits non-zero when verification fails.
+  `--dir <path>` and `--json` are available.
 - **Generated wikilinks resolve in Obsidian.** Compile rewrites a link the model wrote by name, such as `[[Beta Topic]]`, to the page's filename with the same visible text, `[[beta-topic|Beta Topic]]`, for live pages, review candidates and batch compiles. Only a link whose slug equals the filename of a concept page offered to the model is rewritten; links that match no page, carry a `#heading` or `^block` fragment, end in `.md`, or sit in code stay as written, and pages already on disk are not touched. The same rewrite is available as the SDK function `canonicalizeWikilinks(markdown, pages)`, which resolves against an inventory you supply and returns the rewrites and diagnostics; see the SDK guide.
-- **`llmwiki serve --http <port>`: the MCP server over streamable HTTP.** It listens on `127.0.0.1:<port>/mcp` for a proxy or tunnel to publish, and with `--token-file` every request must send that file's token as `Authorization: Bearer`, or it gets a 401. Without it the proxy owns authentication and the server admits only requests whose `Host` is `127.0.0.1:<port>`. `--read-only`, for either transport, registers only the tools that never write a project file.
-- `llmwiki proof` builds a disposable sample wiki and proves, with no credentials and no model calls, that a known fact and its source line range come back through the context-pack path agents use.
+- **Providers.** `LLMWIKI_PROVIDER=runcrate` (`RUNCRATE_API_KEY`, default model
+  `Qwen/Qwen3-235B-A22B-Instruct-2507`, which must support tool calls) and
+  `LLMWIKI_PROVIDER=morse` (`MORSE_API_KEY`) route chat and tool calls through
+  OpenAI-compatible endpoints. Neither serves embeddings to llmwiki: set
+  `LLMWIKI_EMBEDDINGS=off` or route embeddings to another backend with
+  `LLMWIKI_EMBEDDING_PROVIDER`. With embeddings on and no separate backend,
+  compile refuses up front instead of failing every refresh. The providers page
+  also gains an AssetFeed embeddings example.
+- **`LLMWIKI_ANTHROPIC_TOOL_CHOICE`** (`any` by default, or `auto`) lets the
+  Anthropic provider compile with models that reject forced tool selection, such
+  as Claude Sonnet 5.5. Before, every structured call sent `tool_choice: any` and
+  these models failed on the first extraction. With `auto`, a reply that does not
+  call a requested tool is an error, not an empty result. The Converse provider
+  shares the setting's validation.
+- **`LLMWIKI_MAX_SOURCE_CHARS`** (default `100000`) sets how many characters of a
+  source ingest keeps before truncating. The saved file still records
+  `truncated: true` and `originalChars`, and the ingest warning now says how many
+  characters were dropped. A value that is not an integer of at least 50
+  is an error, not a silent fallback.
+- **Usage receipts.** Set `LLMWIKI_USAGE_DIRECTORY` (an absolute, host-owned
+  directory outside the project) and `LLMWIKI_USAGE_EXECUTION_ID` together to
+  write one immutable, content-free JSON receipt per observed model or embedding
+  response, without changing command output. Collection is off by default.
+  Generation receipts cover OpenAI-compatible, Anthropic and Converse providers;
+  embedding receipts cover OpenAI-compatible and Voyage calls. Agent-backed,
+  offline and custom providers write none. Missing counters are null, never
+  fabricated zeros, and this is observed-usage collection, not invoice
+  reconciliation. See
+  [environment variables](docs/configuration/environment-variables.mdx).
+- **SDK: `runCompilerOperation`** lets hosts provide operation-scoped completion
+  and embedding callbacks, with explicit model identities, for compile and strict
+  read-only query. A compile works on a disposable copy and requires complete
+  embedding coverage; a query works on an immutable copy, verifies the hashes of
+  `wiki/index.md` and the embedding file first, and writes nothing. Review and
+  the segmented `local-indexed` layout are outside this operation. See the
+  [SDK guide](docs/guides/sdk.mdx).
 
-## [1.6.0-rc.2] - Unreleased
+### Changed
 
-### Added
+- **Web ingest routes by response type.** A URL that serves a PDF was decoded as
+  text and handed to the HTML parser, which crashed or saved raw PDF syntax as a
+  successful source. Each response is now classified by media type and a
+  `%PDF-` signature before decoding, and PDFs go to the same extractor as local
+  PDFs. Source frontmatter gains a `retrieval` block (`finalUrl`, `contentType`,
+  `format`); `source` stays the URL you requested, and relative links resolve
+  against the final URL after redirects. Headings, code blocks, tables and card
+  links convert to Markdown more faithfully.
+- **Ingest now refuses more bodies.** It refuses blank or scanned PDFs,
+  non-text and non-PDF bodies, binary content served with a text type, and a page
+  that is only a short login or sign-up prompt. Each used to be saved as a
+  source. If a pipeline relied on that, expect an error for those URLs and ingest
+  the file by another route.
+- **The CLI loads only the command being run.** Each command loads its
+  implementation on demand, `.env` is read only when present, and profile schema
+  validation is compiled at build time. `--help` lists the same commands; the one
+  text change is `workflow action`, now described as "Discover and run declared
+  workflow actions".
+- **Fewer filesystem calls, same behavior.** A process's start time is read once,
+  and from the kernel on Linux (`/proc`) and, under Bun, on macOS, instead of
+  spawning `ps`; Node on macOS still asks `ps`. Locks, preparations,
+  stores and the event log do fewer reads, and compile, lint and status reuse a
+  page's read within a run when the file is unchanged, rather than reading it
+  again for each walk. Lock records keep the `startTime` field that
+  `1.5.0` readers compare, so `1.5.0` and `1.6.0` processes can share a project.
+- **Bun for contributors, Node for users.** The repository builds and tests on
+  Bun with `bun.lock`; the vitest dependency and `package-lock.json` are gone.
+  The published CLI and SDK still run on Node.js 24 or newer. Contributor docs
+  describe Bun; user-facing docs still say npm and Node.
+- **Provider SDKs and heavy modules load on first use**, so a command that does
+  not call a model does not pay for them.
+- **`scale status` reports what admission observes.** One record read now also
+  reports `downgrading` while a scale-down needs same-plan recovery,
+  `unreadable` when the record is missing beside indexed stores, and the new
+  readiness `restoring` while an indexed-authority restore holds the project,
+  each with a `reason`. Version 1 JSON and exit `3` are unchanged.
+  `ScaleReadiness` gains `restoring`: code with an exhaustive switch or a closed
+  decoder over the earlier values must accept it.
+- **A lost or unreadable scale record is never replaced automatically.**
+  `init`, `scale set`, `scale prepare`, `scale preview` and quickstart's estimate
+  step refuse `scale_state_unreadable` while indexed stores remain; restore
+  `.llmwiki/scale.json` by hand.
+- **Ingest, SDK source delete and `schema init` take the project lock.** They
+  used to write without it. One started while a compile (or `watch`) holds the
+  lock now waits for the lock's bounded time and then refuses with a project-busy
+  message. Nothing was written: retry once the other operation has finished.
+- **Publishing from the source tree is refused.** A release is staged and
+  verified first; see `CONTRIBUTING.md`, "Releasing".
+- **`WikiCore` and `Wiki` gain three members.** The objects `createWikiCore` and
+  `createWiki` return now also have `compileReport`, `scale` and `catalog`. Code
+  that only receives these objects is unaffected. Code that builds a complete
+  `WikiCore` or `Wiki` itself (a hand-written mock or stub) or implements either
+  interface must add the three members to type-check.
+- **Package metadata.** `@atomicstrata/llmwiki-core` no longer lists `commander`
+  as a dependency, and adds a `./modules/*` export that the CLI's per-command
+  loading uses. Code that imported `commander` only through core must depend on
+  it directly.
 
-- `LLMWIKI_ANTHROPIC_TOOL_CHOICE` (`any` by default, or `auto`) lets the
-  Anthropic provider compile with models that reject forced tool selection,
-  such as Claude Sonnet 5.5. Before, every structured call sent
-  `tool_choice: any` and these models failed on the first extraction. With `auto`, a reply
-  that does not call a requested tool is an error, not an empty result.
+### Fixed
 
-- `runCompilerOperation` lets SDK hosts provide operation-scoped completion
-  and embedding callbacks for compile and strict read-only query.
+- **`codex-agent` interrupts.** On interrupt, the provider's cleanup and the
+  interrupt handler each removed the Codex working directory with their own
+  recursive removal, racing each other. Both now await one shared removal.
+- **Documentation.** The serve page lists the experimental portable project MCP
+  tools (`llmwiki serve --project` registers only the eleven `portable_*` tools),
+  and the AssetFeed example requires a nonblank `ASSETFEED_API_KEY` so llmwiki
+  cannot fall back to `OPENAI_API_KEY`.
+
+### Upgrade and compatibility
+
+- **No migration.** A project with no expected-scale record keeps its existing
+  layout, and `1.5.0` fixture tests cover unchanged original file bytes and read
+  fields across the local layouts. They do not establish compatibility for every
+  historical wiki: back up an important wiki and reopen it with your own CLI or
+  SDK integration first.
+- **Portable format 2 has no downgrade.** `llmwiki project` adoption of format 2
+  is explicit, and portable-aware `1.5.0` binaries then refuse to modify that
+  project.
+- Review the lock, `ScaleReadiness`, `WikiCore` / `Wiki` and `commander` changes
+  above if you embed the SDK, and the stricter web-ingest refusals if you script
+  `llmwiki ingest <url>`.
+- The `1.6.0` npm packages, GitHub release and MCP Registry entry are produced
+  at publication; until then, npm `latest` stays on `1.5.0`.
+
+### Limits
+
+- A batch compile requires `--no-embeddings` and refuses `--review`,
+  `--no-pages-limit`, a review policy that is not off, and pending review
+  candidates. Unsupported options are refused before any credential check.
+- `llmwiki compile` has no `--dry-run` and no `--rebuild-source` option.
+- Compiling needs a model you configure, as before. No model is bundled.
+- Scale-down cancellation's fenced path and durable interruption/recovery
+  scenarios still await qualification.
+- No performance or capacity figure is claimed for large corpora, and the
+  speedups above are not a measured promise for your project.
+- Portable recovery and `project resolve` assume cooperating writers: another
+  program's change after rollback's own observation may be overwritten.
+- The portable project path is experimental, and no remote portable backend
+  ships in this package.
+- Usage receipts record observed usage only: an HTTP error, an SDK retry or a
+  killed process can incur spend without a receipt.
+
+### Contributors
+
+Thank you to everyone who built this release:
+
+- [@xubenqiang](https://github.com/xubenqiang) (JohnnyXu) added
+  `LLMWIKI_MAX_SOURCE_CHARS` (#290).
+- [@LorenzoGentile](https://github.com/LorenzoGentile) built the opt-in usage
+  receipts (#291).
+- [@heydryft](https://github.com/heydryft) (Nirupam Bhowmick) added the Runcrate
+  provider (#292).
+- [@danruif](https://github.com/danruif) added the Morse provider (#312).
+- [@nikolai-vysotskyi](https://github.com/nikolai-vysotskyi) added the AssetFeed
+  embeddings example (#313).
+- [@leonardocouy](https://github.com/leonardocouy) (Leonardo Flores) added
+  `LLMWIKI_ANTHROPIC_TOOL_CHOICE` (#316).
+- [@codingfeng-fufu](https://github.com/codingfeng-fufu) (Zonglin Feng) made the
+  lock-owner liveness tests portable to Windows (#308).
+- [@Octember](https://github.com/Octember) (Noah) moved the test suite to Bun
+  (#298, #301, #302), cut filesystem calls and page reads (#299, #300), added
+  `serve --http` and `--read-only` (#305), the per-file call-count baseline
+  (#306) and the `codex-agent` interrupt fix (#297).
+
+Maintainer work: the expected-scale, catalog, batch-compile and portable
+project path, the credential-free `llmwiki proof` (#318), web ingest routing
+(#315), Obsidian-resolvable generated wikilinks and `canonicalizeWikilinks` (#321), the portable MCP and AssetFeed documentation (#314), the host-supplied
+`runCompilerOperation`, and the Memrank evidence-survival benchmarks (#319,
+#320), which are repository scripts and are not part of the published package.
 
 ## [1.6.0-rc.1] - 2026-11-23
 
 This prerelease is intended for the npm `next` dist-tag. The stable `latest`
-release remains `1.5.0`.
+release remains `1.5.0`. Historical notes: `1.6.0` supersedes this prerelease
+and restates everything below.
 
 Expected-scale layouts are opt-in and local. With no expected-scale record,
 a project keeps its existing storage layout; the lock behavior and SDK
@@ -1221,7 +1464,8 @@ Initial release.
 - Atomic writes, lock-protected compilation, orphan marking for deleted sources.
 - `[[wikilink]]` resolution and auto-generated `wiki/index.md`.
 
-[Unreleased]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.2...v1.5.0
 [1.5.0-rc.1]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.2...v1.5.0-rc.1
 [1.4.2]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.1...v1.4.2
