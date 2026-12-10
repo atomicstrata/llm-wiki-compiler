@@ -8,6 +8,8 @@
 
 import { describe, it, expect, spyOn } from "bun:test";
 import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type MarkdownIt from "markdown-it";
 import { canonicalizeWikilinks, CANONICALIZE_WIKILINKS_ALGORITHM_VERSION, type WikilinkPage } from "../src/index.js";
 import { pagesFromLinkTargets } from "../src/compiler/link-targets.js";
@@ -287,7 +289,8 @@ describe("canonicalizeWikilinks wiring", () => {
   });
 
   it("is exported by the built SDK entry point", async () => {
-    const built = await import("../dist/index.js");
+    // Loaded by computed URL: the build output is absent when static analysis runs before the build.
+    const built = await import(pathToFileURL(path.resolve(import.meta.dir, "../dist/index.js")).href);
     expect(built.canonicalizeWikilinks("[[Plain Page]]", PAGES).markdown).toBe("[[plain-page|Plain Page]]");
   });
 });
