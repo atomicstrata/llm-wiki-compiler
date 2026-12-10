@@ -32,6 +32,7 @@ import {
 } from "../providers/atlascloud.js";
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
+import { NodecodeProvider } from "../providers/nodecode.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -131,6 +132,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getRuncrateProvider();
     case "morse":
       return getMorseProvider();
+    case "nodecode":
+      return getNodecodeProvider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -190,7 +193,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -268,6 +271,18 @@ function getMorseProvider(): MorseProvider {
   return new MorseProvider(getModelForProvider("morse"), apiKey);
 }
 
+/** Build the Nodecode chat client with the same nonblank-key rule as the guard. */
+function getNodecodeProvider(): NodecodeProvider {
+  const apiKey = readOptionalEnv("NODECODE_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Nodecode provider requires NODECODE_API_KEY environment variable.\n" +
+      "  Set it with: export NODECODE_API_KEY=your_key",
+    );
+  }
+  return new NodecodeProvider(getModelForProvider("nodecode"), apiKey);
+}
+
 function getAnthropicProvider(): AnthropicProvider {
   const model = resolveAnthropicModelFromEnv() ?? PROVIDER_MODELS.anthropic;
   const baseURL = resolveAnthropicBaseURLFromEnv();
@@ -333,6 +348,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode",
   );
 }
