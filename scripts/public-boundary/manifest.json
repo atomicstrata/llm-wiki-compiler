@@ -200,6 +200,11 @@
         "feature": "the ProviderOverride type a local-host model returns"
       },
       {
+        "prefix": "src/wiki/canonicalize-wikilinks",
+        "allocation": "public-scaling-addition",
+        "feature": "pure wikilink canonicalization for Obsidian: the helper, its versioned rules and result types"
+      },
+      {
         "prefix": "src/changes/",
         "allocation": "internal-product-excluded",
         "feature": "knowledge change tracking, history, notifications and briefs"

@@ -40,6 +40,8 @@ export type {
   CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest, CompilerQueryGeneration,
 } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export { startViewer, type StartViewerOptions } from "@atomicstrata/llmwiki-core";
+export { canonicalizeWikilinks, CANONICALIZE_WIKILINKS_ALGORITHM_VERSION } from "@atomicstrata/llmwiki-core";
+export type { WikilinkPage, WikilinkDiagnostic, WikilinkChange, CanonicalizeWikilinksResult } from "@atomicstrata/llmwiki-core";
 export type {
   ViewerDeps, LiveStageProjectionProvider, LiveStageProjectionResult,
   VerifiedStageFactsV1, VerifiedExperimentStateV1, RunProjectionAnchor,

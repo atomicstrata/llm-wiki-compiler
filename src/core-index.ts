@@ -23,6 +23,10 @@ export {
   ProviderUnavailableError,
   UnknownProviderError,
 } from "./utils/provider-guard.js";
+export { canonicalizeWikilinks, CANONICALIZE_WIKILINKS_ALGORITHM_VERSION } from "./wiki/canonicalize-wikilinks.js";
+export type {
+  WikilinkPage, WikilinkDiagnostic, WikilinkChange, CanonicalizeWikilinksResult,
+} from "./wiki/canonicalize-wikilinks.js";
 export { startViewer, type StartViewerOptions } from "./viewer/server.js";
 export type {
   ViewerDeps, LiveStageProjectionProvider, LiveStageProjectionResult,

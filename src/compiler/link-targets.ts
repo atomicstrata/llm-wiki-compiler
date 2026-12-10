@@ -18,6 +18,8 @@
 import type { MergedConcept } from "./types.js";
 import { asCompileAccess, type CompileProject } from "./compile-access.js";
 import { slugify } from "../utils/markdown.js";
+import { CONCEPTS_DIR } from "../utils/constants.js";
+import type { WikilinkPage } from "../wiki/canonicalize-wikilinks.js";
 
 /** Maximum characters of rendered link-target lines offered to one page prompt. */
 export const LINK_TARGET_BUDGET_CHARS = 8_000;
@@ -87,4 +89,19 @@ export async function buildLinkTargets(project: CompileProject, merged: readonly
     used += size;
   }
   return targets;
+}
+
+/** An explicit `[[slug|Title]]` target, as {@link renderTarget} writes it. */
+const EXPLICIT_TARGET = /^\[\[([^|\]]+)\|(.+)\]\]$/;
+
+/**
+ * The concept pages a rendered target list names, as filename-only inventory.
+ * The list is capped by {@link LINK_TARGET_BUDGET_CHARS} and holds concepts
+ * only, so it is NOT the wiki's page inventory: it carries no titles or
+ * aliases, because an unlisted page (a query page, or a concept the budget
+ * left out) may own a slug a listed title would otherwise claim. Callers may
+ * match only by filename (`canonicalizeWikilinksByFilename`).
+ */
+export function pagesFromLinkTargets(targets: readonly string[]): WikilinkPage[] {
+  return targets.map((target) => ({ path: `${CONCEPTS_DIR}/${EXPLICIT_TARGET.exec(target)?.[1] ?? slugify(target)}.md` }));
 }
