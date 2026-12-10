@@ -103,6 +103,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "atlas",
   "runcrate",
   "morse",
+  "worldrouter",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -140,6 +141,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Morse's catalogue includes uncensored open-weight models; compile's
   // extraction pass needs tool calls, and this default supports them.
   morse: "z-ai/glm-5.3-flash-uncensored",
+  // compile's extraction pass forces a tool call; this default supports it.
+  // The ":value-lite" suffix selects one of WorldRouter's pricing routes.
+  worldrouter: "claude-sonnet-4-6:value-lite",
 };
 
 /** Default Ollama API base URL. */
@@ -162,6 +166,9 @@ export const RUNCRATE_BASE_URL = "https://api.runcrate.ai/v1";
 
 /** Morse OpenAI-compatible API base URL. */
 export const MORSE_BASE_URL = "https://inference.trymorse.ai/v1";
+
+/** WorldRouter OpenAI-compatible API base URL. */
+export const WORLDROUTER_BASE_URL = "https://inference-api.worldrouter.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

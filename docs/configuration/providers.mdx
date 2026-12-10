@@ -561,6 +561,40 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="WorldRouter">
+
+The `worldrouter` provider routes chat and tool calls through [WorldRouter](https://router.worldclaw.ai), a multi-model gateway for Claude, GPT, DeepSeek, GLM and other models with an OpenAI-compatible endpoint at `https://inference-api.worldrouter.ai/v1`.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `worldrouter` |
+| `WORLDROUTER_API_KEY` | Yes | Your WorldRouter API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `claude-sonnet-4-6:value-lite`; must be a model that supports forced tool calls. The `:value-lite` suffix selects one of WorldRouter's pricing routes for the same model |
+
+**Setup**
+
+Embeddings are not wired up for WorldRouter in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=worldrouter
+export WORLDROUTER_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+WorldRouter embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep WorldRouter for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=worldrouter
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Per-concept prompt budget
