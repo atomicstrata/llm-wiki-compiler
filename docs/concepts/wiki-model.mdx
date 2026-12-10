@@ -66,6 +66,8 @@ wiki/
 
 llmwiki uses standard `[[double-bracket]]` wikilink syntax throughout the wiki. During the interlink resolution phase, the compiler scans every concept page for title mentions and wraps them in `[[slug|Title]]` links. The piped alias form keeps Obsidian link resolution stable when a page's filename differs from its display title. Mentions are linked only in prose: never in code, in a Markdown link's text or URL, in image alt text, in a reference definition, or in a table cell, where the link's `|` would split the cell.
 
+Obsidian resolves `[[target]]` by filename, while the viewer, lint and the link graph resolve it by slugifying the target. So when compile generates a page, it rewrites a link the model wrote by title (`[[Beta Topic]]`) to the page's filename (`[[beta-topic|Beta Topic]]`), keeping the visible text. Because the list the model sees is capped and holds concept pages only, compile rewrites a link only when its slug equals a listed page's filename; it never matches by title or alias, since an unlisted page could own that name. This applies to links that name a concept page this compile generates or an existing concept page offered to the model for linking. The same rewrite applies to review candidates and batch compiles. A link that matches no page, matches several, or carries a `#heading` or `^block` fragment stays as written, as do links inside code. Links already naming a filename are unchanged, and pages already on disk are not rewritten. Link targets beyond the prompt's link-target budget, queries pages, and pending review candidates are not in that list, so links to them are not rewritten.
+
 You can also declare aliases in a page's frontmatter to make a page reachable under multiple names:
 
 ```yaml

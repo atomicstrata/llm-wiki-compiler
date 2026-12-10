@@ -448,6 +448,23 @@ Review candidates require fresh approval after all pending targets are published
   The report includes `mode`, imported page details, skipped pages, warnings, and a `nextAction` string when review approval is required.
 </ParamField>
 
+### Wikilink canonicalization
+
+<ParamField body="canonicalizeWikilinks(markdown, pages)" type="{ markdown: string; changes: { line: number; from: string; to: string; destination: string }[]; diagnostics: { target: string; line: number; reason: 'missing' | 'ambiguous' }[] }">
+  A pure function (no disk, no model) that rewrites `[[...]]` links to name a page by its Markdown filename, the form Obsidian resolves, with the visible text unchanged. `[[Plain Page]]` becomes `[[plain-page|Plain Page]]`; an explicit label is kept verbatim.
+
+  - `pages` - the page inventory you have verified: `{ path, title?, aliases? }`, where `path` is a vault-relative Markdown file such as `wiki/concepts/plain-page.md`. Entries that are absolute, contain `..`, backslashes or empty segments, or are not `.md` files are ignored.
+  - A target resolves only by exact identity, in order: it already is a filename stem (left as written); its slug equals a stem; its slug equals an alias slug; its slug equals the title slug. There is no prefix, fuzzy or case-insensitive matching.
+  - A link that matches no page (`missing`) or more than one (`ambiguous`, including two paths that share a filename) is left as written and reported with its one-based line. The function never writes a path-qualified link, because lint, the viewer and the link graph do not read one; a path-qualified link you wrote is kept.
+  - Links with a `#heading` or `^block` fragment are left unchanged without a diagnostic, since the fragment cannot be verified against a page body.
+  - `changes` records only actual rewrites, in document order: the one-based `line`, the target `from` and `to`, and the `destination` Markdown path including `.md`. When `changes` is empty, `markdown` is the input unchanged.
+  - `CANONICALIZE_WIKILINKS_ALGORITHM_VERSION` is exported alongside; it changes whenever the same input could produce different output, so you can record it with the package version.
+  - A trailing `.md` on a target is stripped before matching, so `[[Foo.md]]` names `foo.md`, although the viewer would read it as the slug `foo-md`. Compile, whose page list is incomplete, never rewrites a target ending in `.md` or containing `/`.
+  - Filenames that differ only by case or Unicode normalization count as one name, so a link resolving to one of them is `ambiguous`. A bare filename never bypasses a duplicate stem; only a slash-qualified path you wrote is kept. Targets with `..` or `.` segments, a leading `/`, a drive prefix (including drive-relative `C:x`) or backslashes are never resolved (reported `missing`).
+  - In a Markdown table row a raw `|` would split the cell, so the alias separator is written `\|` there (an already escaped one stays escaped). Table rows are found with one parse of the document, made only when it contains a `|`, so cost grows linearly with page size. Source that mixes a lone carriage return with a table has unknown line numbers, so its links are left verbatim without a diagnostic. If adding the `|` would change how the page parses (a neighbouring line like `---|---` becoming a table header that swallows links), the whole input is returned unchanged with no `changes`.
+  - Links in code, escapes, Markdown link text or destinations, autolinks and reference definitions are not links and are never touched.
+</ParamField>
+
 ## Error handling
 
 Methods that require an LLM provider throw `ProviderUnavailableError` when no credentials are configured. If the provider name is not recognized, they throw `UnknownProviderError`. Both are exported from the package:
