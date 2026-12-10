@@ -460,7 +460,7 @@ volta run --node 24 npx mint dev --port 3001
 
 ## Current release
 
-**Stable release `1.6.0`:** Expected-scale layouts and a paged catalog for wikis you expect to grow, batch compile, an experimental portable project path, `llmwiki serve --http` and `--read-only`, `llmwiki proof`, the Runcrate and Morse providers, `LLMWIKI_ANTHROPIC_TOOL_CHOICE`, `LLMWIKI_MAX_SOURCE_CHARS`, PDF and Markdown fidelity for web ingest, opt-in usage receipts, `runCompilerOperation`, generated wikilinks that resolve in Obsidian (`canonicalizeWikilinks`), and a faster CLI. It supersedes the `1.6.0-rc.1` prerelease, which published to npm `next`; `1.6.0-rc.2` was never published.
+**Stable release `1.6.0`:** Expected-scale layouts and a paged catalog for wikis you expect to grow, batch compile, an experimental portable project path, `llmwiki serve --http` and `--read-only`, `llmwiki proof`, the Runcrate and Morse providers, `LLMWIKI_ANTHROPIC_TOOL_CHOICE`, `LLMWIKI_MAX_SOURCE_CHARS`, PDF and Markdown fidelity for web ingest, opt-in usage receipts, `runCompilerOperation`, generated wikilinks that resolve in Obsidian (`canonicalizeWikilinks`), and a faster CLI.
 
 ```bash
 npm install --global llm-wiki-compiler@1.6.0
