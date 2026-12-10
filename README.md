@@ -19,12 +19,12 @@ Install by exact version: `npm install --global llm-wiki-compiler@1.6.0`. The su
 - **More providers.** `runcrate` and `morse` providers, an AssetFeed embeddings example, and `LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto` for Anthropic models that reject forced tool selection, such as Claude Sonnet 5.5.
 - **Better ingest.** A URL that serves a PDF is read as a PDF, web pages convert to cleaner Markdown, and `LLMWIKI_MAX_SOURCE_CHARS` raises the 100,000-character source limit. Ingest now refuses blank PDFs, binary bodies and login-prompt pages instead of saving them.
 - **For SDK hosts.** `runCompilerOperation` runs compile and strict read-only query with your own model callbacks, and opt-in usage receipts report observed model usage to a host that runs `llmwiki` as a child process.
-- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160---unreleased) for the precise behavior and limits.
+- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160---2026-12-09) for the precise behavior and limits.
 - **Less work at startup.** The CLI loads command implementations only when needed, profile schema validation is compiled ahead of time, and compile, lint and status reuse a page's read when the file is unchanged.
 - **Upgrade an existing wiki without a storage migration.** The expected-scale record is optional. Published-1.5.0 fixture tests cover unchanged original file bytes and read fields across the local layouts, but they do not establish compatibility for every historical wiki. Back up an important wiki before upgrading and verify it with your own CLI or SDK integration.
 - **Bun for contributors, Node for users.** Repository builds and tests use Bun and `bun.lock`; the installed CLI and SDK still run on Node.js 24 or newer.
 
-[What's in 1.6.0](#current-release) · [Changelog](CHANGELOG.md)
+[What's in 1.6.0](#current-release) · [Changelog](CHANGELOG.md#160---2026-12-09)
 
 ## New in 1.5 — Wiki behavior separated from storage.
 
@@ -466,7 +466,7 @@ volta run --node 24 npx mint dev --port 3001
 npm install --global llm-wiki-compiler@1.6.0
 ```
 
-The supporting packages are pinned to the same version and install with it. The MCP Registry entry `io.github.atomicstrata/llmwiki` is updated for a stable release after its npm release; release candidates do not update it. Existing projects need no migration; read the [upgrade notes](CHANGELOG.md#160---unreleased) for the lock, SDK interface and web-ingest changes.
+The supporting packages are pinned to the same version and install with it. The MCP Registry entry `io.github.atomicstrata/llmwiki` is updated for a stable release after its npm release; release candidates do not update it. Existing projects need no migration; read the [upgrade notes](CHANGELOG.md#160---2026-12-09) for the lock, SDK interface and web-ingest changes.
 
 **Released `1.5.0`:**
 

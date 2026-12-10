@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.6.0] - Unreleased
+## [1.6.0] - 2026-12-09
 
 Plan for a wiki you expect to grow, publish its MCP server over HTTP, verify an
 install without credentials, and use more providers and web sources. Existing
@@ -264,7 +264,7 @@ Thank you to everyone who built this release:
 
 Maintainer work: the expected-scale, catalog, batch-compile and portable
 project path, the credential-free `llmwiki proof` (#318), web ingest routing
-(#315), the portable MCP and AssetFeed documentation (#314), the host-supplied
+(#315), Obsidian-resolvable generated wikilinks and `canonicalizeWikilinks` (#321), the portable MCP and AssetFeed documentation (#314), the host-supplied
 `runCompilerOperation`, and the Memrank evidence-survival benchmarks (#319,
 #320), which are repository scripts and are not part of the published package.
 
