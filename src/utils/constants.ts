@@ -103,6 +103,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "atlas",
   "runcrate",
   "morse",
+  "nodecode",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -140,6 +141,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Morse's catalogue includes uncensored open-weight models; compile's
   // extraction pass needs tool calls, and this default supports them.
   morse: "z-ai/glm-5.3-flash-uncensored",
+  // Nodecode's Cyber v1 model supports a 1M context window and tool calls
+  // required by compile's extraction pass.
+  nodecode: "nodecode-cyber-v1",
 };
 
 /** Default Ollama API base URL. */
@@ -162,6 +166,9 @@ export const RUNCRATE_BASE_URL = "https://api.runcrate.ai/v1";
 
 /** Morse OpenAI-compatible API base URL. */
 export const MORSE_BASE_URL = "https://inference.trymorse.ai/v1";
+
+/** Nodecode OpenAI-compatible API base URL. */
+export const NODECODE_BASE_URL = "https://api.nodecode.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

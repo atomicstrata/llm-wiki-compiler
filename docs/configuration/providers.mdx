@@ -561,6 +561,40 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="Nodecode">
+
+The `nodecode` provider routes chat and tool calls through [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1` operated by Foresight Labs (based in the EU) with memory-only zero data retention and a 1M-token context window on `nodecode-cyber-v1`.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `nodecode` |
+| `NODECODE_API_KEY` | Yes | Your Nodecode API key (`sk-nc-...`) |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `nodecode-cyber-v1`; must be a model that supports tool calls |
+
+**Setup**
+
+Nodecode does not expose an embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=nodecode
+export NODECODE_API_KEY=sk-nc-...
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+Nodecode does not expose an embeddings endpoint, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Nodecode for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=nodecode
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Per-concept prompt budget
