@@ -115,14 +115,29 @@ function splitOversizedParagraph(paragraph: string): string[] {
   return pieces.flatMap(hardCut);
 }
 
-/** Hard-cut a string longer than CHUNK_MAX_CHARS into fixed-size pieces. */
+/**
+ * Hard-cut a string longer than CHUNK_MAX_CHARS into fixed-size pieces. A cut
+ * never lands between the two halves of a surrogate pair, so an emoji or other
+ * astral character stays whole instead of becoming two lone surrogates.
+ */
 function hardCut(text: string): string[] {
   if (text.length <= CHUNK_MAX_CHARS) return [text];
   const pieces: string[] = [];
-  for (let start = 0; start < text.length; start += CHUNK_MAX_CHARS) {
-    pieces.push(text.slice(start, start + CHUNK_MAX_CHARS));
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + CHUNK_MAX_CHARS, text.length);
+    if (end < text.length && splitsSurrogatePair(text, end)) end -= 1;
+    pieces.push(text.slice(start, end));
+    start = end;
   }
   return pieces;
+}
+
+/** True when `index` sits between a high surrogate and its low surrogate. */
+function splitsSurrogatePair(text: string, index: number): boolean {
+  const before = text.charCodeAt(index - 1);
+  const after = text.charCodeAt(index);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 /** A scored candidate that the BM25 reranker accepts. */

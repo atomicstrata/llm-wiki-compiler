@@ -14,6 +14,7 @@ import {
   hashChunkText,
   rerankWithBm25,
 } from "../src/utils/retrieval.js";
+import { isWellFormedUnicode } from "../src/utils/well-formed-unicode.js";
 import {
   CHUNK_MAX_CHARS,
   CHUNK_MIN_CHARS,
@@ -57,6 +58,17 @@ describe("splitIntoChunks", () => {
     for (const chunk of chunks) {
       expect(chunk.length).toBeLessThanOrEqual(CHUNK_MAX_CHARS);
     }
+  });
+
+  it("does not split a surrogate pair when hard-cutting", () => {
+    const giant = `${"x".repeat(CHUNK_MAX_CHARS - 1)}${"😀".repeat(5)}`;
+    const chunks = splitIntoChunks(giant);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(isWellFormedUnicode(chunk)).toBe(true);
+      expect(chunk.length).toBeLessThanOrEqual(CHUNK_MAX_CHARS);
+    }
+    expect(chunks.join("")).toBe(giant);
   });
 
   it("merges a tiny trailing fragment into the previous chunk", () => {
