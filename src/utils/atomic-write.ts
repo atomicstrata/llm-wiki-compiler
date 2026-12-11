@@ -6,7 +6,7 @@
 
 import { rename, open, unlink } from "fs/promises";
 import { randomBytes } from "node:crypto";
-import type { Stats } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "path";
 import {
@@ -398,8 +398,8 @@ async function linkViaTemp(
 }
 
 /** Prepared temp identity retained across publication while its handle stays open. */
-interface BoundTemp { tmpPath: string; handle: FileHandle; stat: Stats }
-interface LinkedTemp { handle: FileHandle; stat: Stats }
+interface BoundTemp { tmpPath: string; handle: FileHandle; stat: BigIntStats }
+interface LinkedTemp { handle: FileHandle; stat: BigIntStats }
 
 function randomTempPath(filePath: string): string {
   return `${filePath}.${randomBytes(TEMP_SUFFIX_BYTES).toString("hex")}.tmp`;
@@ -414,7 +414,7 @@ async function writeBoundTemp<T>(
     await assertTempHandleBound(handle, tmpPath, binding);
     const filled = await fill(handle);
     if (durable) await handle.sync();
-    return { bound: { tmpPath, handle, stat: await handle.stat() }, filled };
+    return { bound: { tmpPath, handle, stat: await handle.stat({ bigint: true }) }, filled };
   } catch (error) {
     await handle.close().catch(() => {});
     await unlink(tmpPath).catch(() => {});
@@ -456,5 +456,5 @@ async function assertTempHandleBound(
   binding: ParentBinding | undefined,
 ): Promise<void> {
   if (binding !== undefined) await assertCurrentParent(binding);
-  await assertPathNamesInode(tmpPath, await handle.stat());
+  await assertPathNamesInode(tmpPath, await handle.stat({ bigint: true }));
 }
