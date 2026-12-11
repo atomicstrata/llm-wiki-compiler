@@ -68,6 +68,7 @@ const PROVIDER_KEY_VARS: Record<string, string | readonly string[] | null> = {
   runcrate: "RUNCRATE_API_KEY",
   morse: "MORSE_API_KEY",
   nodecode: "NODECODE_API_KEY",
+  atlara: "ATLARA_API_KEY",
   copilot: "GITHUB_TOKEN",
   atlascloud: ATLASCLOUD_API_KEY_ENV_VARS,
 };
@@ -115,7 +116,7 @@ export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
 }
 
 /** Chat providers whose own embedding call always fails, so embeddings need a separate backend. */
-const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode"];
+const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode", "atlara"];
 
 /** Validate the provider capabilities required by one entry point. */
 function ensureRequiredProvidersAvailable(requireEmbeddings: boolean): void {

@@ -595,6 +595,40 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="Atlara">
+
+The `atlara` provider routes chat and tool calls through [Atlara](https://atlara.ai), a local-first, OpenAI-compatible API at `https://api.atlara.ai/v1`. The Atlara desktop app runs open models on your own computer, and the same API serves them in the cloud; one key covers open models (DeepSeek, GLM, Qwen) alongside Claude, GPT and Gemini. API docs: [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs).
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `atlara` |
+| `ATLARA_API_KEY` | Yes | Your Atlara API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `DeepSeek-V4.1-Flash`; must be a model that supports tool calls |
+
+**Setup**
+
+Embeddings are not wired up for Atlara in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=atlara
+export ATLARA_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+Atlara embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Atlara for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=atlara
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Per-concept prompt budget
