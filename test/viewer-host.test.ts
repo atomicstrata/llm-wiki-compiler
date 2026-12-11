@@ -6,9 +6,10 @@
  *     `Host: [::1]:PORT` header browsers send, and treats `localhost`
  *     as an alias when the OS resolves it to `::1`.
  *   - Same-origin Origin parsing handles bracketed IPv6 hostnames.
- *   - Wildcard binds (`0.0.0.0`, `::`, `0:0:0:0:0:0:0:0`, `*`) are
- *     rejected at the CLI with a clear error rather than starting an
- *     insecure surface.
+ *   - Wildcard binds (`0.0.0.0`, `::`, `0:0:0:0:0:0:0:0`) start under the
+ *     per-connection Host policy and announce a reachable loopback URL;
+ *     `--allowed-host` is validated and requires `--allow-lan`. Server-side
+ *     policy coverage lives in `viewer-wildcard-server.test.ts`.
  *
  * The IPv6 cases skip gracefully when the host kernel doesn't have a
  * `::1` route — CI on some Linux configs.
@@ -80,20 +81,38 @@ function rawHttpRequestStatus(
 
 const { start: startViewer } = useViewerProcessLifecycle();
 
-describe("CLI — wildcard host rejection", () => {
-  it.each(["0.0.0.0", "::", "0:0:0:0:0:0:0:0", "*"])("rejects --host %s with a clear error", async (host) => {
-    const root = await makeTempRoot(`viewer-host-wildcard-${host.replace(/[:.*]/g, "-")}`);
-    let stderr = "";
-    try {
-      await exec(`"${process.execPath}" ${CLI_RUNTIME_FLAGS.join(" ")} "${CLI}" view --port 0 --allow-lan --host "${host}"`, {
-        cwd: root,
-        timeout: CLI_REJECTION_TIMEOUT_MS,
-      });
-      throw new Error("expected CLI to exit non-zero for wildcard host");
-    } catch (err) {
-      stderr = String((err as { stderr?: string }).stderr ?? "");
-    }
-    expect(stderr).toMatch(/wildcard binds defeat the viewer's DNS-rebind protection/i);
+/** Run `llmwiki view <args>` expecting a non-zero exit; resolve its stderr. */
+async function viewStderrOnFailure(label: string, args: string): Promise<string> {
+  const root = await makeTempRoot(`viewer-host-${label}`);
+  try {
+    await exec(`"${process.execPath}" ${CLI_RUNTIME_FLAGS.join(" ")} "${CLI}" view ${args}`, {
+      cwd: root,
+      timeout: CLI_REJECTION_TIMEOUT_MS,
+    });
+  } catch (err) {
+    return String((err as { stderr?: string }).stderr ?? "");
+  }
+  throw new Error(`expected \`view ${args}\` to exit non-zero`);
+}
+
+describe("CLI — wildcard host", () => {
+  it("starts on --host 0.0.0.0, announces a loopback URL and lists allowed names separately", async () => {
+    const root = await makeTempRoot("viewer-host-wildcard-start");
+    const handle = await startViewer(root, ["--allow-lan", "--host", "0.0.0.0", "--allowed-host", "MyMac.local", "--port", "0"]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(handle.stdout.split("\n")[0]).toMatch(/^Viewer ready at http:\/\/127\.0\.0\.1:\d+$/);
+    expect(handle.stdout).toContain(`Also reachable at http://mymac.local:${handle.port} (allowed host)`);
+    const loopback = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `127.0.0.1:${handle.port}` });
+    const named = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `mymac.local:${handle.port}` });
+    const wildcardHost = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `0.0.0.0:${handle.port}` });
+    expect([loopback, named, wildcardHost]).toEqual([200, 200, 403]);
+  });
+});
+
+describe("CLI — --allowed-host", () => {
+  it("is a hard error without --allow-lan", async () => {
+    const stderr = await viewStderrOnFailure("allowed-no-lan", "--port 0 --allowed-host mymac.local");
+    expect(stderr).toMatch(/--allowed-host requires --allow-lan/);
   });
 });
 
