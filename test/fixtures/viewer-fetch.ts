@@ -52,7 +52,9 @@ export function getWithHeaders(
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const family = net.isIPv6(connectTo) ? 6 : 4;
-    http.get({ host: connectTo, port, path: pathname, family, headers }, (res) => {
+    // Tests own short-lived listeners whose ephemeral ports may be reused.
+    // Keep each request tied to a fresh connection, not an earlier listener.
+    http.get({ host: connectTo, port, path: pathname, family, headers, agent: false }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk: string) => { body += chunk; });
