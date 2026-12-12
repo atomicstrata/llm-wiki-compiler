@@ -16,8 +16,7 @@ import { AtlasCloudProvider } from "../src/providers/atlascloud.js";
 import { RuncrateProvider } from "../src/providers/runcrate.js";
 import { MorseProvider } from "../src/providers/morse.js";
 import { NodecodeProvider } from "../src/providers/nodecode.js";
-import { AtlaraProvider } from "../src/providers/atlara.js";
-import { ATLARA_BASE_URL, ATLASCLOUD_BASE_URL, MORSE_BASE_URL, NODECODE_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
+import { ATLASCLOUD_BASE_URL, MORSE_BASE_URL, NODECODE_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
 import { OrcaRouterProvider } from "../src/providers/orcarouter.js";
 
 const TEST_SETTINGS_PATH_ENV = "LLMWIKI_CLAUDE_SETTINGS_PATH";
@@ -261,38 +260,6 @@ describe("getProvider", () => {
     expect(provider).toBeInstanceOf(NodecodeProvider);
     expect(Reflect.get(provider, "model")).toBe(PROVIDER_MODELS.nodecode);
     expectClientBaseURL(provider, "client", NODECODE_BASE_URL);
-  });
-
-  it("returns AtlaraProvider when LLMWIKI_PROVIDER=atlara", () => {
-    process.env.LLMWIKI_PROVIDER = "atlara";
-    process.env.ATLARA_API_KEY = "atlara-test-key";
-
-    const provider = getProvider();
-
-    expect(provider).toBeInstanceOf(AtlaraProvider);
-    expect(Reflect.get(provider, "model")).toBe(PROVIDER_MODELS.atlara);
-    expectClientBaseURL(provider, "client", ATLARA_BASE_URL);
-  });
-
-  it("honors LLMWIKI_MODEL for the atlara provider", () => {
-    process.env.LLMWIKI_PROVIDER = "atlara";
-    process.env.ATLARA_API_KEY = "atlara-test-key";
-    process.env.LLMWIKI_MODEL = "GLM-5.3";
-
-    expect(Reflect.get(getProvider(), "model")).toBe("GLM-5.3");
-    expect(resolveActiveModelId()).toBe("GLM-5.3");
-  });
-
-  it("throws when ATLARA_API_KEY is absent for atlara provider", () => {
-    process.env.LLMWIKI_PROVIDER = "atlara";
-
-    expect(() => getProvider()).toThrow("ATLARA_API_KEY");
-  });
-
-  it("resolves the Atlara default model", () => {
-    process.env.LLMWIKI_PROVIDER = "atlara";
-
-    expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.atlara);
   });
 
   it("returns OrcaRouterProvider when LLMWIKI_PROVIDER=orcarouter", () => {

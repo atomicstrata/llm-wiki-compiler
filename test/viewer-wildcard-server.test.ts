@@ -38,12 +38,7 @@ function lanAddress(): string | undefined {
   return undefined;
 }
 
-/** False when `bindHost` is an IPv6 wildcard on a machine without IPv6 (the bind itself would fail). */
-async function canBind(bindHost: string): Promise<boolean> {
-  return bindHost === "0.0.0.0" || ipv6LoopbackAvailable();
-}
-
-/** True when this host can bind and reach `::1`. */
+/** True when this host can bind `::1`. */
 async function ipv6LoopbackAvailable(): Promise<boolean> {
   return new Promise((resolve) => {
     const probe = net.createServer();
@@ -52,49 +47,47 @@ async function ipv6LoopbackAvailable(): Promise<boolean> {
   });
 }
 
+const hasIpv6Loopback = await ipv6LoopbackAvailable();
+
 describe.each(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"])("wildcard bind %s - startup", (bindHost) => {
+  const itOnBind = bindHost === "0.0.0.0" || hasIpv6Loopback ? it : it.skip;
   // On macOS, an IPv6 wildcard and a separate IPv4 listener can share a
   // port. Use the bind's native family so requests cannot reach another test.
   const connectTo = bindHost === "0.0.0.0" ? "127.0.0.1" : "::1";
   const authority = connectTo === "::1" ? "[::1]" : connectTo;
-  it("reports the actual bound wildcard address", async () => {
-    if (!(await canBind(bindHost))) return;
+  itOnBind("reports the actual bound wildcard address", async () => {
     const handle = await start(bindHost);
     expect(handle.wildcard).toBe(true);
     expect(handle.allowedHosts).toEqual([]);
     expect(handle.address).toBe(bindHost === "0.0.0.0" ? "0.0.0.0" : "::");
   });
 
-  it("accepts the loopback IP the connection reached", async () => {
-    if (!(await canBind(bindHost))) return;
+  itOnBind("accepts the loopback IP the connection reached", async () => {
     const handle = await start(bindHost);
     const response = await get(connectTo, handle.port, "/api/pages", { Host: `${authority}:${handle.port}` });
     expect(response.status).toBe(200);
   });
 
-  it("accepts localhost on a loopback connection and rejects it for another loopback spelling", async () => {
-    if (!(await canBind(bindHost))) return;
+  itOnBind("accepts localhost on a loopback connection and rejects it for another loopback spelling", async () => {
     const handle = await start(bindHost);
     expect((await get(connectTo, handle.port, "/api/pages", { Host: `localhost:${handle.port}` })).status).toBe(200);
     expect((await get(connectTo, handle.port, "/api/pages", { Host: `127.0.0.2:${handle.port}` })).status).toBe(403);
   });
 
-  it.each([
+  itOnBind.each([
     ["a foreign hostname", (port: number) => `evil.example:${port}`],
     ["the wildcard address", (port: number) => `${bindHost === "0.0.0.0" ? "0.0.0.0" : "[::]"}:${port}`],
     ["another local IP", (port: number) => `192.168.1.10:${port}`],
     ["the right IP on the wrong port", (port: number) => `${authority}:${port + 1}`],
     ["no port", () => authority],
   ])("rejects %s with 403 even for unregistered paths", async (_label, hostFor) => {
-    if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
     const headers = { Host: hostFor(handle.port) };
     expect((await get(connectTo, handle.port, "/api/pages", headers)).status).toBe(403);
     expect((await get(connectTo, handle.port, "/nope", headers)).status).toBe(403);
   });
 
-  it("applies Origin against the accepted Host and Sec-Fetch-Site as before", async () => {
-    if (!(await canBind(bindHost))) return;
+  itOnBind("applies Origin against the accepted Host and Sec-Fetch-Site as before", async () => {
     const handle = await start(bindHost);
     const host = `${authority}:${handle.port}`;
     const same = await get(connectTo, handle.port, "/api/pages", { Host: host, Origin: `http://${host}` });
@@ -105,12 +98,11 @@ describe.each(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"])("wildcard bind %s - startup"
   });
 });
 
-describe("wildcard bind :: - IPv4-mapped and IPv6 connections", () => {
+describe.skipIf(!hasIpv6Loopback)("wildcard bind :: - IPv4-mapped and IPv6 connections", () => {
   // Darwin permits overlapping IPv4/IPv6 listeners on the same port, making
   // an IPv4 request to this IPv6 bind ambiguous during parallel suites.
   // Mapped normalization remains covered in viewer-host-policy.test.ts there.
   it.skipIf(process.platform === "darwin")("matches an IPv4 Host against the IPv4-mapped local address of a dual-stack bind", async () => {
-    if (!(await canBind("::"))) return;
     const handle = await start("::");
     // Node reports ::ffff:127.0.0.1 here; the policy must unwrap it to match Host 127.0.0.1.
     const response = await get("127.0.0.1", handle.port, "/api/pages", { Host: `127.0.0.1:${handle.port}` });
@@ -118,7 +110,6 @@ describe("wildcard bind :: - IPv4-mapped and IPv6 connections", () => {
   });
 
   it("accepts the bracketed IPv6 loopback Host and localhost over ::1", async () => {
-    if (!(await ipv6LoopbackAvailable())) return;
     const handle = await start("::");
     expect((await get("::1", handle.port, "/api/pages", { Host: `[::1]:${handle.port}` })).status).toBe(200);
     expect((await get("::1", handle.port, "/api/pages", { Host: `localhost:${handle.port}` })).status).toBe(200);
@@ -126,11 +117,10 @@ describe("wildcard bind :: - IPv4-mapped and IPv6 connections", () => {
   });
 });
 
-describe("wildcard bind - a LAN connection", () => {
-  const lan = lanAddress();
+describe.skipIf(lanAddress() === undefined)("wildcard bind - a LAN connection", () => {
+  const lan = lanAddress()!;
 
   it("accepts the LAN IP, rejects localhost and loopback IPs on that connection", async () => {
-    if (lan === undefined) return;
     const handle = await start("0.0.0.0");
     expect((await get(lan, handle.port, "/api/pages", { Host: `${lan}:${handle.port}` })).status).toBe(200);
     expect((await get(lan, handle.port, "/api/pages", { Host: `localhost:${handle.port}` })).status).toBe(403);
@@ -138,7 +128,6 @@ describe("wildcard bind - a LAN connection", () => {
   });
 
   it("accepts an allowed name only with a matching Origin", async () => {
-    if (lan === undefined) return;
     const handle = await start("0.0.0.0", ["MyMac.local"]);
     const host = `mymac.local:${handle.port}`;
     const ok = await get(lan, handle.port, "/api/pages", { Host: host, Origin: `http://${host}` });
@@ -173,10 +162,11 @@ describe("wildcard bind - allowed hostnames", () => {
     await expect(startViewer({ root, host: "0.0.0.0", port: 0, allowedHosts: ["*.local"] })).rejects.toThrow(/Invalid allowed host/);
   });
 
-  it.each(["127.0.0.1", "::1"])("rejects allowedHosts on the non-wildcard bind %s and leaves nothing listening", async (host) => {
-    if (host === "::1" && !(await ipv6LoopbackAvailable())) return;
-    const root = await makeTempRoot("viewer-nonwildcard-allowed");
-    await expect(startViewer({ root, host, port: 0, allowedHosts: ["mymac.local"] })).rejects.toThrow(/wildcard bind/);
+  describe.each(["127.0.0.1", "::1"])("non-wildcard bind %s", (host) => {
+    it.skipIf(host === "::1" && !hasIpv6Loopback)("rejects allowedHosts", async () => {
+      const root = await makeTempRoot("viewer-nonwildcard-allowed");
+      await expect(startViewer({ root, host, port: 0, allowedHosts: ["mymac.local"] })).rejects.toThrow(/wildcard bind/);
+    });
   });
 });
 
@@ -194,8 +184,7 @@ describe("wildcard bind - loopback-only features stay off for everyone", () => {
     expect(JSON.parse(response.body)).toMatchObject({ error: { code: "loopback_only" } });
   });
 
-  it("does not advertise journeys or enable source comparison through loopback", async () => {
-    if (!(await canBind("::"))) return;
+  it.skipIf(!hasIpv6Loopback)("does not advertise journeys or enable source comparison through loopback", async () => {
     const root = await makeTempRoot("viewer-wildcard-features");
     const handle = await startViewer({ root, host: "::", port: 0, sourceChanges: true, workflowJourneys: true });
     handles.push(handle);
@@ -221,9 +210,8 @@ describe("existing binds are unchanged", () => {
     expect(journeys.workflowJourneys).toBe(true);
   });
 
-  it("keeps a specific-IP bind pinned to that one address", async () => {
-    const lan = lanAddress();
-    if (lan === undefined) return;
+  it.skipIf(lanAddress() === undefined)("keeps a specific-IP bind pinned to that one address", async () => {
+    const lan = lanAddress()!;
     const handle = await start(lan);
     expect(handle.wildcard).toBe(false);
     expect((await get(lan, handle.port, "/api/pages", { Host: `${lan}:${handle.port}` })).status).toBe(200);

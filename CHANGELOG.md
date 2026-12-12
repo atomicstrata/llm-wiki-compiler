@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Atlara provider.** `LLMWIKI_PROVIDER=atlara` sends chat and tool calls to
+  Atlara's hosted endpoint using `ATLARA_API_KEY`, with `DeepSeek-V4.1-Flash` as
+  the default model. `LLMWIKI_MODEL` overrides it. This integration does not run
+  a model locally; disable embedding refreshes or choose a separate embedding
+  provider because Atlara embeddings are not supported by llmwiki.
+- **Wildcard viewer binds.** `llmwiki view --host 0.0.0.0 --allow-lan` (or `::`)
+  accepts the actual address and port each connection reaches; repeated
+  `--allowed-host <name>` flags additionally allow exact names you control.
+  The SDK accepts the same names through `allowedHosts`. Wildcard literals are
+  no longer accepted as Host headers, including for SDK callers. Specific binds
+  keep their existing policy, and loopback-only features stay off on wildcard binds.
+
+### Fixed
+
+- **Unicode chunk boundaries.** Hard cuts in oversized paragraphs no longer
+  separate the two UTF-16 units of an emoji or another supplementary character.
+  Affected chunks can have different content hashes and be re-embedded during
+  a later embedding refresh. This is not a page migration; grapheme clusters
+  such as combining-character sequences can still span chunks.
+- **SDK viewer default bind.** An empty `host`, which asks the OS for its default
+  wildcard bind, no longer causes otherwise accepted requests to return a 500.
+  Request paths are parsed independently of the bind host; authority checks
+  still run before route lookup or snapshot refresh.
+
 ## [1.6.0] - 2026-12-09
 
 Plan for a wiki you expect to grow, publish its MCP server over HTTP, verify an

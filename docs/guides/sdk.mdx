@@ -78,6 +78,17 @@ const status = await wiki.status();
 console.log(`${status.pages.total} pages, ${status.sources} sources`);
 ```
 
+## Viewer bind compatibility
+
+`startViewer({ root, host: "0.0.0.0", port: 8080 })` listens on every IPv4
+interface. Open it using the viewer machine's actual IP and port, not
+`http://0.0.0.0:8080/`. Wildcard binds now validate Host and Origin against the
+connection's local address, rather than accepting the wildcard literal as a
+Host. For a name you control, pass `allowedHosts: ["mymac.local"]`; this option
+is valid only on a wildcard bind. Specific-address binds keep their existing
+policy. A wildcard bind disables loopback-only viewer features for every client,
+even one connecting through loopback. See [LAN mode](/cli/view#lan-mode).
+
 ## Source-review viewer preview
 
 Enable the experimental, read-only source-review cockpit explicitly when starting
