@@ -9,6 +9,8 @@
  * pathname and returns the parsed response.
  */
 
+import http from "http";
+import net from "net";
 import type { ViewerProcessHandle } from "./run-cli-server.js";
 
 /** GET `pathname` against the viewer and return its status plus parsed body
@@ -35,4 +37,26 @@ export async function fetchText(
     contentType: res.headers.get("Content-Type"),
     body: await res.text(),
   };
+}
+
+/**
+ * GET `pathname` from the address `connectTo` with exact request headers.
+ * `fetch` discards a custom `Host`, so tests of the Host / Origin policy use
+ * node:http. Resolves the status and raw body.
+ */
+export function getWithHeaders(
+  connectTo: string,
+  port: number,
+  pathname: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const family = net.isIPv6(connectTo) ? 6 : 4;
+    http.get({ host: connectTo, port, path: pathname, family, headers }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+    }).on("error", reject);
+  });
 }
