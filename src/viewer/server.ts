@@ -13,6 +13,10 @@
  * endpoints re-verify confined source/artifact bytes per request: a successful
  * startup snapshot must never authorize serving bytes changed afterwards.
  *
+ * Host / Origin on a bind to one address are checked against that address here;
+ * a wildcard bind (`0.0.0.0` / `::`) has no single address, so `host-policy.ts`
+ * checks them per connection instead.
+ *
  * The two page endpoints live in `api-pages.ts` and the shared response
  * writers in `respond.ts`, so this file stays about transport: bind,
  * headers, origin policy, and route dispatch.
@@ -43,8 +47,18 @@ import { handleApiWorkflowRun, type ViewerDeps } from "./workflow-run-projection
 import { handleApiStageOutput, parseStageOutputPath } from "./workflow-artifact.js";
 import { handleApiWorkflowPdf, parsePdfPath } from "./workflow-pdf.js";
 import { collectSourceReview } from "./source-review/report.js";
+import { isWildcardAddress, isWildcardRequestAllowed, normalizeAllowedHosts } from "./host-policy.js";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1"]);
+
+/**
+ * True when loopback-only features may run: a loopback bind address, never a wildcard bind.
+ * A wildcard bind is LAN mode for every client, including one connecting through 127.0.0.1,
+ * so these features stay off for all of them.
+ */
+function isLoopbackBind(config: ViewerServerConfig): boolean {
+  return config.wildcardBind !== true && LOOPBACK_HOSTS.has(config.host);
+}
 
 /** Exact CSP string the spec mandates. Pinned here to keep the test contract obvious. */
 const CONTENT_SECURITY_POLICY =
@@ -62,6 +76,13 @@ interface ViewerServerConfig {
   host: string;
   /** Listening port. `0` lets the OS pick a free port. */
   port: number;
+  /**
+   * Extra exact hostnames accepted in `Host` on a wildcard (`0.0.0.0` / `::`) bind.
+   * Validated and lowercased at startup. Meaningless on any other bind, where it is an error.
+   */
+  allowedHosts?: readonly string[];
+  /** Set once bound: the listener's real address is a wildcard. Never supplied by callers. */
+  wildcardBind?: boolean;
   /** Optional fixed live-provider deadline; omitted uses the run-proportionate default. */
   providerTimeoutMs?: number;
   /** Minimum interval in milliseconds between on-request snapshot rebuilds. Omitted or <= 0 keeps the snapshot static. */
@@ -74,6 +95,12 @@ interface ViewerServerHandle {
   port: number;
   /** Actual host the server bound to. */
   host: string;
+  /** Address the OS reports for the listener (`0.0.0.0` or `::` on a wildcard bind). */
+  address: string;
+  /** True when the listener is bound to every interface; the per-connection Host policy applies. */
+  wildcard: boolean;
+  /** Normalized allowed hostnames in effect (empty unless supplied on a wildcard bind). */
+  allowedHosts: readonly string[];
   /** Graceful shutdown — resolves when all sockets have drained and refreshing has stopped (waiting a bounded time for a rebuild in flight). */
   close(): Promise<void>;
 }
@@ -91,13 +118,46 @@ export async function startViewerServer(
   config: ViewerServerConfig,
   deps: ViewerDeps = {},
 ): Promise<ViewerServerHandle> {
-  const boundConfig: ViewerServerConfig = { ...config };
+  const allowedHosts = normalizeAllowedHosts(config.allowedHosts ?? []);
+  const boundConfig: ViewerServerConfig = { ...config, allowedHosts, wildcardBind: false };
   const snapshotManager = new ViewerSnapshotManager(snapshot, {
     root: snapshot.root,
     refreshIntervalMs: config.refreshIntervalMs,
   });
-  const server = http.createServer((req, res) => {
-    handleRequest(req, res, snapshotManager, boundConfig, deps).catch((err) => {
+  const server = createRequestServer(snapshotManager, boundConfig, deps);
+  await listenOn(server, config);
+  const address = server.address() as AddressInfo | null;
+  if (!address) throw new Error("server bound but address is null");
+  boundConfig.port = address.port;
+  boundConfig.wildcardBind = isWildcardAddress(address.address);
+  const closeServer = async (): Promise<void> => {
+    // Dispose first so a request draining during shutdown cannot start a rebuild.
+    const rebuildSettled = snapshotManager.dispose();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rebuildSettled;
+  };
+  if (allowedHosts.length > 0 && !boundConfig.wildcardBind) {
+    await closeServer();
+    throw new Error("allowedHosts applies only to a wildcard bind (0.0.0.0 or ::).");
+  }
+  return {
+    host: config.host,
+    address: address.address,
+    wildcard: boundConfig.wildcardBind,
+    allowedHosts,
+    port: address.port,
+    close: closeServer,
+  };
+}
+
+/** Build the HTTP server whose every request goes through `handleRequest`. */
+function createRequestServer(
+  snapshotManager: ViewerSnapshotManager,
+  config: ViewerServerConfig,
+  deps: ViewerDeps,
+): http.Server {
+  return http.createServer((req, res) => {
+    handleRequest(req, res, snapshotManager, config, deps).catch((err) => {
       // Per spec: never return raw thrown error text to the client.
       // The per-route handlers catch render/sanitize failures locally
       // and emit `render_failed`; reaching here means a genuinely
@@ -108,7 +168,11 @@ export async function startViewerServer(
       }
     });
   });
-  await new Promise<void>((resolve, reject) => {
+}
+
+/** Resolve once `server` listens on the configured host and port; reject on bind errors. */
+function listenOn(server: http.Server, config: ViewerServerConfig): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     const onError = (err: Error): void => {
       server.off("listening", onListening);
       reject(err);
@@ -121,19 +185,6 @@ export async function startViewerServer(
     server.once("listening", onListening);
     server.listen(config.port, config.host);
   });
-  const address = server.address() as AddressInfo | null;
-  if (!address) throw new Error("server bound but address is null");
-  boundConfig.port = address.port;
-  return {
-    host: config.host,
-    port: address.port,
-    close: async () => {
-      // Dispose first so a request draining during shutdown cannot start a rebuild.
-      const rebuildSettled = snapshotManager.dispose();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await rebuildSettled;
-    },
-  };
 }
 
 /** Options for the public {@link startViewer} constructor. */
@@ -152,6 +203,11 @@ export interface StartViewerOptions {
   providerTimeoutMs?: number;
   /** Minimum interval in milliseconds between on-request snapshot rebuilds. Defaults to 5000 ms. */
   refreshIntervalMs?: number;
+  /**
+   * Exact hostnames (e.g. `mymac.local`) accepted in `Host` on a wildcard (`0.0.0.0` / `::`) bind,
+   * in addition to the IP address each connection arrives on. Rejected on any other bind.
+   */
+  allowedHosts?: readonly string[];
 }
 
 /**
@@ -170,6 +226,7 @@ export async function startViewer(
   const config = {
     host: options.host,
     port: options.port,
+    allowedHosts: options.allowedHosts,
     sourceChanges: options.sourceChanges,
     workflowJourneys: options.workflowJourneys ?? true,
     refreshIntervalMs: options.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS,
@@ -238,7 +295,7 @@ async function routeLiveResources(
   res: ServerResponse, parsedUrl: URL, snapshot: ViewerSnapshot,
   config: ViewerServerConfig, deps: ViewerDeps,
 ): Promise<void> {
-  const isLoopback = LOOPBACK_HOSTS.has(config.host);
+  const isLoopback = isLoopbackBind(config);
   if (parsedUrl.pathname === "/api/workflow-runs") {
     const journeys = workflowJourneysEnabled(config, deps);
     return handleApiWorkflowRuns(res, snapshot.root, journeys);
@@ -261,7 +318,7 @@ async function routeLiveResources(
 
 /** Enable journey navigation only for loopback with an explicit opt-in or provider. */
 function workflowJourneysEnabled(config: ViewerServerConfig, deps: ViewerDeps): boolean {
-  return LOOPBACK_HOSTS.has(config.host) &&
+  return isLoopbackBind(config) &&
     (config.workflowJourneys === true || deps.liveStageProjectionProvider !== undefined);
 }
 
@@ -273,7 +330,7 @@ function workflowJourneysEnabled(config: ViewerServerConfig, deps: ViewerDeps): 
 function dispatchWorkflowRoute(
   res: http.ServerResponse, pathname: string, root: string, deps: ViewerDeps, config: ViewerServerConfig,
 ): Promise<void> {
-  if (!LOOPBACK_HOSTS.has(config.host)) {
+  if (!isLoopbackBind(config)) {
     writeJsonError(res, 403, "loopback_only", "Workflow content is available on loopback only.");
     return Promise.resolve();
   }
@@ -349,15 +406,32 @@ function applySecurityHeaders(res: ServerResponse): void {
  * should be rejected with 403; the caller writes the error envelope.
  */
 function validateOriginHeaders(req: IncomingMessage, config: ViewerServerConfig): boolean {
+  const hostAndOriginOk = config.wildcardBind === true
+    ? isWildcardRequestAllowed(wildcardRequestFacts(req), config.allowedHosts ?? [])
+    : validateBoundHostAndOrigin(req, config);
+  return hostAndOriginOk && req.headers["sec-fetch-site"] !== "cross-site";
+}
+
+/** Host / Origin rules for a bind to one address: compared against the configured bind. */
+function validateBoundHostAndOrigin(req: IncomingMessage, config: ViewerServerConfig): boolean {
   const host = req.headers.host;
   if (!host || !isAcceptableHost(host, config)) return false;
   const origin = req.headers.origin;
   if (typeof origin === "string" && origin.length > 0) {
     if (!isSameOrigin(origin, config)) return false;
   }
-  const fetchSite = req.headers["sec-fetch-site"];
-  if (fetchSite === "cross-site") return false;
   return true;
+}
+
+/** The per-connection facts the wildcard policy decides on. */
+function wildcardRequestFacts(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  return {
+    hostHeader: req.headers.host,
+    origin: typeof origin === "string" && origin.length > 0 ? origin : undefined,
+    localAddress: req.socket.localAddress,
+    localPort: req.socket.localPort,
+  };
 }
 
 /**
@@ -509,7 +583,7 @@ async function handleApiReviews(res: ServerResponse, root: string, sourceChanges
 
 /** Source bodies are never served through this opt-in route on a LAN binding. */
 function sourceChangesEnabled(config: ViewerServerConfig): boolean {
-  return config.sourceChanges === true && LOOPBACK_HOSTS.has(config.host);
+  return config.sourceChanges === true && isLoopbackBind(config);
 }
 
 /** Read current source/page/proposal bytes on request, never from startup state. */

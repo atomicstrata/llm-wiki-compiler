@@ -36,8 +36,9 @@ A request is always answered from the current snapshot and never waits for a reb
 |------|-------------|
 | `--open` | Automatically open the viewer URL in your default browser after the server starts. |
 | `--port <port>` | Listen on a specific port instead of a randomly assigned one. Accepts any integer from 0 to 65535. Defaults to the `LLMWIKI_VIEW_PORT` environment variable when set, or an OS-assigned port (`0`). |
-| `--host <host>` | Bind to a specific network interface IP (e.g. `192.168.1.10`). **Must be used together with `--allow-lan`.** See the security note below. |
+| `--host <host>` | Bind to a specific network interface IP (e.g. `192.168.1.10`), or to every interface with `0.0.0.0` or `::`. **Must be used together with `--allow-lan`.** See [LAN mode](#lan-mode). |
 | `--allow-lan` | Permit binding beyond the loopback interface. **Must be used together with `--host <host>`.** |
+| `--allowed-host <hostname>` | With a wildcard `--host`, also accept this exact hostname (for example `mymac.local`) in the `Host` header. Repeatable. **Requires `--allow-lan`.** See [Allowed hostnames](#allowed-hostnames). |
 
 ### Environment variables
 
@@ -194,7 +195,44 @@ Privacy gate: --host and --allow-lan must be supplied together. Use both to
 bind beyond loopback, or neither to keep the viewer on 127.0.0.1.
 ```
 
-Wildcard hosts (`0.0.0.0`, `::`, `*`) are rejected regardless of `--allow-lan`. Use a specific interface IP instead.
+#### Binding every interface
+
+`--host 0.0.0.0` (IPv4) or `--host ::` (IPv4 and IPv6 on a dual-stack system) listens on every network interface at once, so the viewer stays reachable when your address changes, for example after a DHCP renewal:
+
+```bash
+llmwiki view --host 0.0.0.0 --allow-lan
+```
+
+```
+Viewer ready at http://127.0.0.1:54321
+Also reachable at http://192.168.1.10:54321
+```
+
+The `Viewer ready at` line is always a loopback URL on this machine, and `--open` opens it. Each `Also reachable at` line is one address of this machine at startup. These lines are informational: the server does not use them, so after an address change the printed URLs go stale but the viewer keeps working at the new address.
+
+A wildcard bind exposes the viewer on every interface that can reach this machine, not just your home or office LAN. That includes VPN, virtual-machine, container-bridge, and any public or IPv6 interfaces. Prefer a specific `--host <ip>` unless you need the viewer to follow address changes.
+
+To defend against DNS rebinding, the server accepts a request only when its `Host` header names the local address and port the connection actually arrived on. A request to `http://192.168.1.10:54321/` is served only over the `192.168.1.10` interface. `Host` values for any other address, a different port, or any other hostname are rejected with `403`. `localhost` is accepted only on a loopback connection, and IPv4-mapped IPv6 addresses (`::ffff:192.168.1.10`) are treated as the IPv4 address they carry. A `Host` that is an IPv6 literal with a zone (`fe80::1%en0`) is rejected. Browsers never send one.
+
+Because the check compares against the address the connection reached, a path that rewrites addresses or ports before the connection arrives is not supported. This covers Docker or VM port mappings, NAT, port forwarding, reverse proxies, and tunnels. The browser's `Host` then no longer matches the address and port the server sees. A Docker mapping that keeps the port (`-p 54321:54321`) still changes the address: the server sees the container's bridge address, so `http://127.0.0.1:54321/` from the host is rejected. In that case, add a name with `--allowed-host` and open the viewer by that name and the same port. A mapping that changes the port (`-p 8080:54321`) cannot be served, and `--allowed-host` does not help, because the port must still match.
+
+The restrictions of LAN mode apply to every client of a wildcard bind, including a browser on this machine connecting through `127.0.0.1`: source and artifact bytes, workflow content, editor links, and journey navigation stay off, and `sourceChanges` stays disabled. A wildcard bind is LAN mode for everyone.
+
+#### Allowed hostnames
+
+Hostnames such as `mymac.local` are exactly what DNS rebinding uses, so the server never accepts one on its own. Add each name you trust explicitly:
+
+```bash
+llmwiki view --host 0.0.0.0 --allow-lan --allowed-host mymac.local
+```
+
+- Names are exact hostnames, compared case-insensitively, and apply to the viewer's own port. There are no wildcards or suffix patterns (`*.local` is an error), and no IP addresses (those are accepted per connection already) or `localhost`.
+- Use an ASCII name; for an internationalized name, pass its punycode form.
+- `--allowed-host` without `--allow-lan` is an error, and so is using it with a `--host` that is not `0.0.0.0` or `::`.
+- A request is served only when the browser's `Origin`, if it sends one, uses the same scheme (`http`), hostname, and port as the `Host` that was accepted. A page loaded from `http://mymac.local:54321/` can call the API only if `mymac.local` is allowed.
+- An allowed name is accepted on whichever interface the request arrives, so it cannot protect against rebinding to a name you listed. List only names you control.
+
+The SDK's `startViewer` takes the same list as the `allowedHosts` option. The server enforces the policy itself, so it applies to SDK callers too, and `allowedHosts` is an error on a bind that is not a wildcard.
 
 <Warning>
 LAN mode exposes your compiled wiki - including all page content, citations, and source references - to every device that can reach the specified IP on your network. Only enable LAN mode for devices and agents you trust with the contents of your wiki. If you need to share a wiki externally, export it with `llmwiki export` instead and serve the static output through a controlled channel.

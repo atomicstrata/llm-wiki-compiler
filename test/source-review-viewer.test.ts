@@ -45,7 +45,7 @@ it("rejects hostile origin and write requests even when enabled", async () => {
 
 it("does not activate source comparison on a LAN bind", async () => {
   const url = await fixture(true, "0.0.0.0");
-  const headers = { Host: new URL(url).host.replace("127.0.0.1", "0.0.0.0") };
+  const headers = { Host: new URL(url).host };
   const response = await requestWithHost(`${url}/api/source-changes`, headers);
   expect(response.status).toBe(404);
   expect((await requestWithHost(`${url}/api/reviews`, headers)).body.sourceChanges).toBeUndefined();
