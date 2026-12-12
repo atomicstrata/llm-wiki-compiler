@@ -104,6 +104,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "runcrate",
   "morse",
   "nodecode",
+  "atlara",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -144,6 +145,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Nodecode's Cyber v1 model supports a 1M context window and tool calls
   // required by compile's extraction pass.
   nodecode: "nodecode-cyber-v1",
+  // Atlara's default is a low-cost model with tool calls, which compile's
+  // extraction pass needs; model ids are case-sensitive.
+  atlara: "DeepSeek-V4.1-Flash",
 };
 
 /** Default Ollama API base URL. */
@@ -169,6 +173,9 @@ export const MORSE_BASE_URL = "https://inference.trymorse.ai/v1";
 
 /** Nodecode OpenAI-compatible API base URL. */
 export const NODECODE_BASE_URL = "https://api.nodecode.ai/v1";
+
+/** Atlara OpenAI-compatible API base URL. */
+export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

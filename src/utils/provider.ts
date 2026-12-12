@@ -33,6 +33,7 @@ import {
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
+import { AtlaraProvider } from "../providers/atlara.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -134,6 +135,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getMorseProvider();
     case "nodecode":
       return getNodecodeProvider();
+    case "atlara":
+      return getAtlaraProvider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -193,7 +196,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -283,6 +286,18 @@ function getNodecodeProvider(): NodecodeProvider {
   return new NodecodeProvider(getModelForProvider("nodecode"), apiKey);
 }
 
+/** Build the Atlara chat client with the same nonblank-key rule as the guard. */
+function getAtlaraProvider(): AtlaraProvider {
+  const apiKey = readOptionalEnv("ATLARA_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Atlara provider requires ATLARA_API_KEY environment variable.\n" +
+      "  Set it with: export ATLARA_API_KEY=your_key",
+    );
+  }
+  return new AtlaraProvider(getModelForProvider("atlara"), apiKey);
+}
+
 function getAnthropicProvider(): AnthropicProvider {
   const model = resolveAnthropicModelFromEnv() ?? PROVIDER_MODELS.anthropic;
   const baseURL = resolveAnthropicBaseURLFromEnv();
@@ -348,6 +363,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara",
   );
 }

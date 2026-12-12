@@ -53,6 +53,10 @@ async function ipv6LoopbackAvailable(): Promise<boolean> {
 }
 
 describe.each(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"])("wildcard bind %s - startup", (bindHost) => {
+  // On macOS, an IPv6 wildcard and a separate IPv4 listener can share a
+  // port. Use the bind's native family so requests cannot reach another test.
+  const connectTo = bindHost === "0.0.0.0" ? "127.0.0.1" : "::1";
+  const authority = connectTo === "::1" ? "[::1]" : connectTo;
   it("reports the actual bound wildcard address", async () => {
     if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
@@ -64,45 +68,48 @@ describe.each(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"])("wildcard bind %s - startup"
   it("accepts the loopback IP the connection reached", async () => {
     if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
-    const response = await get("127.0.0.1", handle.port, "/api/pages", { Host: `127.0.0.1:${handle.port}` });
+    const response = await get(connectTo, handle.port, "/api/pages", { Host: `${authority}:${handle.port}` });
     expect(response.status).toBe(200);
   });
 
   it("accepts localhost on a loopback connection and rejects it for another loopback spelling", async () => {
     if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
-    expect((await get("127.0.0.1", handle.port, "/api/pages", { Host: `localhost:${handle.port}` })).status).toBe(200);
-    expect((await get("127.0.0.1", handle.port, "/api/pages", { Host: `127.0.0.2:${handle.port}` })).status).toBe(403);
+    expect((await get(connectTo, handle.port, "/api/pages", { Host: `localhost:${handle.port}` })).status).toBe(200);
+    expect((await get(connectTo, handle.port, "/api/pages", { Host: `127.0.0.2:${handle.port}` })).status).toBe(403);
   });
 
   it.each([
     ["a foreign hostname", (port: number) => `evil.example:${port}`],
     ["the wildcard address", (port: number) => `${bindHost === "0.0.0.0" ? "0.0.0.0" : "[::]"}:${port}`],
     ["another local IP", (port: number) => `192.168.1.10:${port}`],
-    ["the right IP on the wrong port", (port: number) => `127.0.0.1:${port + 1}`],
-    ["no port", () => "127.0.0.1"],
+    ["the right IP on the wrong port", (port: number) => `${authority}:${port + 1}`],
+    ["no port", () => authority],
   ])("rejects %s with 403 even for unregistered paths", async (_label, hostFor) => {
     if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
     const headers = { Host: hostFor(handle.port) };
-    expect((await get("127.0.0.1", handle.port, "/api/pages", headers)).status).toBe(403);
-    expect((await get("127.0.0.1", handle.port, "/nope", headers)).status).toBe(403);
+    expect((await get(connectTo, handle.port, "/api/pages", headers)).status).toBe(403);
+    expect((await get(connectTo, handle.port, "/nope", headers)).status).toBe(403);
   });
 
   it("applies Origin against the accepted Host and Sec-Fetch-Site as before", async () => {
     if (!(await canBind(bindHost))) return;
     const handle = await start(bindHost);
-    const host = `127.0.0.1:${handle.port}`;
-    const same = await get("127.0.0.1", handle.port, "/api/pages", { Host: host, Origin: `http://${host}` });
-    const otherScheme = await get("127.0.0.1", handle.port, "/api/pages", { Host: host, Origin: `https://${host}` });
-    const otherName = await get("127.0.0.1", handle.port, "/api/pages", { Host: host, Origin: `http://localhost:${handle.port}` });
-    const crossSite = await get("127.0.0.1", handle.port, "/api/pages", { Host: host, "Sec-Fetch-Site": "cross-site" });
+    const host = `${authority}:${handle.port}`;
+    const same = await get(connectTo, handle.port, "/api/pages", { Host: host, Origin: `http://${host}` });
+    const otherScheme = await get(connectTo, handle.port, "/api/pages", { Host: host, Origin: `https://${host}` });
+    const otherName = await get(connectTo, handle.port, "/api/pages", { Host: host, Origin: `http://localhost:${handle.port}` });
+    const crossSite = await get(connectTo, handle.port, "/api/pages", { Host: host, "Sec-Fetch-Site": "cross-site" });
     expect([same.status, otherScheme.status, otherName.status, crossSite.status]).toEqual([200, 403, 403, 403]);
   });
 });
 
 describe("wildcard bind :: - IPv4-mapped and IPv6 connections", () => {
-  it("matches an IPv4 Host against the IPv4-mapped local address of a dual-stack bind", async () => {
+  // Darwin permits overlapping IPv4/IPv6 listeners on the same port, making
+  // an IPv4 request to this IPv6 bind ambiguous during parallel suites.
+  // Mapped normalization remains covered in viewer-host-policy.test.ts there.
+  it.skipIf(process.platform === "darwin")("matches an IPv4 Host against the IPv4-mapped local address of a dual-stack bind", async () => {
     if (!(await canBind("::"))) return;
     const handle = await start("::");
     // Node reports ::ffff:127.0.0.1 here; the policy must unwrap it to match Host 127.0.0.1.
@@ -192,11 +199,11 @@ describe("wildcard bind - loopback-only features stay off for everyone", () => {
     const root = await makeTempRoot("viewer-wildcard-features");
     const handle = await startViewer({ root, host: "::", port: 0, sourceChanges: true, workflowJourneys: true });
     handles.push(handle);
-    const headers = { Host: `127.0.0.1:${handle.port}` };
-    const runs = JSON.parse((await get("127.0.0.1", handle.port, "/api/workflow-runs", headers)).body);
+    const headers = { Host: `[::1]:${handle.port}` };
+    const runs = JSON.parse((await get("::1", handle.port, "/api/workflow-runs", headers)).body);
     expect(runs).not.toHaveProperty("workflowJourneys");
-    expect((await get("127.0.0.1", handle.port, "/api/source-changes", headers)).status).toBe(404);
-    const reviews = JSON.parse((await get("127.0.0.1", handle.port, "/api/reviews", headers)).body);
+    expect((await get("::1", handle.port, "/api/source-changes", headers)).status).toBe(404);
+    const reviews = JSON.parse((await get("::1", handle.port, "/api/reviews", headers)).body);
     expect(reviews.sourceChanges).toBeUndefined();
   });
 });

@@ -1059,6 +1059,7 @@
     "test/provenance-violations.test.ts": {"fs":205,"spawn":0},
     "test/provider-anthropic-tool-choice.test.ts": {"fs":0,"spawn":0},
     "test/provider-anthropic.test.ts": {"fs":0,"spawn":0},
+    "test/provider-atlara.test.ts": {"fs":0,"spawn":0},
     "test/provider-atlascloud.test.ts": {"fs":0,"spawn":0},
     "test/provider-claude-agent.test.ts": {"fs":0,"spawn":0},
     "test/provider-codex-agent-live.test.ts": {"fs":0,"spawn":1},

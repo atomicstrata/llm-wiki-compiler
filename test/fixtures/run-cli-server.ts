@@ -23,7 +23,7 @@ import { CLI, CLI_RUNTIME_FLAGS } from "./run-cli.js";
 
 // Parses either `http://127.0.0.1:PORT` or the bracketed-IPv6 form
 // `http://[::1]:PORT` — group 1 captures the host without the brackets.
-const READINESS_RE = /Viewer ready at http:\/\/(?:\[([^\]]+)\]|([^\s:]+)):(\d+)/;
+const READINESS_RE = /Viewer ready at http:\/\/(?:\[([^\]]+)\]|([^\s:]+)):(\d+)\r?\n/;
 const DEFAULT_READY_TIMEOUT_MS = 30_000;
 
 /** Handle returned by {@link startViewerCLI}. */
@@ -34,8 +34,10 @@ export interface ViewerProcessHandle {
   port: number;
   /** Underlying child process, exposed for signal tests. */
   process: ChildProcess;
-  /** Captured stdout up to the moment the readiness line was emitted. */
-  stdout: string;
+  /** Captured stdout so far, including output arriving after readiness. */
+  readonly stdout: string;
+  /** Resolve once stdout contains the given text; reject on exit or timeout. */
+  waitForStdout(expected: string): Promise<void>;
   /** Send SIGTERM and await exit. Idempotent. */
   kill(): Promise<void>;
 }
@@ -134,7 +136,7 @@ function awaitReadiness(watch: ReadinessWatch): void {
     settle(() => {
       clearTimeout(timer);
       const host = match[1] ?? match[2];
-      watch.resolve(buildHandle(watch.child, host, Number(match[3]), buffers.stdout));
+      watch.resolve(buildHandle(watch.child, host, Number(match[3]), buffers));
     });
   });
   watch.child.stderr?.on("data", (chunk: Buffer) => {
@@ -179,16 +181,47 @@ function buildHandle(
   child: ChildProcess,
   host: string,
   port: number,
-  stdout: string,
+  buffers: { stdout: string; stderr: string },
 ): ViewerProcessHandle {
   let killed = false;
   return {
     host,
     port,
     process: child,
-    stdout,
+    get stdout() { return buffers.stdout; },
+    waitForStdout: (expected) => waitForStdout(child, () => buffers.stdout, expected),
     kill: () => terminate(child, () => killed, () => { killed = true; }),
   };
+}
+
+/** Await observed output, not an arbitrary delay or a snapshot taken at readiness. */
+function waitForStdout(child: ChildProcess, readStdout: () => string, expected: string): Promise<void> {
+  if (readStdout().includes(expected)) return Promise.resolve();
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.reject(new Error(`viewer exited before stdout contained ${JSON.stringify(expected)}`));
+  }
+  return new Promise((resolve, reject) => {
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      child.stdout?.off("data", onData);
+      child.off("exit", onExit);
+    };
+    const onData = (): void => {
+      if (!readStdout().includes(expected)) return;
+      cleanup();
+      resolve();
+    };
+    const onExit = (): void => {
+      cleanup();
+      reject(new Error(`viewer exited before stdout contained ${JSON.stringify(expected)}`));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`viewer stdout timeout waiting for ${JSON.stringify(expected)}: ${readStdout()}`));
+    }, DEFAULT_READY_TIMEOUT_MS);
+    child.stdout?.on("data", onData);
+    child.once("exit", onExit);
+  });
 }
 
 /** Send SIGTERM and wait for the child to exit. Resolves immediately on repeat calls. */

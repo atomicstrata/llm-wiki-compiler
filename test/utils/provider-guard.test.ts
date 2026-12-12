@@ -84,6 +84,21 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(() => ensureProviderAvailable()).not.toThrow();
   });
 
+  it("throws ProviderUnavailableError naming ATLARA_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "atlara";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.ATLARA_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "atlara");
+    expect(err.missing).toContain("ATLARA_API_KEY");
+  });
+
+  it("accepts the atlara provider when ATLARA_API_KEY is set", () => {
+    process.env.LLMWIKI_PROVIDER = "atlara";
+    process.env.ATLARA_API_KEY = "atlara-test-key";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    expect(() => ensureProviderAvailable()).not.toThrow();
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;

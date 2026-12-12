@@ -99,9 +99,10 @@ describe("CLI — wildcard host", () => {
   it("starts on --host 0.0.0.0, announces a loopback URL and lists allowed names separately", async () => {
     const root = await makeTempRoot("viewer-host-wildcard-start");
     const handle = await startViewer(root, ["--allow-lan", "--host", "0.0.0.0", "--allowed-host", "MyMac.local", "--port", "0"]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const allowedHostLine = `Also reachable at http://mymac.local:${handle.port} (allowed host)`;
+    await handle.waitForStdout(allowedHostLine);
     expect(handle.stdout.split("\n")[0]).toMatch(/^Viewer ready at http:\/\/127\.0\.0\.1:\d+$/);
-    expect(handle.stdout).toContain(`Also reachable at http://mymac.local:${handle.port} (allowed host)`);
+    expect(handle.stdout).toContain(allowedHostLine);
     const loopback = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `127.0.0.1:${handle.port}` });
     const named = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `mymac.local:${handle.port}` });
     const wildcardHost = await rawHttpRequestStatus(4, "127.0.0.1", handle.port, "/api/pages", { Host: `0.0.0.0:${handle.port}` });

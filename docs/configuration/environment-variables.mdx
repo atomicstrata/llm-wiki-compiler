@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -212,6 +212,16 @@ An override must be a model that supports tool calls, because `compile` extracts
 | `NODECODE_API_KEY` | Yes (for `nodecode` provider) | API key (`sk-nc-...`) for [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that it provides memory-only zero data retention; llmwiki has not verified that claim. The default model is `nodecode-cyber-v1` and `LLMWIKI_MODEL` overrides it |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.nodecode.ai/v1/models` lists the available models). Nodecode does not expose an embeddings endpoint.
+
+---
+
+## Atlara
+
+| Variable | Required | Description |
+|---|---|---|
+| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai), a local-first, OpenAI-compatible API at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
+
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.atlara.ai/v1/models` lists the catalogue; ids are case-sensitive). Embeddings are not wired up for this provider.
 
 ---
 
