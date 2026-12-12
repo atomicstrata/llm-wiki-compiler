@@ -195,7 +195,7 @@ export async function removeCommittedTemp(
 export async function removeCommittedTempAfterPublish(
   tmpPath: string,
   binding: ParentBinding | undefined,
-  expected: Stats,
+  expected: Stats | BigIntStats,
   published: boolean,
 ): Promise<void> {
   if (!published) return removeCommittedTemp(tmpPath, binding, expected);
