@@ -1,8 +1,9 @@
 /**
  * Atlara LLM provider implementation.
  *
- * Atlara is a local-first, OpenAI-compatible API: the Atlara desktop app runs
- * open models on your own computer, and the same API serves them in the cloud.
+ * Sends chat, prompts, and source excerpts to Atlara's hosted OpenAI-compatible
+ * endpoint. This integration does not connect to the Atlara desktop app or run
+ * a model locally.
  * Embeddings are not wired up for this provider in llmwiki, so `embed()` fails
  * closed.
  */

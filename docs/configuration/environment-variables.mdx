@@ -219,7 +219,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai), a local-first, OpenAI-compatible API at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
+| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). Chat and tool calls send prompts and source excerpts to that service, not a local desktop app. The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.atlara.ai/v1/models` lists the catalogue; ids are case-sensitive). Embeddings are not wired up for this provider.
 
