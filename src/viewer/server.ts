@@ -50,7 +50,11 @@ import { isWildcardAddress, normalizeAllowedHosts } from "./host-policy.js";
 import { validateOriginHeaders } from "./origin-policy.js";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1"]);
-/** Used only to parse request paths; authority was already checked separately. */
+/**
+ * Synthetic base for pathname and search parsing only, never request authority.
+ * Host and Origin are checked separately before parsing; do not use the parsed
+ * URL's host or origin to identify the listener or authorize a request.
+ */
 const REQUEST_PATH_BASE = "http://viewer.invalid";
 
 /**
