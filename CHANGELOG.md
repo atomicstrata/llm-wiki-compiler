@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CRLF orphan markers.** Compilation now marks orphaned concept pages whose
+  frontmatter uses Windows-style CRLF line endings, preserving those line endings.
+  Pages without an opening frontmatter fence are left unchanged rather than
+  having an orphan marker inserted after a separator in the body.
 - **Unicode chunk boundaries.** Hard cuts in oversized paragraphs no longer
   separate the two UTF-16 units of an emoji or another supplementary character.
   Affected chunks can have different content hashes and be re-embedded during

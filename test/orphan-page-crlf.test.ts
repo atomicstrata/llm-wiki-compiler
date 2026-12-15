@@ -33,5 +33,11 @@ describe("orphanPage frontmatter line endings", () => {
     const body = await orphanWritten("---\r\ntitle: Page\r\n---\r\n\r\nBody.\r\n");
     expect(parseFrontmatter(body).meta.orphaned).toBe(true);
     expect(parseFrontmatter(body).meta.title).toBe("Page");
+    expect(body).toBe("---\r\norphaned: true\r\ntitle: Page\r\n---\r\n\r\nBody.\r\n");
+  });
+
+  it("leaves a body separator alone when there is no opening frontmatter fence", async () => {
+    const content = "# Page\n\nIntroduction.\n\n---\n\nBody.\n";
+    expect(await orphanWritten(content)).toBe(content);
   });
 });
