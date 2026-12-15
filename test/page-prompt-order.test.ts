@@ -51,4 +51,13 @@ describe("buildPagePrompt ordering", () => {
     expect(prompt).not.toContain("Existing page to update:");
     expect(prompt).not.toContain("Related wiki pages for cross-referencing:");
   });
+
+  it("keeps the prefix identical through the source end marker even when linkTargets grow", () => {
+    const first = buildPagePrompt("Alpha Concept", SOURCE, "", "related alpha", ["Alpha"]);
+    const second = buildPagePrompt("Beta Concept", SOURCE, "existing beta", "related beta", ["Alpha", "Beta"]);
+    const sharedEnd = first.indexOf(END_MARKER) + END_MARKER.length;
+    expect(commonPrefixLength(first, second)).toBeGreaterThanOrEqual(sharedEnd);
+    expect(second.indexOf("- Beta")).toBeGreaterThan(second.indexOf(END_MARKER));
+    expect(second.indexOf("- Beta")).toBeLessThan(second.indexOf('Concept to write about: "Beta Concept".'));
+  });
 });

@@ -94,13 +94,16 @@ describe("buildPagePrompt link-target section", () => {
     expect(buildPagePrompt("A", "src", "", "")).not.toContain(SECTION);
   });
 
-  it("lists every target before the source material and is shared by pages of one compile", () => {
+  it("lists every target after the source end marker and before the concept line, preserving the shared prefix", () => {
     const first = buildPagePrompt("Alpha", "SRC", "", "", ["Alpha", "Beta"]);
-    const second = buildPagePrompt("Beta", "SRC", "", "", ["Alpha", "Beta"]);
-    const source = first.indexOf("--- SOURCE MATERIAL ---");
-    expect(first.indexOf(SECTION)).toBeGreaterThan(-1);
-    expect(first.indexOf("- Beta")).toBeLessThan(source);
-    expect(first.slice(0, source)).toBe(second.slice(0, source));
+    const second = buildPagePrompt("Beta", "SRC", "", "", ["Alpha", "Beta", "Gamma"]);
+    const endMarker = first.indexOf("--- END SOURCE MATERIAL ---");
+    const conceptLine = first.indexOf('Concept to write about: "Alpha".');
+    expect(first.indexOf(SECTION)).toBeGreaterThan(endMarker);
+    expect(first.indexOf("- Beta")).toBeGreaterThan(endMarker);
+    expect(first.indexOf("- Beta")).toBeLessThan(conceptLine);
+    const sharedEnd = endMarker + "--- END SOURCE MATERIAL ---".length;
+    expect(first.slice(0, sharedEnd)).toBe(second.slice(0, sharedEnd));
   });
 });
 
@@ -123,7 +126,7 @@ describe("compile offers link targets to every page (real CLI)", () => {
     expectCLIExit(await runCLI(["compile"], cwd, mockClaudeEnv(handle)), 0);
     const prompts = ["Alpha Topic", "Beta Topic"].map((title) =>
       findSystemPromptByUserMessage(handle, (u) => u.includes(`Write the wiki page for "${title}"`)) ?? "");
-    const lists = prompts.map((p) => p.slice(p.indexOf(SECTION), p.indexOf("--- SOURCE MATERIAL ---")));
+    const lists = prompts.map((p) => p.slice(p.indexOf(SECTION), p.indexOf("Concept to write about:")));
     expect(lists[0]).toContain("- Alpha Topic\n- Beta Topic\n- Gamma Topic");
     expect(lists[1]).toBe(lists[0]);
   }, 60_000);

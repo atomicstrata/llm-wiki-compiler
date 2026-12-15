@@ -251,9 +251,9 @@ function inferenceLines(): string[] {
  * The link-target section: the exact wikilinks a concept page may use. Entries
  * are page names from this wiki (already reduced to single plain lines), given
  * as data rather than instructions. Empty when there are none, so a prompt
- * without targets is unchanged. It sits with the instructions (identical for
- * every page in a compile), after the run policy and before the untrusted
- * source material.
+ * without targets is unchanged. Placed after the source material (with
+ * existing/related wiki context) so growing link-target lists do not
+ * invalidate the shared prefix before the source material.
  */
 function linkTargetLines(targets: readonly string[]): string[] {
   if (targets.length === 0) return [];
@@ -276,7 +276,8 @@ function linkTargetLines(targets: readonly string[]): string[] {
  *
  * Ordered from most to least shared: fixed instructions, then the source
  * material (closed by an end marker that separates it from the wiki context
- * after it), then the per-page parts (existing page, related pages, concept).
+ * after it), then the per-page parts (existing page, related pages,
+ * link targets, concept).
  * Every page drawn from the same sources then starts with an identical prefix,
  * which backends that reuse a common prompt prefix can skip re-reading; for
  * backends that do not, the prompt stays essentially the same size.
@@ -284,7 +285,7 @@ function linkTargetLines(targets: readonly string[]): string[] {
  * @param sourceContent - The source material to draw from.
  * @param existingPage - The current page content if updating (empty for new pages).
  * @param relatedPages - Concatenated content of related wiki pages for context.
- * @param linkTargets - Link targets the page may use (the same for every concept page in a compile).
+ * @param linkTargets - Link targets the page may use.
  * @returns System prompt string for the page generation call.
  */
 export function buildPagePrompt(
@@ -314,12 +315,12 @@ export function buildPagePrompt(
     ...PAGE_ATTRIBUTION_LINES,
     ...inferenceLines(),
     ...systemPolicyLines(),
-    ...linkTargetLines(linkTargets),
     "\n\n--- SOURCE MATERIAL ---\n\n",
     sourceContent,
     "\n\n--- END SOURCE MATERIAL ---",
     existingSection,
     relatedSection,
+    ...linkTargetLines(linkTargets),
     `\n\nConcept to write about: "${concept}".`,
   ].join("\n");
 }
