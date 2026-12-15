@@ -204,10 +204,10 @@ llmwiki view --host 0.0.0.0 --allow-lan
 ```
 
 <Warning>
-Be thoughtful about what you expose. The viewer path-confines all file reads to `wiki/` and `sources/`, but any machine that can reach the port can browse your compiled wiki and (with source windows enabled) your raw ingested sources. Use this only on trusted networks.
+Be thoughtful about what you expose. Any machine that can reach the port can browse your compiled wiki. LAN mode disables raw source and artifact bytes and other loopback-only features; it is not authentication. Use this only on trusted networks.
 </Warning>
 
-`0.0.0.0` listens on every interface of this machine, not only your LAN, and the viewer then accepts a request only when its `Host` header is the address and port the connection arrived on. The `Viewer ready at` line shows a loopback URL; open the viewer from another machine at that machine's own address, for example `http://192.168.1.10:<port>/`. A hostname such as `mymac.local` is rejected unless you add it with `--allowed-host mymac.local`. Supplying only one of `--host` and `--allow-lan` is an error. If you reach the machine through port forwarding, Docker port mappings, or a reverse proxy, the `Host` will not match; see [LAN mode](/cli/view#lan-mode) for the limits.
+`0.0.0.0` listens on every interface of the machine running the viewer, not only your LAN. The viewer accepts a request only when its `Host` header names the address and port the connection arrived on, or an explicitly allowed hostname. From another machine, open the **viewer machine's address**, for example `http://192.168.1.10:<port>/`—not the address of the machine you are browsing from. The `Viewer ready at` line shows a loopback URL for local use. A hostname such as `mymac.local` requires `--allowed-host mymac.local`. Supplying only one of `--host` and `--allow-lan` is an error. Forwarding or a reverse proxy must preserve acceptable Host and Origin values; address or port translation can cause a `403`. See [LAN mode](/cli/view#lan-mode) for the limits.
 </Accordion>
 
 <Accordion title="How do I gate CI on wiki quality?">
