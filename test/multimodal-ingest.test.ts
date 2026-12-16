@@ -189,6 +189,37 @@ describe("transcript ingest", () => {
     expect(result.content).not.toMatch(/^1$/m);
   });
 
+  it("preserves numeric and multiline SRT captions with CRLF line endings", async () => {
+    const first = "00:00:01,000 --> 00:00:02,000";
+    const second = "00:00:02,000 --> 00:00:03,000";
+    const third = "00:00:03,000 --> 00:00:04,000";
+    const srt = [
+      "1",
+      first,
+      "2026",
+      "",
+      "2",
+      second,
+      "Score",
+      "2",
+      "2",
+      third,
+      "0",
+    ].join("\r\n");
+    const filePath = await makeTempFile("numbers.srt", srt);
+
+    const result = await ingestTranscript(filePath);
+    expect(result.content).toBe(
+      `**[${first}]**\n2026\n\n**[${second}]**\nScore\n2\n2\n\n**[${third}]**\n0`,
+    );
+  });
+
+  it("keeps a number at the start of an SRT block without a timestamp", async () => {
+    const filePath = await makeTempFile("untimed.srt", "\n\n2026");
+    const result = await ingestTranscript(filePath);
+    expect(result.content).toBe("2026");
+  });
+
   it("parses plain .txt transcripts preserving speaker tags", async () => {
     const txt = "Alice: Hi.\nBob: Hello back.\n";
     const filePath = await makeTempFile("chat.txt", txt);
