@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hopscotch provider.** `LLMWIKI_PROVIDER=hopscotch` sends chat and tool calls
+  to Hopscotch's OpenAI-compatible router using `HOPSCOTCH_API_KEY`, with
+  `z-ai/glm-5.3` as the default model. `LLMWIKI_MODEL` overrides it. Hopscotch
+  has no embeddings endpoint; disable embedding refreshes or choose a separate
+  embedding provider.
 - **Atlara provider.** `LLMWIKI_PROVIDER=atlara` sends chat and tool calls to
   Atlara's hosted endpoint using `ATLARA_API_KEY`, with `DeepSeek-V4.1-Flash` as
   the default model. `LLMWIKI_MODEL` overrides it. This integration does not run
