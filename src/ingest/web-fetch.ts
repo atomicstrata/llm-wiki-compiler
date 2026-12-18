@@ -9,7 +9,7 @@ import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
 import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { resolvePinnedAddress } from "../connectors/confined-fetch-hops.js";
 
 const MAX_REDIRECTS = 5;
@@ -70,7 +70,7 @@ function requestAt(url: URL, { address, family }: LookupAddress, signal: AbortSi
       hostname: address, family, agent: false, signal,
       port: url.port || undefined, path: url.pathname + url.search,
       servername: isIP(url.hostname.replace(/^\[|\]$/g, "")) ? "" : url.hostname,
-      headers: { Host: url.host, Accept: "*/*", "Accept-Encoding": "gzip, identity", "User-Agent": "llmwiki" },
+      headers: { Host: url.host, Accept: "*/*", "Accept-Encoding": "gzip, deflate, br, identity", "User-Agent": "llmwiki" },
     }, resolve);
     request.on("error", reject);
   });
@@ -86,6 +86,18 @@ async function* bounded(stream: AsyncIterable<Buffer>) {
   }
 }
 
+/** Accept the standard web compression formats and the legacy gzip alias. */
+function responseDecoder(encoding: string) {
+  switch (encoding) {
+    case "identity": return null;
+    case "gzip":
+    case "x-gzip": return createGunzip();
+    case "deflate": return createInflate();
+    case "br": return createBrotliDecompress();
+    default: throw new Error("Unsupported web response encoding");
+  }
+}
+
 /** Pipeline cancellation also tears down a stalled or truncated response. */
 async function readBody(response: IncomingMessage, signal: AbortSignal): Promise<Buffer> {
   const encoding = response.headers["content-encoding"]?.toLowerCase() ?? "identity";
@@ -93,9 +105,9 @@ async function readBody(response: IncomingMessage, signal: AbortSignal): Promise
   const collect = async (stream: AsyncIterable<Buffer>) => {
     for await (const chunk of bounded(stream)) chunks.push(chunk);
   };
-  if (encoding === "gzip") await pipeline(response, bounded, createGunzip(), collect, { signal });
-  else if (encoding === "identity") await pipeline(response, collect, { signal });
-  else throw new Error("Unsupported web response encoding");
+  const decoder = responseDecoder(encoding);
+  if (decoder) await pipeline(response, bounded, decoder, collect, { signal });
+  else await pipeline(response, collect, { signal });
   return Buffer.concat(chunks);
 }
 

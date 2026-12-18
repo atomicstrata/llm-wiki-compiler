@@ -3,7 +3,7 @@
  * and keep an exception for one origin from authorizing any other origin.
  */
 import { afterEach, expect, it } from "bun:test";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, constants, deflateSync, gzipSync } from "node:zlib";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,14 +39,14 @@ it("limits gzip wire bytes even when the decoded document fits", async () => {
   // Stored DEFLATE blocks add framing bytes to the exact-limit payload.
   const body = gzipSync(Buffer.alloc(32 * 1024 * 1024), { level: 0 });
   expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
-  await expectOversizedGzip(body);
+  await expect(encodedFetch("gzip", body)).rejects.toThrow(/exceeds 32 MiB/);
 });
 
 /** Both representations must independently fit the download limit. */
-async function expectOversizedGzip(body: Buffer) {
-  const server = await serveRoutes({ "/": { headers: { "content-encoding": "gzip" }, body } });
+async function encodedFetch(encoding: string, body: Buffer) {
+  const server = await serveRoutes({ "/": { headers: { "content-encoding": encoding }, body } });
   closers.push(server.close);
-  await expect(fetchWebDocument(server.ipBase, [server.ipBase])).rejects.toThrow(/exceeds 32 MiB/);
+  return fetchWebDocument(server.ipBase, [server.ipBase]);
 }
 
 it("does not carry private access across a redirect to another origin", async () => {
@@ -65,8 +65,27 @@ for (const [location, error] of [["/", /redirect limit/], ["ftp://example.org/",
   });
 }
 
-it("limits decompressed bytes, not just the compressed payload", async () => {
-  await expectOversizedGzip(gzipSync(Buffer.alloc(32 * 1024 * 1024 + 1)));
+const encoders = {
+  gzip: gzipSync,
+  "x-gzip": gzipSync,
+  deflate: deflateSync,
+  br: (data: Buffer) => brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }),
+};
+
+for (const [encoding, encode] of Object.entries(encoders)) {
+  it(`restores the original bytes for ${encoding}`, async () => {
+    const data = Buffer.from("Sample article — café");
+    expect((await encodedFetch(encoding, encode(data))).bytes).toEqual(data);
+  });
+
+  it(`limits the decompressed size for ${encoding}`, async () => {
+    const body = encode(Buffer.alloc(32 * 1024 * 1024 + 1));
+    await expect(encodedFetch(encoding, body)).rejects.toThrow(/exceeds 32 MiB/);
+  });
+}
+
+it("refuses unsupported encodings instead of interpreting them as text", async () => {
+  await expect(encodedFetch("unknown", Buffer.from("text"))).rejects.toThrow(/Unsupported web response encoding/);
 });
 
 it("scopes an SDK private origin to one call and rejects paths as grants", async () => {
