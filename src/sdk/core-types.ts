@@ -320,9 +320,10 @@ export interface WikiCore {
   /**
    * Ingest a file path or URL as a new source document. Requires no LLM credentials.
    *
-   * **Trust boundary (SSRF + local-file-read primitive):** this method fetches any URL
-   * or reads any local file path the caller supplies — server-side — and writes the
-   * resulting content into the wiki. Treat `source` as **trusted input only**. Do not
+   * **Trust boundary:** web requests refuse private destinations by default.
+   * Set `allowedPrivateOrigins` only from trusted operator configuration, never
+   * from user input. Each entry grants one exact origin for this call, including
+   * redirects. Local files are read server-side. Treat `source` as **trusted input only**. Do not
    * pass user-supplied or otherwise untrusted strings here. For untrusted content, use
    * `ingestText` instead (it accepts pre-extracted `{title, text}` with no fetch or
    * file-read step).
@@ -331,7 +332,7 @@ export interface WikiCore {
    * `compile`. Untrusted or adversarially crafted content in sources is therefore a
    * prompt-injection vector into page generation.
    */
-  ingest(input: { source: string }): Promise<IngestResult>;
+  ingest(input: { source: string; allowedPrivateOrigins?: readonly string[] }): Promise<IngestResult>;
   /**
    * Ingest raw text as a new source document. Requires no LLM credentials.
    *

@@ -7,7 +7,7 @@
  * that drive them stay there and import this module.
  */
 import { createHash } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns/promises";
+import dns from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
 import type { IncomingHttpHeaders } from "node:http";
 import https from "node:https";
@@ -38,12 +38,12 @@ export async function resolvePinnedAddress(hostname: string, seams: ConfinedFetc
   }
   const first = addresses[0];
   if (first.family !== 4 && first.family !== 6) return { kind: "unavailable" as const, reason: "connector host resolved to an unknown address family" };
-  return { kind: "ok" as const, address: { address: first.address, family: first.family } };
+  return { kind: "ok" as const, address: { address: first.address, family: first.family }, addresses };
 }
 
 async function defaultLookup(hostname: string): Promise<LookupAddress[]> {
   if (isIP(hostname)) return [{ address: hostname, family: isIP(hostname) as 4 | 6 }];
-  return dnsLookup(hostname, { all: true, verbatim: true });
+  return dns.lookup(hostname, { all: true, verbatim: true });
 }
 
 export async function requestPinned(

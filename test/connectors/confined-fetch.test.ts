@@ -54,13 +54,13 @@ async function expectRefusedBeforeDialing(request: { url: string; headers?: Reco
 describe("isPrivateAddress", () => {
   it.each([
     "127.0.0.1", "0.0.0.0", "10.1.2.3", "169.254.169.254", "::1", "64:ff9b::7f00:1", "2002:7f00:1::",
-    "::127.0.0.1", "::7f00:1", "::a00:1",
+    "::127.0.0.1", "::7f00:1", "::a00:1", "192.0.0.1", "192.0.2.255", "::ffff:192.0.2.10",
   ])(
     "rejects private or special address %s",
     (ip) => expect(isPrivateAddress(ip)).toBe(true),
   );
 
-  it.each(["8.8.8.8", "2606:4700:4700::1111"])("allows public address %s", (ip) => {
+  it.each(["8.8.8.8", "2606:4700:4700::1111", "192.0.78.9", "192.0.43.8", "::ffff:192.0.78.17"])("allows public address %s", (ip) => {
     expect(isPrivateAddress(ip)).toBe(false);
   });
 });

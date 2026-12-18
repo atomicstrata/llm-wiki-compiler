@@ -62,7 +62,7 @@ describe("web ingestion loads jsdom lazily", () => {
     cleanups.push(page.close);
     const cwd = await mkdtemp(path.join(tmpdir(), "ingest-web-"));
     cleanups.push(() => rm(cwd, { recursive: true, force: true }));
-    expectCLIExit(await runCLI(["ingest", page.url], cwd, {}, { timeoutMs: CHILD_TIMEOUT_MS }), 0);
+    expectCLIExit(await runCLI(["ingest", page.url, "--allow-private-origin", new URL(page.url).origin], cwd, {}, { timeoutMs: CHILD_TIMEOUT_MS }), 0);
     const [file] = await readdir(path.join(cwd, "sources"));
     const saved = await readFile(path.join(cwd, "sources", file), "utf-8");
     expect(saved).toContain("Deferring heavy modules until they are needed");

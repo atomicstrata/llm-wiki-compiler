@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from "bun:test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ingestWeb from "../src/ingest/web.js";
+import ingestLocalWeb from "../src/ingest/web.js";
 import { parseFrontmatter } from "../src/utils/markdown.js";
 import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
 import { minimalPdf, serveRoutes, type CannedResponse } from "./fixtures/web-ingest-server.js";
@@ -25,6 +25,11 @@ const ARTICLE_HTML = `<!doctype html><html><head><title>Routing Article</title><
 before any text decoding, so that binary formats never reach the HTML parser.</p>
 <p>A second paragraph keeps the page long enough to look like real prose to Readability.</p>
 </article></body></html>`;
+
+/** Only the fixture origin is trusted for each local request. */
+function ingestWeb(url: string) {
+  return ingestLocalWeb(url, [new URL(url).origin]);
+}
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!(); });
@@ -117,7 +122,7 @@ describe("the real CLI saves a URL-served PDF with retrieval provenance", () => 
     const url = await serveOne({ headers: { "content-type": "application/pdf" }, body: minimalPdf("CLI routed PDF", "CLI Paper") });
     const cwd = await mkdtemp(path.join(tmpdir(), "ingest-web-pdf-"));
     closers.push(() => rm(cwd, { recursive: true, force: true }));
-    expectCLIExit(await runCLI(["ingest", url], cwd), 0);
+    expectCLIExit(await runCLI(["ingest", url, "--allow-private-origin", new URL(url).origin], cwd), 0);
     const [file] = await readdir(path.join(cwd, "sources"));
     const { meta, body } = parseFrontmatter(await readFile(path.join(cwd, "sources", file), "utf-8"));
     expect(body).toContain("CLI routed PDF");

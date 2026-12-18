@@ -57,7 +57,7 @@ describe("relative links resolve against the final URL after a redirect", () => 
     // Routes are read per request, so the target can name the port chosen at listen time.
     // It points at the other host name for the same socket: a cross-host redirect.
     redirect.headers.location = `${hostBase}/networking/custom-domain`;
-    const result = await ingestWeb(`${server.ipBase}/docs/networking/custom-domain/`);
+    const result = await ingestWeb(`${server.ipBase}/docs/networking/custom-domain/`, [server.ipBase, hostBase]);
     expect(result.meta.retrieval.finalUrl).toBe(`${hostBase}/networking/custom-domain`);
     expect(result.content).toContain(`(${hostBase}/networking)`);
     expect(result.content).toContain(`(${hostBase}/networking/understanding-cloudflare)`);
@@ -69,7 +69,7 @@ describe("pages that are only a login/sign-up prompt are rejected", () => {
   it("rejects a short login shell with an actionable access-prompt error", async () => {
     const server = await serveRoutes({ "/post/1": { headers: { "content-type": "text/html" }, body: LOGIN_SHELL } });
     closers.push(server.close);
-    await expect(ingestWeb(`${server.ipBase}/post/1`)).rejects.toThrow(/Access prompt instead of content/);
+    await expect(ingestWeb(`${server.ipBase}/post/1`, [server.ipBase])).rejects.toThrow(/Access prompt instead of content/);
   });
 
   it("keeps a short help page that explains signing in and signing up", async () => {
@@ -80,7 +80,7 @@ describe("pages that are only a login/sign-up prompt are rejected", () => {
     expect(help.replace(/<[^>]+>/g, "").length).toBeLessThan(1000);
     const server = await serveRoutes({ "/help/account": { headers: { "content-type": "text/html" }, body: help } });
     closers.push(server.close);
-    const result = await ingestWeb(`${server.ipBase}/help/account`);
+    const result = await ingestWeb(`${server.ipBase}/help/account`, [server.ipBase]);
     expect(result.content).toContain("To sign up, pick a plan, then continue with email or Google");
   });
 
@@ -93,7 +93,7 @@ describe("login/sign-up prompt detection keeps real content", () => {
       `<h2>Sign up</h2><p>Verify your email to create a workspace and invite a collaborator.</p></article></body></html>`;
     const server = await serveRoutes({ "/help/minimal": { headers: { "content-type": "text/html" }, body: help } });
     closers.push(server.close);
-    const result = await ingestWeb(`${server.ipBase}/help/minimal`);
+    const result = await ingestWeb(`${server.ipBase}/help/minimal`, [server.ipBase]);
     expect(result.content).toContain("Use a passkey to open your existing workspace.");
   });
 
@@ -107,14 +107,14 @@ describe("login/sign-up prompt detection keeps real content", () => {
       `<p>${prose}</p>${controls}</article></body></html>`;
     const server = await serveRoutes({ "/news/library": { headers: { "content-type": "text/html" }, body: page } });
     closers.push(server.close);
-    const result = await ingestWeb(`${server.ipBase}/news/library`);
+    const result = await ingestWeb(`${server.ipBase}/news/library`, [server.ipBase]);
     expect(result.content).toContain("repair fund for the old reading room roof");
   });
 
   it("keeps a long article that mentions logging in and signing up", async () => {
     const server = await serveRoutes({ "/blog/logins": { headers: { "content-type": "text/html" }, body: articleAboutLogins() } });
     closers.push(server.close);
-    const result = await ingestWeb(`${server.ipBase}/blog/logins`);
+    const result = await ingestWeb(`${server.ipBase}/blog/logins`, [server.ipBase]);
     expect(result.title).toBe("Designing login flows");
     expect(result.content).toContain("Section 11: when users log in or sign up");
   });
