@@ -54,13 +54,21 @@ async function expectRefusedBeforeDialing(request: { url: string; headers?: Reco
 describe("isPrivateAddress", () => {
   it.each([
     "127.0.0.1", "0.0.0.0", "10.1.2.3", "169.254.169.254", "::1", "64:ff9b::7f00:1", "2002:7f00:1::",
-    "::127.0.0.1", "::7f00:1", "::a00:1",
+    "::127.0.0.1", "::7f00:1", "::a00:1", "192.0.0.1", "192.0.2.255", "::ffff:192.0.2.10",
+    "192.88.99.0", "192.88.99.2", "192.88.99.255", "100.64.0.1", "198.18.0.1",
+    "::", "100::1", "fec0::1", "fc00::1", "fe80::1", "ff02::1", "4000::1", "5f00::1",
+    "2001::1", "2001:2::1", "2001:10::1", "2001:20::1", "2001:1ff::1", "2001:db8::1",
+    "3fff::1", "3fff:fff::1", "2002:808:808::1", "::8.8.8.8", "::ffff:0:808:808",
+    "64:ff9b:1::808:808", "64:ff9b::192.88.99.2", "64:ff9b::10.0.0.1",
   ])(
     "rejects private or special address %s",
     (ip) => expect(isPrivateAddress(ip)).toBe(true),
   );
 
-  it.each(["8.8.8.8", "2606:4700:4700::1111"])("allows public address %s", (ip) => {
+  it.each([
+    "8.8.8.8", "2606:4700:4700::1111", "192.0.78.9", "192.0.43.8", "::ffff:192.0.78.17",
+    "64:ff9b::808:808", "64:ff9b::192.0.78.9", "2001:200::1", "2001:4860:4860::8888",
+  ])("allows public address %s", (ip) => {
     expect(isPrivateAddress(ip)).toBe(false);
   });
 });
@@ -93,6 +101,16 @@ describe("confinedFetch URL policy", () => {
       request: async () => response(200, { "content-type": "application/json" }),
     });
     expect(result.kind).toBe("refused");
+  });
+
+  it("refuses the entire DNS answer before dialing if one address is special-use", async () => {
+    const seen: ConfinedHttpRequest[] = [];
+    const result = await confinedFetch({ url: "https://api.crossref.org/" }, LIMITS, ["api.crossref.org"], {
+      ...seamsFor([], seen),
+      lookup: async () => [{ address: PUBLIC_IP, family: 4 }, { address: "3fff::1", family: 6 }],
+    });
+    expect(result.kind).toBe("refused");
+    expect(seen).toHaveLength(0);
   });
 
   it("pins the resolved address while preserving TLS servername and Host", async () => {

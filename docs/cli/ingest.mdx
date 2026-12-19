@@ -45,7 +45,19 @@ Content longer than 100,000 characters is truncated. The saved file records `tru
 
 ### Flags
 
-`llmwiki ingest` takes no flags beyond the positional `<url|file>` argument. Source type detection, character limits, and output paths are handled automatically.
+Web pages and URL-served PDFs require HTTP or HTTPS without embedded credentials.
+By default, llmwiki refuses private and loopback addresses, including on redirects.
+For a trusted intranet site, specify its exact origin (scheme, host and port, without a path):
+
+```bash
+llmwiki ingest https://docs.internal.example/guide --allow-private-origin https://docs.internal.example
+```
+
+Repeat the flag for each private origin you trust, including redirect destinations.
+The exception applies only to that invocation. Neither `quickstart` nor MCP accepts it.
+The fetch allows five redirects, 30 seconds total and 32 MiB each for downloaded and
+decompressed content. Exceeding a limit fails without saving a source. Raising
+`LLMWIKI_MAX_SOURCE_CHARS` does not change these download limits.
 
 ### Examples
 

@@ -259,10 +259,11 @@ export function buildDocument(
 async function fetchContent(
   source: string,
   sourceType: SourceType,
+  privateOrigins: readonly string[],
 ): Promise<{ title: string; content: string; retrieval?: WebRetrievalRecord }> {
   switch (sourceType) {
     case "web": {
-      const { title, content, meta } = await ingestWeb(source);
+      const { title, content, meta } = await ingestWeb(source, privateOrigins);
       return { title, content, retrieval: meta.retrieval };
     }
     case "pdf":
@@ -367,20 +368,21 @@ export function journalSavedPath(savedPath: string, pathApi = path): string {
  * Used by the MCP server's ingest_source tool.
  *
  * @param source - A URL (http/https), YouTube URL, local file, PDF, or image path.
+ * @param privateOrigins - Exact private origins trusted for this invocation only.
  * @returns Saved filename, character count, truncation flag, source URI, and detected source type.
  */
-export async function ingestSource(root: string, source: string): Promise<IngestResult> {
-  return ingestSourceWith(localIngestSteps(root), source);
+export async function ingestSource(root: string, source: string, privateOrigins: readonly string[] = []): Promise<IngestResult> {
+  return ingestSourceWith(localIngestSteps(root), source, privateOrigins);
 }
 
 /** {@link ingestSource} over {@link IngestProjectSteps}: THE ONE BODY. Detect, fetch, limit, document, then save and journal. */
-export async function ingestSourceWith(steps: IngestProjectSteps, source: string): Promise<IngestResult> {
+export async function ingestSourceWith(steps: IngestProjectSteps, source: string, privateOrigins: readonly string[] = []): Promise<IngestResult> {
   await steps.assertReady?.();
   const sourceType = await detectSourceType(source);
   output.status("*", output.info(`Ingesting [${sourceType}]: ${source}`));
   verbose(`source type: ${sourceType}`);
 
-  const { title, content, retrieval } = await fetchContent(source, sourceType);
+  const { title, content, retrieval } = await fetchContent(source, sourceType, privateOrigins);
   verbose(`fetched: ${content.length} chars`);
 
   const result = enforceCharLimit(content);
@@ -430,9 +432,9 @@ export async function ingestTextSourceWith(steps: IngestProjectSteps, input: Ing
  * Ingest a source and save it to the sources/ directory.
  * @param source - A URL (http/https), YouTube URL, local file, PDF, or image path.
  */
-export default async function ingest(source: string): Promise<void> {
+export default async function ingest(source: string, privateOrigins: readonly string[] = []): Promise<void> {
   const cwd = process.cwd();
-  const result = await ingestSource(cwd, source);
+  const result = await ingestSource(cwd, source, privateOrigins);
   const savedPath = path.join(cwd, SOURCES_DIR, result.filename);
 
   output.status(

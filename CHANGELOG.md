@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Web ingestion now rejects private destinations by default, checks every
+  redirect and limits downloads to 32 MiB before and after decompression,
+  five redirects and 30 seconds. For trusted internal sites, use
+  `ingest --allow-private-origin <origin>` or the SDK's `allowedPrivateOrigins`.
+  MCP and quickstart do not expose this exception.
+
 ### Added
 
 - **Hopscotch provider.** `LLMWIKI_PROVIDER=hopscotch` sends chat and tool calls
@@ -28,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Numeric SRT captions.** Transcript ingestion now keeps lines that contain
+  only digits, such as a year or score, while still removing cue numbers.
 - **CRLF orphan markers.** Compilation now marks orphaned concept pages whose
   frontmatter uses Windows-style CRLF line endings, preserving those line endings.
   Pages without an opening frontmatter fence are left unchanged rather than
