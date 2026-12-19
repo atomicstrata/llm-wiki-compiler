@@ -1066,6 +1066,7 @@
     "test/provider-codex-agent.test.ts": {"fs":411,"spawn":33},
     "test/provider-converse.test.ts": {"fs":2,"spawn":0},
     "test/provider-copilot.test.ts": {"fs":0,"spawn":0},
+    "test/provider-credential-isolation.test.ts": {"fs":0,"spawn":0},
     "test/provider-factory.test.ts": {"fs":0,"spawn":0},
     "test/provider-hopscotch.test.ts": {"fs":0,"spawn":0},
     "test/provider-morse.test.ts": {"fs":0,"spawn":0},
