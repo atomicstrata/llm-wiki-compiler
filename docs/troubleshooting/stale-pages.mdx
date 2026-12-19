@@ -18,7 +18,7 @@ A page with multiple contributing sources is also marked stale when a subset of 
 
 ### Orphaned
 
-A page is **orphaned** when every source that produced it has been deleted from `sources/`. The page exists on disk but has no living source to regenerate it from. Orphaned pages are flagged by `llmwiki lint` and are candidates for cleanup.
+A page is **orphaned** when every source that produced it has been deleted from `sources/`, or when a changed source's fresh extraction no longer yields the page's concept. The page exists on disk but has no contributing source to regenerate it from. Orphaned pages are flagged by `llmwiki lint` and are candidates for cleanup.
 
 <Note>
 Query pages (saved answers written by `llmwiki query --save`) are never marked stale or orphaned - they are generated answers, not source projections. Their freshness status is always `unverified`.
