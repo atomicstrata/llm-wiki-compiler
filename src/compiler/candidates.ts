@@ -50,6 +50,8 @@ import {
   type CandidateStoreWriteReads,
 } from "./candidate-custody.js";
 import { captureCandidateCustodyReceipt } from "./candidate-custody-snapshot.js";
+import { parseCandidateRecord } from "./candidate-read.js";
+import { isDeepStrictEqual } from "node:util";
 import {
   candidatePublicationStoreFrom,
   diskCandidatePublicationStore,
@@ -380,6 +382,20 @@ async function deleteCandidateWithCustodyFrom(
   } catch (error) {
     throw new CandidateCustodyUnavailableError();
   }
+}
+
+/**
+ * Bind cleanup to the reviewed record before any live write. Keep only the
+ * receipt across publication, not the raw bytes. Recheck it before unlink.
+ */
+export async function prepareCandidateDeletion(root: string, id: string, reviewed: ReviewCandidate) {
+  const reads = diskCandidateCustodyReads(root);
+  const custody = await captureCandidateCustodyFrom(reads, id, undefined, "public");
+  if (!custody || !isDeepStrictEqual(parseCandidateRecord(id, custody.bytes), reviewed)) {
+    throw new CandidateCustodyUnavailableError();
+  }
+  const { receipt } = custody;
+  return () => deleteCandidateWithCustodyFrom(reads, receipt);
 }
 
 /** Remove a pending candidate after capturing its exact current custody. */

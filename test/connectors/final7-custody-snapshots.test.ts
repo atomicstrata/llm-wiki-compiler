@@ -92,7 +92,8 @@ describe("Final7 immutable candidate custody", () => {
 
     const moving = moveCandidateWithCustody(request);
     request.root = outside.dir;
-    receipt.fileIdentity.ino += 1;
+    const inode = receipt.fileIdentity.ino;
+    receipt.fileIdentity.ino = typeof inode === "bigint" ? inode + 1n : inode + 1;
 
     await expect(moving).resolves.toBe(true);
     expect(await observeCandidateCustody(root.dir, entry.custodyReceipt)).toBe("archived");

@@ -60,10 +60,7 @@ import {
 export { MAX_CANDIDATE_RECORD_BYTES } from "./candidate-custody-limits.js";
 
 /** Stable filesystem identity used to bind candidate files and their store. */
-export interface CandidateFileIdentity {
-  readonly dev: number;
-  readonly ino: number;
-}
+export type CandidateFileIdentity = CandidateDirectoryBinding["identity"];
 
 /** Exact evidence retained across one in-process archive/restore sequence. */
 export interface CandidateCustodyReceipt {

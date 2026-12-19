@@ -17,15 +17,25 @@
  */
 
 import { lstat, realpath, stat } from "../utils/fs-metadata.js";
-import type { Stats } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import path from "node:path";
 import { isInsideDir } from "../utils/path-confine.js";
 import { portableRealpath } from "../utils/portable-realpath.js";
 
 /** Stable identity captured for one literal candidate directory. */
 export interface CandidateDirectoryIdentity {
-  readonly dev: number;
-  readonly ino: number;
+  readonly dev: number | bigint;
+  readonly ino: number | bigint;
+}
+
+/** Retain the existing number representation only where conversion is lossless. */
+export function exactIdentityPart(value: bigint): number | bigint {
+  return value <= Number.MAX_SAFE_INTEGER && value >= 0n ? Number(value) : value;
+}
+
+/** Capture both components before Node can round a large file or directory ID. */
+export function diskIdentity(info: BigIntStats): CandidateDirectoryIdentity {
+  return { dev: exactIdentityPart(info.dev), ino: exactIdentityPart(info.ino) };
 }
 
 /** Canonical binding for one existing literal candidate directory. */
@@ -60,9 +70,9 @@ function ownedSegments(root: string, dir: string): string[] {
 }
 
 /** Read one component without following a symlink. */
-async function inspectComponent(component: string): Promise<Stats | null> {
+async function inspectComponent(component: string): Promise<BigIntStats | null> {
   try {
-    return await lstat(component);
+    return await lstat(component, { bigint: true });
   } catch (error) {
     if (isAbsent(error)) return null;
     throw new UnsafeCandidateDirError();
@@ -73,12 +83,12 @@ async function inspectComponent(component: string): Promise<Stats | null> {
 function binding(
   dir: string,
   realDir: string,
-  info: Stats,
+  info: BigIntStats,
 ): CandidateDirectoryBinding {
   return Object.freeze({
     dir,
     realDir,
-    identity: Object.freeze({ dev: info.dev, ino: info.ino }),
+    identity: Object.freeze(diskIdentity(info)),
   });
 }
 
@@ -120,7 +130,7 @@ async function bindSegments(
   requireLiteral: boolean,
 ): Promise<CandidateDirectoryBinding | null> {
   let lexical = path.resolve(root);
-  let finalInfo: Stats | null = null;
+  let finalInfo: BigIntStats | null = null;
   let realDir = realRoot;
   for (let index = 0; index < segments.length; index += 1) {
     lexical = path.join(lexical, segments[index]!);
@@ -133,7 +143,7 @@ async function bindSegments(
     }
     const expected = path.join(realRoot, ...segments.slice(0, index + 1));
     const observed = await resolveComponent(lexical, realRoot, requireLiteral ? expected : undefined, finalInfo);
-    if (finalInfo.isSymbolicLink()) finalInfo = await stat(observed);
+    if (finalInfo.isSymbolicLink()) finalInfo = await stat(observed, { bigint: true });
     if (!finalInfo.isDirectory()) throw new UnsafeCandidateDirError();
     realDir = observed;
   }
@@ -142,7 +152,7 @@ async function bindSegments(
 }
 
 /** Resolve one observed component under the root, enforcing literal mode when requested. */
-async function resolveComponent(lexical: string, realRoot: string, expected: string | undefined, info: Stats): Promise<string> {
+async function resolveComponent(lexical: string, realRoot: string, expected: string | undefined, info: BigIntStats): Promise<string> {
   if (expected !== undefined && info.isSymbolicLink()) throw new UnsafeCandidateDirError();
   const observed = await portableRealpath(lexical).catch(() => null);
   if (observed === null || !isInsideDir(observed, realRoot)) throw new UnsafeCandidateDirError();

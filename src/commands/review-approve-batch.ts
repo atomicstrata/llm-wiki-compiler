@@ -19,7 +19,7 @@
 import { releaseLock } from "../utils/lock.js";
 import { acquireMutationLock } from "../operation-bundles/lock-gate.js";
 import { withQuiet } from "../utils/output.js";
-import { deleteCandidate } from "../compiler/candidates.js";
+import { prepareCandidateDeletion } from "../compiler/candidates.js";
 import { assertCandidateMutationAccess } from "../compiler/candidate-custody.js";
 import { applyApprovedMutationsLocked } from "../trust/executor.js";
 import { finalizeReviewApprovals, prepareReviewEmbeddingIntent, timeReviewPhase, type ReviewFinalizeTimings } from "./review-finalize.js";
@@ -57,11 +57,11 @@ export interface ReviewBatchSteps {
   promote(planned: PlannedMutation[]): Promise<unknown>;
   /** The shared review finalization. */
   finalize(candidates: ReviewCandidate[], timings: Partial<ReviewFinalizeTimings>, intent: ReviewEmbeddingIntent): Promise<void>;
-  /** Remove one approved candidate from the queue. */
-  deleteCandidate(id: string): Promise<unknown>;
+  /** Bind cleanup to one exact reviewed record before any page goes live. */
+  prepareDeletion(id: string, candidate: ReviewCandidate): Promise<() => Promise<unknown>>;
 }
 
-/** LOCAL DISK. The incumbent root forms for `root`, each called when asked with its old arguments. */
+/** Bind the local disk operations to the project root. */
 function diskReviewBatchSteps(root: string): ReviewBatchSteps {
   return {
     acquireLock: () => acquireMutationLock(root, "review"),
@@ -72,7 +72,7 @@ function diskReviewBatchSteps(root: string): ReviewBatchSteps {
     unrecordable: (pageIds) => unrecordableScopedIds(root, pageIds),
     promote: (planned) => applyApprovedMutationsLocked(root, planned),
     finalize: (candidates, timings, intent) => finalizeReviewApprovals(root, candidates, timings, { embeddingScope: "affected-only", intent }),
-    deleteCandidate: (id) => deleteCandidate(root, id),
+    prepareDeletion: (id, candidate) => prepareCandidateDeletion(root, id, candidate),
   };
 }
 
@@ -139,6 +139,10 @@ async function runBatchUnderLock(
   });
   if (approvals.length === 0) return;
   await steps.assertCandidateAccess();
+  const prepared: { result: ReviewBatchCandidateResult; clear: () => Promise<unknown> }[] = [];
+  for (const { result, candidate } of approvals) {
+    prepared.push({ result, clear: await steps.prepareDeletion(result.id, candidate) });
+  }
   const candidates = approvals.map(approval => approval.candidate);
   const intent = await steps.prepareIntent(candidates);
   await assertRetryCapacity(steps, [...intent.pageIds]);
@@ -147,8 +151,8 @@ async function runBatchUnderLock(
   await steps.finalize(candidates, result.timingsMs, intent);
   result.finalized = true;
   await timeReviewPhase(result.timingsMs, "cleanup", async () => {
-    for (const approval of approvals) {
-      await steps.deleteCandidate(approval.result.id);
+    for (const approval of prepared) {
+      await approval.clear();
       approval.result.status = "approved";
     }
   });
