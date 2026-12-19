@@ -54,6 +54,7 @@
     "test/ask-crystallization.test.ts": {"fs":1592,"spawn":0},
     "test/ask-no-mutation.test.ts": {"fs":506,"spawn":0},
     "test/atomic-write-ancestor-confine.test.ts": {"fs":73,"spawn":0},
+    "test/atomic-write-bigint-identity.test.ts": {"fs":451,"spawn":0},
     "test/atomic-write-bytes.test.ts": {"fs":50,"spawn":0},
     "test/atomic-write-confine-race.test.ts": {"fs":23,"spawn":0},
     "test/atomic-write-create-only.test.ts": {"fs":173,"spawn":0},
