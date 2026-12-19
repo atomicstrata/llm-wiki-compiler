@@ -4,7 +4,7 @@
  * cleanup happens last and can be partial. Faults never masquerade as validation.
  */
 import { expect, it, vi } from "bun:test";
-import { readFile, writeFile } from "fs/promises";
+import { readFile, rename, writeFile } from "fs/promises";
 import { existsSync } from "fs";
 import path from "path";
 import * as candidates from "../src/compiler/candidates.js";
@@ -93,12 +93,29 @@ it("fails closed on an unsafe journal without touching candidate pages", async (
   expect(await candidates.readCandidate(root.dir, candidate.id)).not.toBeNull();
 });
 
+it("does not clear an identical replacement made between promotion and cleanup", async () => {
+  const { id } = await stageBatchCandidate(root.dir, "alpha");
+  const leaf = path.join(root.dir, ".llmwiki", "candidates", id + ".json");
+  const original = await readFile(leaf);
+  const apply = executor.applyApprovedMutationsLocked;
+  vi.spyOn(executor, "applyApprovedMutationsLocked").mockImplementationOnce(async (dir, plan) => {
+    const result = await apply(dir, plan);
+    await rename(leaf, leaf + ".saved");
+    await writeFile(leaf, original);
+    return result;
+  });
+  const result = await approveBatch(root.dir, id);
+  expect(result.status).toBe("failed");
+  expect(result.finalized).toBe(true);
+  expect(await readFile(leaf)).toEqual(original);
+});
+
 it("reports partial cleanup honestly and retries the remaining queue", async () => {
   const a = await stageBatchCandidate(root.dir, "alpha");
   const b = await stageBatchCandidate(root.dir, "beta");
-  const remove = candidates.deleteCandidate;
-  vi.spyOn(candidates, "deleteCandidate").mockImplementationOnce(remove)
-    .mockRejectedValueOnce(new Error("cleanup fault"));
+  const prepare = candidates.prepareCandidateDeletion;
+  vi.spyOn(candidates, "prepareCandidateDeletion").mockImplementationOnce(prepare)
+    .mockResolvedValueOnce(async () => { throw new Error("cleanup fault"); });
   const failed = await approveBatch(root.dir, a.id, b.id);
   expect(failed.status).toBe("failed");
   expect(failed.finalized).toBe(true);

@@ -1,6 +1,6 @@
 /**
  * @file Exercise atomic publication with NTFS-sized file identities (#325).
- * Keep real file operations, but shift regular-file inode numbers above 2^53
+ * Keep real file operations, but shift file and candidate directory IDs above 2^53
  * on both handle and path observations, rounding only Number-mode requests.
  */
 import { describe, expect, it, spyOn } from "bun:test";
@@ -12,10 +12,13 @@ import path from "node:path";
 import { atomicWrite, atomicWriteNoReplaceDurable, AtomicWriteCollisionError } from "../src/utils/atomic-write.js";
 import { assertPathNamesInode } from "../src/utils/atomic-write-no-replace-durable.js";
 import { publishDowngradeEvidence } from "../src/scale/downgrade-evidence-write.js";
+import { writeCandidate, deleteCandidate, archiveCandidate } from "../src/compiler/candidates.js";
+import { captureCandidateCustody, moveCandidateWithCustody } from "../src/compiler/candidate-custody.js";
+import { captureCandidateCustodyReceipt } from "../src/compiler/candidate-custody-snapshot.js";
 
 /** Preserve identity across hard links and force an odd, unrepresentable ID. */
 function largeId(stat: Stats | BigIntStats) {
-  if (stat.isFile()) {
+  if (stat.isFile() || stat.isDirectory()) {
     const id = (1n << 53n) + 2n * BigInt(stat.ino) + 1n;
     stat.ino = typeof stat.ino === "bigint" ? id : Number(id);
   }
@@ -83,6 +86,31 @@ describe("bigint file identity (issue #325)", () => {
       expect((await readdir(root)).sort()).toEqual(["probe", "target"]);
     }),
   );
+
+  it("clears the approved candidate with a large file and store ID", () => withLargeIds(async target => {
+    const root = path.dirname(target);
+    const { id } = await writeCandidate(root, { title: "Test", slug: "test", summary: "", sources: [], body: "Body" });
+    expect(await deleteCandidate(root, id)).toBe(true);
+  }));
+
+  it("retains exact candidate and store IDs across dedup, archive, restore and deletion", () => withLargeIds(async target => {
+    const root = path.dirname(target);
+    const draft = { title: "Test", slug: "test", summary: "", sources: [], body: "Original" };
+    const { id } = await writeCandidate(root, draft);
+    const updated = await writeCandidate(root, { ...draft, body: "Updated" });
+    expect(updated.id).toBe(id);
+    const { receipt } = (await captureCandidateCustody(root, id))!;
+    for (const identity of [receipt.fileIdentity, receipt.storeIdentity]) {
+      expect(typeof identity.ino).toBe("bigint");
+      expect(identity.ino > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true);
+      const rounded = { ...identity, ino: Number(identity.ino) };
+      expect(() => captureCandidateCustodyReceipt({ ...receipt, fileIdentity: rounded })).toThrow();
+    }
+    expect(await archiveCandidate(root, id)).toBe(true);
+    expect(await moveCandidateWithCustody({ root, fileId: id, direction: "restore", receipt })).toBe(true);
+    expect(await deleteCandidate(root, id)).toBe(true);
+    expect(await captureCandidateCustody(root, id)).toBeNull();
+  }));
 
   it("publishes ordinary writes and still refuses rounded identity", () => withLargeIds(async target => {
     await atomicWrite(target, "body");

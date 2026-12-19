@@ -11,6 +11,7 @@ import {
   mkdir,
   readFile,
   rename,
+  stat,
   symlink,
   unlink,
   writeFile,
@@ -100,6 +101,7 @@ describe("Final6 connector candidate custody", () => {
   it("returns exact bounded receipts without retaining raw bytes", async () => {
     await plantConnectorCandidate(root.dir, FILE_ID);
     const raw = await readFile(await candidatePath(root.dir, FILE_ID));
+    const original = await stat(await candidatePath(root.dir, FILE_ID), { bigint: true });
     const result = await archiveCandidatesWithUndo(root.dir, await selectFixture());
     const [receipt] = archivedReceipts(result);
 
@@ -107,8 +109,9 @@ describe("Final6 connector candidate custody", () => {
       fileId: FILE_ID,
       byteCount: raw.byteLength,
       sha256: createHash("sha256").update(raw).digest("hex"),
-      fileIdentity: { dev: expect.any(Number), ino: expect.any(Number) },
     });
+    expect(BigInt(receipt!.fileIdentity.dev)).toBe(original.dev);
+    expect(BigInt(receipt!.fileIdentity.ino)).toBe(original.ino);
     expect(Object.keys(receipt!)).not.toContain("bytes");
   });
 

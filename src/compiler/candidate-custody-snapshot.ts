@@ -6,6 +6,7 @@
  */
 
 import { assertCandidateId } from "./candidate-paths.js";
+import { exactIdentityPart } from "../storage/disk-record-directory.js";
 import { candidateByteLimit, type CandidateCustodyPolicy } from "./candidate-custody-limits.js";
 import {
   captureDenseArray,
@@ -39,7 +40,8 @@ function atBoundary<T>(capture: () => T): T {
 }
 
 /** Capture one non-negative filesystem identity component. */
-function identityNumber(value: unknown): number {
+function identityNumber(value: unknown): number | bigint {
+  if (typeof value === "bigint" && value >= 0n) return exactIdentityPart(value);
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new CandidateCustodyBoundaryError();
   }

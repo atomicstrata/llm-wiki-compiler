@@ -58,7 +58,7 @@ import {
   leafPresent, moveGuardedLeaf, probeDirectory, readGuardedLeaf, removeLeaf, replaceLeafAtomic, sameIdentity,
   type GuardedLeafExpectation, type GuardedLeafMoveRequest, type GuardedLeafRead, type SuffixedNameEnumeration,
 } from "../../src/storage/disk-guarded-leaves.js";
-import { captureCandidateDirectoryBinding, type CandidateDirectoryBinding } from "../../src/storage/disk-record-directory.js";
+import { captureCandidateDirectoryBinding, diskIdentity, type CandidateDirectoryBinding } from "../../src/storage/disk-record-directory.js";
 
 const QUEUE = ".llmwiki/candidates";
 
@@ -153,8 +153,8 @@ describe("readGuardedLeaf", () => {
 
   it("returns the exact bytes with the leaf's own device and inode", async () => {
     const read = await readGuardedLeaf(request("a.json"));
-    const info = await stat(path.join(queue, "a.json"));
-    expect(read).toEqual({ kind: "ok", bytes: Buffer.from("leaf bytes"), fileIdentity: { dev: info.dev, ino: info.ino } });
+    const info = await stat(path.join(queue, "a.json"), { bigint: true });
+    expect(read).toEqual({ kind: "ok", bytes: Buffer.from("leaf bytes"), fileIdentity: diskIdentity(info) });
   });
 
   it("refuses by value: absent, oversize, a linked leaf, a directory, and a store that was replaced", async () => {
@@ -165,7 +165,7 @@ describe("readGuardedLeaf", () => {
     expect(await readGuardedLeaf(request("a.json", 10))).toMatchObject({ kind: "ok" });
     expect(await readGuardedLeaf(request("link.json"))).toEqual({ kind: "unavailable" });
     expect(await readGuardedLeaf(request("dir.json"))).toEqual({ kind: "unavailable" });
-    const stale = { ...binding, identity: { dev: binding.identity.dev, ino: binding.identity.ino + 1 } };
+    const stale = { ...binding, identity: { ...binding.identity, ino: BigInt(binding.identity.ino) + 1n } };
     expect(await readGuardedLeaf({ ...request("a.json"), store: stale })).toEqual({ kind: "unavailable" });
   });
 
@@ -285,11 +285,11 @@ describe("moveGuardedLeaf", () => {
 
   /** A move request for the seeded leaf, expecting exactly its current bytes and identity. */
   async function request(overrides: Partial<GuardedLeafMoveRequest> = {}): Promise<GuardedLeafMoveRequest> {
-    const info = await stat(source);
+    const info = await stat(source, { bigint: true });
     const bytes = Buffer.from("leaf bytes");
     return {
       root, source, destination, maxBytes: 1024, parents: { source: binding, destination: archive },
-      expect: { byteCount: bytes.byteLength, sha256: leafDigest(bytes), fileIdentity: { dev: info.dev, ino: info.ino } },
+      expect: { byteCount: bytes.byteLength, sha256: leafDigest(bytes), fileIdentity: diskIdentity(info) },
       afterRename: async () => true,
       ...overrides,
     };
@@ -319,7 +319,7 @@ describe("moveGuardedLeaf", () => {
   });
 
   it("refuses a changed source, an existing destination and a rebound parent, leaving both paths as they were", async () => {
-    const stale = { ...archive, identity: { dev: archive.identity.dev, ino: archive.identity.ino + 1 } };
+    const stale = { ...archive, identity: { ...archive.identity, ino: BigInt(archive.identity.ino) + 1n } };
     const wrongDigest = { ...(await request()).expect, sha256: leafDigest(Buffer.from("other bytes")) };
     expect(await moveGuardedLeaf(await request({ expect: wrongDigest }))).toBe(false);
     expect(await moveGuardedLeaf(await request({ maxBytes: 9 }))).toBe(false);
