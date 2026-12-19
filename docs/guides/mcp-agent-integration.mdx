@@ -160,6 +160,8 @@ The server starts without credentials. Provider credentials are read from the `e
 
 `ingest_source` accepts a URL or an absolute local file path. Because it performs a server-side fetch and local file read, it is a **trusted-input-only** primitive - pass only URLs and paths you control. For untrusted or user-supplied content, use the SDK's `ingestText` instead (see the [SDK guide](/guides/sdk)).
 
+Web pages and URL-served PDFs follow the [web ingest limits](/cli/ingest). Private and loopback destinations are refused, including on redirects. The MCP tool cannot grant exceptions.
+
 ## OKF tools
 
 `export_okf` and `import_okf` give agents structured Open Knowledge Format access without parsing CLI output.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Web ingestion now rejects private destinations by default, checks every
+  redirect and limits downloads to 32 MiB before and after decompression,
+  five redirects and 30 seconds. For trusted internal sites, use
+  `ingest --allow-private-origin <origin>` or the SDK's `allowedPrivateOrigins`.
+  MCP and quickstart do not expose this exception.
+
 ### Added
 
 - **Atlara provider.** `LLMWIKI_PROVIDER=atlara` sends chat and tool calls to
