@@ -16,6 +16,12 @@ llmwiki compile
 
 Run from your project root. If `sources/` is empty or doesn't exist yet, compile will tell you to run `llmwiki ingest` first.
 
+An incremental compile treats a changed source's fresh extraction as its current
+concept assignments. When that extraction drops a concept, shared pages rebuild
+from their remaining contributors without stale page context, and pages with no
+remaining contributors become orphaned. A failed extraction preserves the prior
+assignments and retries on the next compile.
+
 ## Flags
 
 | Flag | Description |
@@ -48,10 +54,10 @@ generated pages still need review.
 On a non-review compile in this mode, an explicit empty result records the
 source as processed in `.llmwiki/state.json`; an unchanged source is skipped on
 the next run. Malformed or partially invalid output remains a retryable error
-and preserves previous concept assignments. If a valid result drops an
-assignment, shared pages rebuild from remaining contributors without stale page
-context, and pages with no remaining contributors become orphaned. `--review`
-continues to defer live state changes.
+and preserves previous concept assignments. As on ordinary compiles, a valid
+result that drops an assignment rebuilds shared pages from remaining
+contributors without stale page context, and orphans pages with no remaining
+contributors. `--review` continues to defer live state changes.
 
 The selection is recorded as `pagesLimit=off` in page provenance and in the
 project's prompt-modifier digest. Adding or removing the flag on a subsequent
