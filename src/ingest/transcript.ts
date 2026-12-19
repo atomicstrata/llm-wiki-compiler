@@ -22,7 +22,7 @@ import { YoutubeTranscript } from "youtube-transcript";
 /** Pattern that identifies a YouTube URL. */
 const YOUTUBE_URL_PATTERN = /^https?:\/\/(www\.)?(youtube\.com\/watch|youtu\.be\/)/;
 
-/** Pattern for SRT sequence number lines (numeric-only). */
+/** A numeric line can be either an SRT cue number or caption text. */
 const SRT_SEQUENCE_PATTERN = /^\d+$/;
 
 /** Pattern for SRT/VTT timestamp lines. */
@@ -102,23 +102,23 @@ function parseVtt(raw: string, filePath: string): IngestedSource {
   return { title: titleFromFilename(filePath), content: output.join("\n").trim() };
 }
 
-/** Parse an SRT file, preserving speaker cues and timestamps. */
+/** Parse SRT, skipping only cue numbers directly before timestamps at block starts. */
 function parseSrt(raw: string, filePath: string): IngestedSource {
   const lines = raw.split("\n");
   const output: string[] = [];
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const trimmed = line.trim();
-    if (trimmed === "" || SRT_SEQUENCE_PATTERN.test(trimmed)) {
-      continue;
-    }
+    const isSequenceNumber =
+      SRT_SEQUENCE_PATTERN.test(trimmed) &&
+      (index === 0 || lines[index - 1].trim() === "") &&
+      isCueTimestamp(lines[index + 1]?.trim() ?? "");
+    if (trimmed === "" || isSequenceNumber) continue;
     if (isCueTimestamp(trimmed)) {
       output.push(`\n**[${trimmed}]**`);
       continue;
     }
-    if (trimmed.length > 0) {
-      output.push(trimmed);
-    }
+    output.push(trimmed);
   }
 
   return { title: titleFromFilename(filePath), content: output.join("\n").trim() };

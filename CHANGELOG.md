@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hopscotch provider.** `LLMWIKI_PROVIDER=hopscotch` sends chat and tool calls
+  to Hopscotch's OpenAI-compatible router using `HOPSCOTCH_API_KEY`, with
+  `z-ai/glm-5.3` as the default model. `LLMWIKI_MODEL` overrides it. Hopscotch
+  has no embeddings endpoint; disable embedding refreshes or choose a separate
+  embedding provider.
 - **Atlara provider.** `LLMWIKI_PROVIDER=atlara` sends chat and tool calls to
   Atlara's hosted endpoint using `ATLARA_API_KEY`, with `DeepSeek-V4.1-Flash` as
   the default model. `LLMWIKI_MODEL` overrides it. This integration does not run
@@ -31,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Numeric SRT captions.** Transcript ingestion now keeps lines that contain
+  only digits, such as a year or score, while still removing cue numbers.
 - **CRLF orphan markers.** Compilation now marks orphaned concept pages whose
   frontmatter uses Windows-style CRLF line endings, preserving those line endings.
   Pages without an opening frontmatter fence are left unchanged rather than
