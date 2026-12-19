@@ -21,6 +21,7 @@
  */
 
 import { extractPdf } from "./pdf.js";
+import { fetchWebDocument } from "./web-fetch.js";
 import type { IngestedSource } from "./shared.js";
 import { htmlToReadableMarkdown } from "./web-markdown.js";
 import {
@@ -44,15 +45,6 @@ export interface WebRetrievalRecord {
 /** Web ingestion result: readable content plus its retrieval record. */
 export interface WebIngestResult extends IngestedSource {
   meta: { retrieval: WebRetrievalRecord };
-}
-
-/** Fetch a URL, failing on non-success HTTP statuses. */
-async function fetchOk(url: string): Promise<Response> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
-  }
-  return response;
 }
 
 /**
@@ -86,14 +78,13 @@ async function extractHtml(bytes: Uint8Array, mediaType: string | null, finalUrl
 /**
  * Ingest a web URL and return its content as markdown.
  * @param url - The URL to fetch and convert.
+ * @param privateOrigins - Operator-approved origins for private network access.
  * @returns The extracted title, markdown content and retrieval record.
  * @throws On network failure, unsupported or unreadable content.
  */
-export default async function ingestWeb(url: string): Promise<WebIngestResult> {
-  const response = await fetchOk(url);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const finalUrl = response.url || url;
-  const contentType = mediaTypeOf(response.headers.get("content-type"));
+export default async function ingestWeb(url: string, privateOrigins: readonly string[] = []): Promise<WebIngestResult> {
+  const { bytes, finalUrl, mediaType } = await fetchWebDocument(url, privateOrigins);
+  const contentType = mediaTypeOf(mediaType);
   const format = classifyWebBody(bytes, contentType, finalUrl);
   const { title, content } =
     format === "pdf" ? await extractPdf(bytes, pdfFallbackName(finalUrl)) : await extractHtml(bytes, contentType, finalUrl);

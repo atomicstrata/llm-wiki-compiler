@@ -248,10 +248,12 @@ Replacement journals the previous manifest and binary files before writing or re
 
 ### Ingest
 
-<ParamField body="wiki.ingest({ source })" type="Promise<IngestResult>">
+<ParamField body="wiki.ingest({ source, allowedPrivateOrigins? })" type="Promise<IngestResult>">
   Fetch a URL or read a local file path into `sources/`. Does not require LLM credentials.
 
-  **Trusted input only.** This method performs a server-side fetch and local file read - it is an SSRF and path-traversal primitive. Pass only URLs and paths you control. For untrusted or user-supplied content, use `ingestText` instead.
+  **Trusted input only.** Pass only URLs and paths you control. For untrusted or user-supplied content, use `ingestText` instead.
+
+  Web pages and URL-served PDFs follow the [web ingest limits](/cli/ingest). Private destinations are refused by default, including on redirects. To permit a trusted intranet site for this call, set `allowedPrivateOrigins: ["https://docs.internal.example"]`. Supply exact origins from operator configuration, never from user or model input.
 </ParamField>
 
 <ParamField body="wiki.ingestText({ title, text })" type="Promise<IngestResult>">

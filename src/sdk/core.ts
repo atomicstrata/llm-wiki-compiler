@@ -129,7 +129,7 @@ export function createWikiCoreAtRoot(root: string, options: CreateWikiOptions): 
     operations: buildOperationsFacade(root, runQuiet, options),
     scale: buildScaleFacade(root, runQuiet),
     catalog: buildCatalogFacade(root, runQuiet),
-    ingest: ({ source }) => runQuiet(() => ingestSource(root, source)),
+    ingest: ({ source, allowedPrivateOrigins }) => runQuiet(() => ingestSource(root, source, allowedPrivateOrigins)),
 
     ingestText: (input) => runQuiet(() => ingestTextSource(root, input)),
 
