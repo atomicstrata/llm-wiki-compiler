@@ -3,10 +3,9 @@
  * @description Non-public IP classification for the connector SSRF policy.
  *
  * Every address a connector hostname resolves to — and every redirect hop —
- * must pass this classifier before the socket dials. IPv6 transition forms that
- * embed an IPv4 address (mapped, NAT64, 6to4, and the deprecated
- * IPv4-compatible ::/96) are decomposed and judged by the embedded IPv4, so a
- * hostile resolver cannot smuggle a private target inside an IPv6 literal.
+ * must pass this classifier before the socket dials. Only IPv4-mapped addresses
+ * and the RFC 6052 well-known NAT64 prefix inherit the embedded IPv4 policy.
+ * Other IPv6 destinations must be ordinary global unicast.
  */
 
 const HEX = /^[0-9a-fA-F]{1,4}$/;
@@ -23,6 +22,7 @@ const NON_PUBLIC_IPV4_RANGES: readonly Ipv4Range[] = [
   // Protocol assignments and TEST-NET-1, not the public remainder of 192.0/16.
   [192, 192, 0, 0, 0, 0, 0, 255],
   [192, 192, 0, 0, 2, 2, 0, 255],
+  [192, 192, 88, 88, 99, 99, 0, 255], // Deprecated 6to4 relay and 6a44 relay anycast.
   [198, 198, 18, 19, 0, 255, 0, 255],
   [198, 198, 51, 51, 100, 100, 0, 255],
   [203, 203, 0, 0, 113, 113, 0, 255],
@@ -35,10 +35,8 @@ export function isPrivateAddress(address: string): boolean {
   if (isIpv4Address(normalized)) return isPrivateIpv4(ipv4Parts(normalized));
   const parts = expandIpv6(normalized);
   if (!parts) return true;
-  if (isPrivateIpv6Range(parts)) return true;
-  const mapped = mappedIpv4(parts);
-  if (mapped) return isPrivateIpv4(mapped);
-  return embeddedTransitionIpv4(parts).some((ip) => isPrivateIpv4(ip));
+  if (isMappedIpv4(parts) || isNat64(parts)) return isPrivateIpv4(hextetsToIpv4(parts[6], parts[7]));
+  return !isOrdinaryGlobalUnicast(parts);
 }
 
 function stripIpv6Brackets(address: string): string {
@@ -91,36 +89,28 @@ function parseHextets(section: string): number[] | null {
   return parts.map((part) => Number.parseInt(part, 16));
 }
 
-function isPrivateIpv6Range(parts: number[]): boolean {
-  if (parts.length !== 8) return true;
-  if (parts.every((part) => part === 0)) return true;
-  if (parts.slice(0, 7).every((part) => part === 0) && parts[7] === 1) return true;
-  if ((parts[0] & 0xfe00) === 0xfc00) return true;
-  if ((parts[0] & 0xffc0) === 0xfe80) return true;
-  if ((parts[0] & 0xff00) === 0xff00) return true;
-  return parts[0] === 0x2001 && parts[1] === 0x0db8;
+/**
+ * Restrict 2000::/3 using the IANA IPv6 Special-Purpose Address Registry.
+ * Exclude all protocol assignments, even globally reachable service anycasts:
+ * those exceptions are not general-purpose web destinations.
+ */
+function isOrdinaryGlobalUnicast([first, second]: number[]): boolean {
+  if ((first & 0xe000) !== 0x2000) return false;
+  if (first === 0x2001 && second < 0x0200) return false; // 2001::/23 (includes Teredo)
+  if (first === 0x2001 && second === 0x0db8) return false; // 2001:db8::/32 documentation
+  if (first === 0x2002) return false; // 2002::/16 6to4
+  if (first === 0x3fff && second < 0x1000) return false; // 3fff::/20 documentation
+  return true;
 }
 
-function mappedIpv4(parts: number[]): number[] | null {
-  const isMapped = parts.slice(0, 5).every((part) => part === 0) && parts[5] === 0xffff;
-  return isMapped ? hextetsToIpv4(parts[6], parts[7]) : null;
+/** Match only ::ffff:0:0/96, not IPv4-translated or deprecated compatible forms. */
+function isMappedIpv4(parts: number[]): boolean {
+  return parts.slice(0, 5).every((part) => part === 0) && parts[5] === 0xffff;
 }
 
-function embeddedTransitionIpv4(parts: number[]): number[][] {
-  const embedded: number[][] = [];
-  if (isNat64(parts)) embedded.push(hextetsToIpv4(parts[6], parts[7]));
-  if (parts[0] === 0x2002) embedded.push(hextetsToIpv4(parts[1], parts[2]));
-  if (isIpv4Compatible(parts)) embedded.push(hextetsToIpv4(parts[6], parts[7]));
-  return embedded;
-}
-
+/** Support DNS64 using 64:ff9b::/96, not the local-use translation prefix. */
 function isNat64(parts: number[]): boolean {
   return parts[0] === 0x0064 && parts[1] === 0xff9b && parts.slice(2, 6).every((part) => part === 0);
-}
-
-/** Deprecated IPv4-compatible ::/96 form (::a.b.c.d) — judge the embedded IPv4. */
-function isIpv4Compatible(parts: number[]): boolean {
-  return parts.slice(0, 6).every((part) => part === 0);
 }
 
 function hextetsToIpv4(high: number, low: number): number[] {
