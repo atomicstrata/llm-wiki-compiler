@@ -36,6 +36,7 @@ const { setEnv, restore } = createEnvSnapshot([
   "MORSE_API_KEY",
   "NODECODE_API_KEY",
   "ATLARA_API_KEY",
+  "HOPSCOTCH_API_KEY",
 ]);
 
 afterEach(restore);
@@ -110,6 +111,7 @@ const CHAT_ONLY_GATEWAYS = [
   { provider: "morse", keyVar: "MORSE_API_KEY" },
   { provider: "nodecode", keyVar: "NODECODE_API_KEY" },
   { provider: "atlara", keyVar: "ATLARA_API_KEY" },
+  { provider: "hopscotch", keyVar: "HOPSCOTCH_API_KEY" },
 ] as const;
 
 for (const { provider, keyVar } of CHAT_ONLY_GATEWAYS) {
