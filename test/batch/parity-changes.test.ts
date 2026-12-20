@@ -12,6 +12,7 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { parseFrontmatter } from "../../src/utils/markdown.js";
+import { readState } from "../../src/utils/state.js";
 import { sourceNaming } from "./helpers.js";
 import { PARITY_TIMEOUT_MS, SOURCES, useParityTwin } from "./parity-fixture.js";
 
@@ -43,7 +44,17 @@ describe("batch compile parity: changes", () => {
     await twin.compileBoth(3);
     await twin.onBoth((root) => writeFile(path.join(root, "sources", "alpha.md"), sourceNaming("Alpha", "!fail")));
     await twin.compileBoth(2);
-    await twin.onBoth((root) => writeFile(path.join(root, "sources", "alpha.md"), sourceNaming("Alpha", "Shared Idea")));
+    await twin.onBoth(async (root) => {
+      expect((await readState(root)).sources["alpha.md"].hash).toBe("");
+    });
+    const recovered = sourceNaming("Alpha", "Shared Idea", "Alpha Only");
+    await twin.onBoth((root) => writeFile(path.join(root, "sources", "alpha.md"), recovered));
     await twin.compileBoth(2);
+    await twin.onBoth(async (root) => {
+      const state = await readState(root);
+      expect(state.sources["alpha.md"].hash).not.toBe("");
+      expect(state.sources["alpha.md"].concepts).toEqual(["shared-idea", "alpha-only"]);
+      expect(state.frozenSlugs ?? []).toEqual([]);
+    });
   }, PARITY_TIMEOUT_MS);
 });
