@@ -15,6 +15,7 @@ import Ajv from "ajv";
 import { afterEach, describe, expect, it } from "bun:test";
 import { PAGE_SELECTION_TOOL } from "../src/commands/page-selection.js";
 import { CONCEPT_EXTRACTION_TOOL } from "../src/compiler/prompts.js";
+import { reExtractionTool } from "../src/compiler/re-extraction.js";
 import { RULE_EXTRACTION_TOOL } from "../src/compiler/rule-prompts.js";
 import { JUDGE_TOOL } from "../src/eval/citation-support.js";
 import { CodexAgentProvider } from "../src/providers/codex-agent.js";
@@ -38,6 +39,7 @@ afterEach(async () => {
 const PRODUCTION_TOOLS: Record<string, Schema> = {
   "src/commands/page-selection.ts": PAGE_SELECTION_TOOL.input_schema,
   "src/compiler/prompts.ts": CONCEPT_EXTRACTION_TOOL.input_schema,
+  "src/compiler/re-extraction.ts": reExtractionTool.input_schema,
   "src/compiler/rule-prompts.ts": RULE_EXTRACTION_TOOL.input_schema,
   "src/eval/citation-support.ts": JUDGE_TOOL.input_schema,
 };

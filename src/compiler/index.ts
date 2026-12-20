@@ -405,7 +405,7 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   freezeFailedExtractions(draft, extractions, frozenSlugs);
   reportFrozenSlugs(frozenSlugs);
 
-  // A successful --no-pages-limit extraction that drops a prior concept hands it to reconciliation.
+  // A successful fresh extraction that drops a prior concept hands it to reconciliation.
   const reconciliationSlugs = new Set([...run.reconciliationSlugs, ...findWithdrawnConcepts(extractions)]);
 
   // Snapshot pages on disk before generation so the journal can tell which

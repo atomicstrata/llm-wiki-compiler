@@ -97,7 +97,11 @@ type IsNew = (concept: string) => boolean;
 function extraction(system: string, isNew: IsNew): string {
   const concepts = namedConcepts(conceptsLine(system));
   if (concepts.length === 0) return FAILED_EXTRACTION;
-  return JSON.stringify({ concepts: concepts.map((concept) => ({ concept, summary: `${concept} summary.`, is_new: isNew(concept), tags: [concept.split(" ")[0]!.toLowerCase()] })) });
+  const withdrawn = /^Withdrawn: (.+)$/m.exec(system)?.[1];
+  return JSON.stringify({
+    withdrawn_slugs: withdrawn ? [withdrawn] : [],
+    concepts: concepts.map((concept) => ({ concept, summary: `${concept} summary.`, is_new: isNew(concept), tags: [concept.split(" ")[0]!.toLowerCase()] })),
+  });
 }
 
 /** A page body derived from the whole prompt (its time stamps normalized: twins wrote their pages at different times). */

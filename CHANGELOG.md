@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Changed sources.** Default compilation now asks which previous concepts a
+  source no longer supports. Explicit withdrawals rebuild shared pages from the
+  remaining sources or mark pages without contributors as orphaned. Incomplete
+  answers preserve previous assignments for retry. Thanks to @BalderSKY (#342, #344).
 - **Numeric SRT captions.** Transcript ingestion now keeps lines that contain
   only digits, such as a year or score, while still removing cue numbers.
 - **CRLF orphan markers.** Compilation now marks orphaned concept pages whose

@@ -16,6 +16,13 @@ llmwiki compile
 
 Run from your project root. If `sources/` is empty or doesn't exist yet, compile will tell you to run `llmwiki ingest` first.
 
+By default, when a source changes, the compiler asks the model to identify
+which previous concepts the source no longer supports. A missing concept alone
+doesn't count as a withdrawal. Incomplete or conflicting answers preserve the
+previous assignments for retry. On a live compile, explicit withdrawals rebuild
+shared pages from the remaining sources without stale page context, and pages
+with no remaining sources become orphaned.
+
 ## Flags
 
 | Flag | Description |
@@ -48,10 +55,11 @@ generated pages still need review.
 On a non-review compile in this mode, an explicit empty result records the
 source as processed in `.llmwiki/state.json`; an unchanged source is skipped on
 the next run. Malformed or partially invalid output remains a retryable error
-and preserves previous concept assignments. If a valid result drops an
-assignment, shared pages rebuild from remaining contributors without stale page
-context, and pages with no remaining contributors become orphaned. `--review`
-continues to defer live state changes.
+and preserves previous concept assignments. Unlike the default mode, a valid
+result in this mode is exhaustive: omitting a prior concept withdraws it.
+As on ordinary compiles, withdrawals rebuild shared pages from remaining
+contributors without stale page context, and orphan pages with no remaining
+contributors. `--review` continues to defer live state changes.
 
 The selection is recorded as `pagesLimit=off` in page provenance and in the
 project's prompt-modifier digest. Adding or removing the flag on a subsequent
