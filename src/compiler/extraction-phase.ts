@@ -20,6 +20,7 @@ import {
   parseConcepts,
 } from "./prompts.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
+import { parseReExtraction, reExtractionTool } from "./re-extraction.js";
 import {
   findLateAffectedSources,
   type ExtractionResult,
@@ -133,7 +134,8 @@ export async function extractForSource(
   const chars = sourceContent.length;
   verbose(`source ${sourceFile}: ${lines} lines, ${chars} chars`);
   const existingIndex = await access.readExtractionIndex();
-  const concepts = await extractConcepts(sourceContent, existingIndex);
+  const previousConcepts = reuse.state.sources[sourceFile]?.concepts ?? [];
+  const concepts = await extractConcepts(sourceContent, existingIndex, previousConcepts);
 
   if (concepts && concepts.length > 0) {
     const names = concepts.map((c) => c.concept).join(", ");
@@ -141,28 +143,32 @@ export async function extractForSource(
   }
   return { sourceFile, sourcePath, sourceContent, concepts: concepts ?? [],
     ...(concepts === undefined ? { failed: true as const } : {}),
-    previousConcepts: reuse.state.sources[sourceFile]?.concepts ?? [] };
+    previousConcepts };
 }
 
 /**
  * Call Claude to extract concepts from a source document.
  * @param sourceContent - Full source document text.
  * @param existingIndex - Current wiki index for deduplication.
+ * @param prior - Slugs previously assigned to this source.
  * @returns Parsed array of extracted concepts.
  */
 async function extractConcepts(
   sourceContent: string,
   existingIndex: string,
+  prior: readonly string[],
 ): Promise<ExtractedConcept[] | undefined> {
-  const system = buildExtractionPrompt(sourceContent, existingIndex);
+  const previous = noPagesLimitEnabled() ? [] : prior;
+  const system = buildExtractionPrompt(sourceContent, existingIndex, previous);
   const rawOutput = await callClaude({
     purpose: "compile.extract-concepts",
     system,
     messages: [{ role: "user", content: "Extract the key concepts from this source." }],
-    tools: [CONCEPT_EXTRACTION_TOOL],
+    tools: [previous.length ? reExtractionTool : CONCEPT_EXTRACTION_TOOL],
   });
 
   if (noPagesLimitEnabled()) return parseConceptExtraction(rawOutput);
+  if (previous.length) return parseReExtraction(rawOutput, previous);
   const concepts = parseConcepts(rawOutput);
   return concepts.length > 0 ? concepts : undefined;
 }
