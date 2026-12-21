@@ -232,7 +232,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 |---|---|---|
 | `HOPSCOTCH_API_KEY` | Yes (for `hopscotch` provider) | API key for [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model` (for example `z-ai/glm-5.3`). The default model is `z-ai/glm-5.3` and `LLMWIKI_MODEL` overrides it |
 
-An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.hopscotchlabs.ai/v1/models` with the key lists the catalogue). Hopscotch has no embeddings endpoint, so embeddings need another provider.
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.hopscotchlabs.ai/v1/models` with the key lists the catalogue). The `hopscotch` provider handles chat only. Hopscotch also serves embeddings at `/v1/embeddings`: to use them, set `LLMWIKI_EMBEDDING_PROVIDER=openai`, `OPENAI_EMBEDDINGS_BASE_URL=https://api.hopscotchlabs.ai/v1`, `OPENAI_EMBEDDINGS_API_KEY` to your Hopscotch key and `LLMWIKI_EMBEDDING_MODEL` to an embedding model such as `cohere/embed-english-v3.0`.
 
 ---
 

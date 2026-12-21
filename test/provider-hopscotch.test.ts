@@ -18,8 +18,8 @@ describe("HopscotchProvider", () => {
 
   it("throws on embed() and embedBatch() with a helpful message", async () => {
     const provider = new HopscotchProvider(PROVIDER_MODELS.hopscotch, "hopscotch-test-key");
-    await expect(provider.embed("hello")).rejects.toThrow("Hopscotch provider does not support embeddings");
-    await expect(provider.embedBatch(["a", "b"])).rejects.toThrow("Hopscotch provider does not support embeddings");
+    await expect(provider.embed("hello")).rejects.toThrow("Hopscotch provider does not route embeddings");
+    await expect(provider.embedBatch(["a", "b"])).rejects.toThrow("Hopscotch provider does not route embeddings");
   });
 });
 
