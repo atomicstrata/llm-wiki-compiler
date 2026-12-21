@@ -12,31 +12,20 @@
  */
 
 import { spawn } from "child_process";
+import { networkInterfaces } from "os";
 import { startViewer } from "../viewer/server.js";
+import { normalizeAllowedHosts } from "../viewer/host-policy.js";
+import { buildReadyUrls } from "../viewer/ready-urls.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
-
-/**
- * Bind hosts that listen on every interface. We reject these in v1
- * because the Host / Origin / Sec-Fetch-Site checks in the server are
- * built around a single canonical bind address; a wildcard bind would
- * mean any reachable interface's IP serves as a valid Host, which
- * defeats the DNS-rebind protection. A future PR can add a real
- * allowed-host model; for now, fail closed with a clear CLI error.
- */
-const WILDCARD_HOSTS = new Set([
-  "0.0.0.0",
-  "::",
-  "0:0:0:0:0:0:0:0",
-  "0000:0000:0000:0000:0000:0000:0000:0000",
-  "*",
-]);
 
 /** Parsed CLI options. */
 interface ViewCommandOptions {
   port?: string | number;
   host?: string;
   allowLan?: boolean;
+  /** Repeatable `--allowed-host`: exact hostnames accepted on a wildcard bind. */
+  allowedHost?: string[];
   open?: boolean;
 }
 
@@ -47,12 +36,13 @@ interface ViewCommandOptions {
  * handler closes the server.
  */
 export default async function viewCommand(options: ViewCommandOptions): Promise<void> {
-  const { host, port } = resolveBindConfig(options);
+  const { host, port, allowedHosts } = resolveBindConfig(options);
   const root = process.cwd();
-  const handle = await startViewer({ root, host, port, workflowJourneys: false });
-  const url = buildReadyUrl(handle.host, handle.port);
-  process.stdout.write(`Viewer ready at ${url}\n`);
-  if (options.open) openInBrowser(url);
+  const handle = await startViewer({ root, host, port, allowedHosts, workflowJourneys: false });
+  const urls = buildReadyUrls(handle, networkInterfaces());
+  process.stdout.write(`Viewer ready at ${urls.primary}\n`);
+  for (const line of urls.additional) process.stdout.write(`${line}\n`);
+  if (options.open) openInBrowser(urls.primary);
   registerShutdown(handle.close);
 }
 
@@ -76,13 +66,31 @@ function openInBrowser(url: string): void {
  * Apply the spec's host/port symmetry: `--allow-lan` and `--host`
  * together unlock non-loopback bind; either alone is a fatal error.
  */
-export function resolveBindConfig(options: ViewCommandOptions): { host: string; port: number } {
+export function resolveBindConfig(
+  options: ViewCommandOptions,
+): { host: string; port: number; allowedHosts: string[] } {
   const hostFlag = typeof options.host === "string" && options.host.length > 0;
   const allowLan = options.allowLan === true;
+  const allowedHosts = normalizeAllowedHosts(options.allowedHost ?? []);
+  assertAllowedHostsAllowLan(allowedHosts, allowLan);
   assertHostAllowLanSymmetry(hostFlag, allowLan);
   const host = hostFlag ? (options.host as string) : LOOPBACK_HOST;
-  assertHostNotWildcard(host);
-  return { host, port: parsePort(options.port) };
+  assertHostIsAddress(host);
+  return { host, port: parsePort(options.port), allowedHosts };
+}
+
+/** Named hosts widen who may reach the viewer, so they need the same explicit opt-in as `--host`. */
+function assertAllowedHostsAllowLan(allowedHosts: readonly string[], allowLan: boolean): void {
+  if (allowedHosts.length === 0 || allowLan) return;
+  throw new Error(
+    "Privacy gate: --allowed-host requires --allow-lan (and a wildcard --host such as 0.0.0.0).",
+  );
+}
+
+/** `*` is not an address the OS can bind; point at the real wildcard spellings instead of a bind failure. */
+function assertHostIsAddress(host: string): void {
+  if (host !== "*") return;
+  throw new Error("--host * is not a valid address. Use 0.0.0.0 (IPv4) or :: (dual-stack) to listen on every interface.");
 }
 
 /** Reject `--host` and `--allow-lan` being supplied independently. */
@@ -92,27 +100,6 @@ function assertHostAllowLanSymmetry(hostFlag: boolean, allowLan: boolean): void 
     "Privacy gate: --host and --allow-lan must be supplied together. " +
       "Use both to bind beyond loopback, or neither to keep the viewer on 127.0.0.1.",
   );
-}
-
-/** Reject wildcard binds that would defeat DNS-rebind protection. */
-function assertHostNotWildcard(host: string): void {
-  if (!WILDCARD_HOSTS.has(host)) return;
-  throw new Error(
-    `--host ${host} is not supported: wildcard binds defeat the viewer's DNS-rebind protection. ` +
-      "Use a specific interface IP (e.g. 192.168.1.10) instead.",
-  );
-}
-
-/**
- * Build the readiness-line URL. IPv6 literal hosts must be bracketed
- * (`http://[::1]:PORT/`) per RFC 3986 — bare `http://::1:PORT/` is a
- * malformed URL and won't open in a browser. Heuristic for "literal
- * IPv6": a colon in the host portion (domain names + IPv4 dotted
- * quads never contain `:`).
- */
-function buildReadyUrl(host: string, port: number): string {
-  if (host.includes(":")) return `http://[${host}]:${port}`;
-  return `http://${host}:${port}`;
 }
 
 /** Coerce the optional --port string into a non-negative integer. */

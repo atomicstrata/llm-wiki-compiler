@@ -104,6 +104,9 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "runcrate",
   "morse",
   "worldrouter",
+  "nodecode",
+  "atlara",
+  "hopscotch",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -144,6 +147,15 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // compile's extraction pass forces a tool call; this default supports it.
   // The ":value-lite" suffix selects one of WorldRouter's pricing routes.
   worldrouter: "claude-sonnet-4-6:value-lite",
+  // Nodecode's Cyber v1 model supports a 1M context window and tool calls
+  // required by compile's extraction pass.
+  nodecode: "nodecode-cyber-v1",
+  // Atlara's default is a low-cost model with tool calls, which compile's
+  // extraction pass needs; model ids are case-sensitive.
+  atlara: "DeepSeek-V4.1-Flash",
+  // Hopscotch ids are pinned `provider/model`; this default supports the tool
+  // calls compile's extraction pass needs.
+  hopscotch: "z-ai/glm-5.3",
 };
 
 /** Default Ollama API base URL. */
@@ -169,6 +181,14 @@ export const MORSE_BASE_URL = "https://inference.trymorse.ai/v1";
 
 /** WorldRouter OpenAI-compatible API base URL. */
 export const WORLDROUTER_BASE_URL = "https://inference-api.worldrouter.ai/v1";
+/** Nodecode OpenAI-compatible API base URL. */
+export const NODECODE_BASE_URL = "https://api.nodecode.ai/v1";
+
+/** Atlara OpenAI-compatible API base URL. */
+export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
+
+/** Hopscotch OpenAI-compatible API base URL. */
+export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).
@@ -207,7 +227,7 @@ export const LOCK_FILE = ".llmwiki/lock";
  * Resource cap on the lock leaf (`.llmwiki/lock`). The leaf holds ONLY a decimal
  * `process.pid` (a handful of bytes), so 64 bytes is far above any legitimate
  * content yet bounds the read. `.llmwiki` is local/sync-controllable, so a planted
- * symlinked or oversized leaf would otherwise let {@link isLockStale}'s read slurp
+ * symlinked or oversized leaf would otherwise let {@link lockHolderState}'s read slurp
  * an unbounded symlink target into memory before parsing — a PID-parse oracle + a
  * local DoS. The hardened reader caps the read at this bound and treats an oversized
  * (or non-regular / symlinked) leaf as unreadable → stale.

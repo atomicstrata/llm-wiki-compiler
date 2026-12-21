@@ -41,15 +41,15 @@ Install the `llm-wiki-compiler` package globally. The package registers the `llm
 npm install -g llm-wiki-compiler
 ```
 
-### Upgrading to 1.5.0
+### Upgrading to 1.6.0
 
-The command above installs the stable `1.5.0` release from the npm `latest` dist-tag. To pin it, install it by exact version:
+To install `1.6.0` and its pinned supporting packages, use its exact version:
 
 ```bash
-npm install -g llm-wiki-compiler@1.5.0
+npm install -g llm-wiki-compiler@1.6.0
 ```
 
-`1.5.0` separates wiki behavior from local file I/O, adds the [Converse gateway provider](/configuration/providers), the [`--no-pages-limit`](/cli/compile) extraction mode, and viewer refresh with `LLMWIKI_VIEW_PORT`, and fixes several compile, MCP and freshness issues. Existing projects open without a migration or new setting: the directory layout, file formats and defaults are unchanged. Back up a wiki you care about before upgrading. See the [upgrade notes](/guides/sdk-upgrade) for details.
+`1.6.0` adds optional [expected-scale layouts and a catalog](/cli/scale), [`llmwiki serve --http`](/cli/serve), [`llmwiki proof`](/cli/proof), the Runcrate and Morse [providers](/configuration/providers), PDF-aware web ingest, and a faster CLI. Existing projects open without a migration or new setting. Ingest, SDK source delete and `schema init` now take the project lock, and ingest refuses blank PDFs, binary bodies and login-prompt pages instead of saving them. Back up a wiki you care about before upgrading. See the [upgrade notes](/guides/sdk-upgrade) for details.
 
 Verify the installation:
 

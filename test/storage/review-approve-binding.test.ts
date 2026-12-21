@@ -194,7 +194,7 @@ function memorySteps(held: Held, drained: string[][] = []): ReviewApproveSteps {
     plan: (input) => planPageMutationFrom(io, input),
     applyPlanned: (root, planned) => applyApprovedMutationsLockedFrom(ports, root, planned),
     finalize: (root, approved) => finalizeReviewApprovalsWith(tail, root, approved),
-    deleteCandidate: async (_root, id) => held.files.delete(record(id)), // FAKE: custody-aware deletion
+    prepareDeletion: async (_root, id) => async () => held.files.delete(record(id)), // FAKE: custody-aware deletion
   };
 }
 
@@ -242,7 +242,7 @@ describe("approval's authority order and tail failure over recorded collaborator
     plan: async () => { log.push("plan"); return { planned: [{ kind: "page" }], decision: "allow", checks: [] } as never; },
     applyPlanned: async () => { log.push("apply"); },
     finalize: async () => { log.push("finalize"); },
-    deleteCandidate: async () => { log.push("delete"); },
+    prepareDeletion: async () => async () => { log.push("delete"); },
     ...overrides,
   });
   /** One approval: the calls made, the exit code, and the outcome. */
@@ -269,6 +269,13 @@ describe("approval's authority order and tail failure over recorded collaborator
     ]);
   });
 
+  it("stops before planning or applying a page if candidate custody fails", async () => {
+    const result = await run(base, (log) => ({
+      prepareDeletion: async () => { log.push("custody"); throw new Error("invalid candidate identity"); },
+    }));
+    expect(result).toEqual([["read", "target", "access", "publication", "custody"], 0, "invalid candidate identity"]);
+  });
+
   it("A4 writes then finalizes then deletes; a failing tail propagates and leaves the candidate undeleted", async () => {
     expect([
       await run(base),
@@ -285,7 +292,7 @@ describe("the bound approval reaches no root collaborator for its writes", () =>
   const spyAll = () => [
     vi.spyOn(targetPrecondition, "targetUnchangedSincePropose"), vi.spyOn(custody, "assertCandidateMutationAccess"),
     vi.spyOn(publication, "checkCandidatePublication"), vi.spyOn(planner, "planPageMutation"), vi.spyOn(executor, "applyApprovedMutationsLocked"),
-    vi.spyOn(reviewFinalize, "finalizeReviewApprovals"), vi.spyOn(candidates, "deleteCandidate"), vi.spyOn(state, "readState"), vi.spyOn(state, "writeState"),
+    vi.spyOn(reviewFinalize, "finalizeReviewApprovals"), vi.spyOn(candidates, "prepareCandidateDeletion"), vi.spyOn(state, "readState"), vi.spyOn(state, "writeState"),
     vi.spyOn(resolver, "resolveAndApplyLinks"), vi.spyOn(repair, "repairAndApplyLinks"), vi.spyOn(indexgen, "generateIndex"), vi.spyOn(obsidian, "generateMOC"),
     vi.spyOn(embeddingsRefresh, "refreshEmbeddingsDrainingPending"),
   ];

@@ -18,6 +18,9 @@ import { buildPagePrompt } from "./prompts.js";
 import { addObsidianMeta } from "./obsidian.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
 import { normalizeCitationsInBody } from "./citation-normalize.js";
+import { pagesFromLinkTargets } from "./link-targets.js";
+import { canonicalizeWikilinksByFilename } from "../wiki/canonicalize-wikilinks.js";
+import * as output from "../utils/output.js";
 import type { SchemaConfig } from "../schema/index.js";
 import type { ExtractedConcept } from "../utils/types.js";
 
@@ -69,16 +72,35 @@ export async function renderMergedPageContent(
     ],
   });
 
-  const pageBody = normalizeCitationsInBody(
+  const pageBody = canonicalizeGeneratedLinks(normalizeCitationsInBody(
     rawPageBody,
     entry.sourceFiles,
     entry.combinedContent,
     entry.rebuild === true,
-  );
+  ), entry);
 
   const frontmatter = buildMergedFrontmatter(entry, existingPage, schema);
   reportContradictionWarnings(entry.concept.concept, entry.concept);
   return `${frontmatter}\n\n${pageBody}\n`;
+}
+
+/**
+ * Name each link's page by its filename so Obsidian resolves it, against the
+ * pages this compile offered the model: this compile's concepts and the
+ * existing concept pages, capped as the prompt's list is. That list is not
+ * the full inventory, so a link is rewritten only when its slug equals a
+ * listed filename (never by title or alias). A link the list cannot resolve
+ * stays as written for the repair pass; an ambiguous one is reported. Pages
+ * already on disk are never rewritten here.
+ */
+function canonicalizeGeneratedLinks(body: string, entry: RenderableConcept): string {
+  if (!entry.linkTargets?.length) return body;
+  const { markdown, diagnostics } = canonicalizeWikilinksByFilename(body, pagesFromLinkTargets(entry.linkTargets));
+  for (const { target, line, reason } of diagnostics) {
+    if (reason !== "ambiguous") continue;
+    output.status("⚠", output.warn(`${entry.slug}: [[${target}]] (line ${line}) names more than one page; left as written`));
+  }
+  return markdown;
 }
 
 /**

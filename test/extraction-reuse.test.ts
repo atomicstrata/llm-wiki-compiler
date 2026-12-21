@@ -60,7 +60,7 @@ describe("unchanged extraction reuse", () => {
   it("updates a dropped assignment using its remaining cached owner", async () => {
     const provider = await seed();
     const beta = (await readState(ctx.dir)).sources["beta.md"];
-    provider.toolCall.mockResolvedValue(JSON.stringify({ concepts: [
+    provider.toolCall.mockResolvedValue(JSON.stringify({ withdrawn_slugs: ["shared"], concepts: [
       { concept: "Alpha", summary: "Changed scope", is_new: false },
     ] }));
     await writeFile(path.join(ctx.dir, "sources/alpha.md"), "# Alpha\n\nAlpha now covers only its private subject.");

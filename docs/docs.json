@@ -43,6 +43,7 @@
           {
             "group": "CLI Reference",
             "pages": [
+              "cli/proof",
               "cli/ingest",
               "cli/compile",
               "cli/rm",

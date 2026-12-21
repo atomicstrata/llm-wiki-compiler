@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { ServerResponse } from "http";
-import http from "http";
+import { getWithHeaders } from "./fixtures/viewer-fetch.js";
 import { startViewerServer } from "../src/viewer/server.js";
 import type { ViewerSnapshot } from "../src/viewer/types.js";
 
@@ -34,17 +34,9 @@ async function start(host = "127.0.0.1") {
 
 const ROUTES = ["/api/artifact?ref=x", "/api/artifact/content?ref=x", "/api/source/x", "/api/source/x/content"];
 
-/** Node's raw client permits the bind Host header that fetch discards. */
+/** Request a wildcard-bound viewer through loopback with the Host its policy accepts (the connection's own address). */
 function fetchLan(port: number): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = http.get({ host: "127.0.0.1", port, path: "/api/artifact/content", headers: { Host: `0.0.0.0:${port}` } }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => { body += chunk; });
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
-    });
-    req.on("error", reject);
-  });
+  return getWithHeaders("127.0.0.1", port, "/api/artifact/content", { Host: `127.0.0.1:${port}` });
 }
 
 describe("resource transport boundary", () => {

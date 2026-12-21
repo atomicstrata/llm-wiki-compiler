@@ -78,10 +78,10 @@ describe("content HTTP API", () => {
   });
 });
 
-/** Match the LAN bind's required Host header without relying on fetch overriding it. */
+/** Reach a wildcard bind through loopback with the Host its policy accepts (the connection's own address). */
 function lanRequest(port: number, pathname: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
-    http.get({ host: "127.0.0.1", port, path: pathname, headers: { Host: `0.0.0.0:${port}` } }, (res) => {
+    http.get({ host: "127.0.0.1", port, path: pathname, headers: { Host: `127.0.0.1:${port}` } }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk) => { body += chunk; });

@@ -77,13 +77,14 @@ import path from "node:path";
 import { atomicWrite, atomicWriteNoReplace } from "../utils/atomic-write.js";
 import {
   openConfinedLeaf, readConfinedLeaf, readConfinedLeafBuffer,
-  type CappedLeafRead, type CappedLeafReadBuffer, type ReadLeafOptions,
+  type CappedLeafRead, type CappedLeafReadBuffer, type ConfirmedLeafOpen, type ReadLeafOptions,
 } from "../utils/confined-read.js";
 import { openFileNoFollow } from "../utils/no-follow-open.js";
 import {
   captureCandidateDirectoryBinding,
   type CandidateDirectoryBinding,
   type CandidateDirectoryIdentity,
+  diskIdentity,
 } from "./disk-record-directory.js";
 
 /** A guarded leaf read's outcome. Refusals are values, never typed errors. */
@@ -242,19 +243,18 @@ async function handleStillBound(
   leaf: string,
   fileIdentity: CandidateDirectoryIdentity,
 ): Promise<boolean> {
-  const [opened, current] = await Promise.all([handle.stat(), lstat(leaf)]);
-  return opened.isFile() && sameIdentity(opened, fileIdentity) &&
-    sameIdentity(current, fileIdentity);
+  const [opened, current] = await Promise.all([handle.stat({ bigint: true }), lstat(leaf, { bigint: true })]);
+  return opened.isFile() && sameIdentity(diskIdentity(opened), fileIdentity) &&
+    sameIdentity(diskIdentity(current), fileIdentity);
 }
 
 /** Read and rebind one already confinement-proved leaf handle; the handle is always closed. */
 async function consumeConfirmedLeaf(
   request: GuardedLeafReadRequest,
-  opened: Extract<Awaited<ReturnType<typeof openConfinedLeaf>>, { kind: "confirmed" }>,
+  opened: ConfirmedLeafOpen,
 ): Promise<GuardedLeafRead> {
   try {
-    const info = await opened.handle.stat();
-    const identity = { dev: info.dev, ino: info.ino };
+    const identity = diskIdentity(await opened.handle.stat({ bigint: true }));
     const bytes = await readExactHandle(opened.handle, opened.size);
     const leafBound = await handleStillBound(opened.handle, request.leaf, identity).catch(() => false);
     const parentsBound = await directoryStillBound(request.root, request.store) &&
@@ -347,8 +347,7 @@ async function openMoveSource(request: GuardedLeafMoveRequest): Promise<FileHand
   }
   let accepted = false;
   try {
-    const info = await opened.handle.stat();
-    const identity = { dev: info.dev, ino: info.ino };
+    const identity = diskIdentity(await opened.handle.stat({ bigint: true }));
     const bytes = await readExactHandle(opened.handle, opened.size);
     const read: GuardedLeafRead = bytes
       ? { kind: "ok", bytes, fileIdentity: identity }

@@ -14,7 +14,7 @@
  *
  * ATOMICITY (scope — do not over-promise). Only the PAGE BYTE-WRITE is journalled
  * and atomic (via the planner/executor batch). The post-write tail —
- * source-state persist, index/MOC/embeddings refresh, and `deleteCandidate` —
+ * source-state persist, index/MOC/embeddings refresh, and candidate cleanup —
  * runs under the SAME lock but is NOT part of the journal batch: it is
  * best-effort and IDEMPOTENT / re-derivable. A crash anywhere in the tail leaves
  * the page written but the candidate possibly un-cleared; recovery is simply
@@ -30,8 +30,7 @@
  * that stay root-bound; the planner, the executor, the review tail and the
  * candidate deletion are the write collaborators. The root
  * {@link reviewApproveCommand} path passes {@link localReviewApproveSteps}, which
- * call the incumbents at call time with exactly their old arguments, so every
- * module spy and mock on them still intercepts. The body keeps every decision:
+ * bind cleanup to the reviewed file before publication. The body keeps every decision:
  * the order read → connector pin → target → store access → publication → typed
  * or default write → tail → delete, every refusal message and `process.exitCode`,
  * the default-page validation, the answer-plan check, and deletion ONLY after
@@ -58,7 +57,7 @@ import {
   ArtifactPreconditionUnmetError,
   ArtifactPreconditionUnverifiableError,
 } from "../artifacts/enforce-precondition.js";
-import { deleteCandidate } from "../compiler/candidates.js";
+import { prepareCandidateDeletion } from "../compiler/candidates.js";
 import {
   assertCandidateMutationAccess,
   CandidateCustodyUnavailableError,
@@ -98,11 +97,11 @@ export interface ReviewApproveSteps {
   applyPlanned(root: string, planned: PagePlannedMutation[]): Promise<unknown>;
   /** The review tail. Local: `finalizeReviewApprovals(root, candidates)`. */
   finalize(root: string, candidates: ReviewCandidate[]): Promise<void>;
-  /** Candidate deletion with custody. Local: `deleteCandidate(root, id)`. */
-  deleteCandidate(root: string, id: string): Promise<unknown>;
+  /** Validate custody now and return cleanup for that exact record. */
+  prepareDeletion(root: string, id: string, candidate: ReviewCandidate): Promise<() => Promise<unknown>>;
 }
 
-/** LOCAL. The incumbent collaborators, called at call time with their old arguments; frozen. In no package index. */
+/** Local disk operations for single-candidate approval; not exported by a package index. */
 const localReviewApproveSteps: ReviewApproveSteps = Object.freeze({
   readCandidate: (root: string, id: string) => readCandidateUnderLock(root, id),
   targetUnchanged: (root: string, candidate: ReviewCandidate) => targetUnchangedSincePropose(root, candidate),
@@ -112,7 +111,7 @@ const localReviewApproveSteps: ReviewApproveSteps = Object.freeze({
   plan: (input: PlanPageInput) => planPageMutation(input),
   applyPlanned: (root: string, planned: PagePlannedMutation[]) => applyApprovedMutationsLocked(root, planned),
   finalize: (root: string, candidates: ReviewCandidate[]) => finalizeReviewApprovals(root, candidates),
-  deleteCandidate: (root: string, id: string) => deleteCandidate(root, id),
+  prepareDeletion: (root: string, id: string, candidate: ReviewCandidate) => prepareCandidateDeletion(root, id, candidate),
 });
 
 /** Approve a pending candidate by promoting its body into wiki/concepts/. */
@@ -171,12 +170,13 @@ export async function approveUnderLockWith(
   if (!(await candidateNamespacesPermitApproval(steps, root, id))) return;
 
   if (!await steps.checkPublication(root, candidate)) return;
+  const clearCandidate = await steps.prepareDeletion(root, id, candidate);
   const pagePath = await routeApprovedPageWrite(steps, root, candidate, id);
   if (!pagePath) return;
   output.status("+", output.success(`Approved → ${output.source(pagePath)}`));
 
   await steps.finalize(root, [candidate]);
-  await steps.deleteCandidate(root, id);
+  await clearCandidate();
   output.status("✓", output.dim(`Candidate ${id} cleared.`));
 }
 

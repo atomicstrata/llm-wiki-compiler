@@ -191,7 +191,7 @@ export async function orphanPage(
   const { meta } = parseFrontmatter(content);
   if (meta.orphaned === true) return null;
 
-  const updated = content.replace("---\n", "---\norphaned: true\n");
+  const updated = content.replace(/^---(\r?\n)/, "---$1orphaned: true$1");
   output.status("⚠", output.warn(`Orphaned: ${slug}.md (${reason})`));
   return { namespace: "concepts", slug, body: updated };
 }

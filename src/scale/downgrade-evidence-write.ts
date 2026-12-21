@@ -13,7 +13,7 @@
  * under its lock; it does not recover the stopped attempt's exact bytes, of
  * which only the shared, never-published prefix is known.
  */
-import { constants, type BigIntStats, type Stats } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { lstat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -95,13 +95,13 @@ function matchesExpected(body: Buffer, content: Buffer, links: bigint): boolean 
 }
 
 /** Unlink only the proved alias after syncing the original link, then require the same sole inode. */
-async function settleExisting(file: string, binding: ParentBinding, handle: FileHandle, expected: BigIntStats, stat: Stats): Promise<void> {
+async function settleExisting(file: string, binding: ParentBinding, handle: FileHandle, expected: BigIntStats): Promise<void> {
   const dir = path.dirname(file);
   await handle.sync();
   await fsyncDirectoryChain(dir, binding);
   await assertNames(file, binding, expected);
   if (expected.nlink === 1n) return;
-  await removeCommittedTemp(durableTempPath(file), binding, stat);
+  await removeCommittedTemp(durableTempPath(file), binding, expected);
   const settled = await handle.stat({ bigint: true });
   if (settled.dev !== expected.dev || settled.ino !== expected.ino || settled.nlink !== 1n
       || settled.size !== expected.size || settled.mode !== expected.mode || settled.mtimeNs !== expected.mtimeNs) {
@@ -125,8 +125,7 @@ async function checkpointExisting(leaf: EvidenceLeaf, file: string, content: Buf
     const body = await readExactLength(handle, expected, leaf.maxBytes);
     if (!matchesExpected(body, content, expected.nlink)) throw new Error("published bytes do not match this scale-down's evidence");
     await assertNames(file, binding, expected);
-    // The low-level unlink helper takes Stats. The full-width checks above bind the same live handle and names.
-    await settleExisting(file, binding, handle, expected, await handle.stat());
+    await settleExisting(file, binding, handle, expected);
   } finally {
     await handle.close();
   }
@@ -171,7 +170,7 @@ async function replayReady(leaf: EvidenceLeaf, file: string, content: Buffer): P
     await handle.sync();
     await fsyncDirectoryChain(dir, binding);
     await assertReady(file, binding, ready);
-    if (ready.nlink === 2n) await removeCommittedTemp(durableWritingPath(file), binding, await handle.stat());
+    if (ready.nlink === 2n) await removeCommittedTemp(durableWritingPath(file), binding, ready);
     const sole = await handle.stat({ bigint: true });
     if (sole.nlink !== 1n || !sameModeAndContentStamp(sole, ready)) {
       throw new Error("ready inode changed before publication");
@@ -182,7 +181,7 @@ async function replayReady(leaf: EvidenceLeaf, file: string, content: Buffer): P
     if (linked.nlink !== 2n || !sameModeAndContentStamp(linked, ready)) {
       throw new Error("ready inode changed during publication");
     }
-    await settleExisting(file, binding, handle, linked, await handle.stat());
+    await settleExisting(file, binding, handle, linked);
   } finally {
     await handle.close();
   }
@@ -210,8 +209,7 @@ async function discardWritingPrefix(leaf: EvidenceLeaf, file: string, content: B
     const body = await readExactLength(handle, scratch, content.length);
     if (!content.subarray(0, body.length).equals(body)) throw new Error("writing scratch bytes are not a prefix of this scale-down's evidence");
     await assertWritingOnly(file, binding, scratch);
-    // The low-level unlink helper takes Stats. The full-width checks above bind the same live handle and name.
-    await removeCommittedTemp(writingPath, binding, await handle.stat());
+    await removeCommittedTemp(writingPath, binding, scratch);
     await fsyncDirectoryChain(dir, binding);
   } finally {
     await handle.close();

@@ -136,6 +136,9 @@ const PUBLIC_RUNTIME_EXPORTS: Readonly<Record<string, string>> = {
   // product operator entry starts the viewer with an injected live projection provider
   // WITHOUT deep-importing snapshot building. Generic: no product vocabulary in core.
   startViewer: "function",
+  // The pure wikilink canonicalizer and the version of its rules.
+  canonicalizeWikilinks: "function",
+  CANONICALIZE_WIKILINKS_ALGORITHM_VERSION: "number",
   startWorkflowLocked: "function",
   transitionLifecycle: "function",
   verifierImplementationDigest: "function",

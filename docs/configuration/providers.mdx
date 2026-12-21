@@ -35,6 +35,12 @@ Set either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` - either one satisfies 
 
 `ANTHROPIC_BASE_URL` accepts any valid HTTP or HTTPS URL. Claude-style path endpoints such as `https://api.example.com/coding/` are supported; trailing slashes are normalized automatically.
 
+Structured calls force a tool call by default. Some models reject forced tool
+selection with HTTP 400 (`tool_choice: type "tool" and "any" are not supported
+for this model`), for example Claude Sonnet 5.5. For those, set
+`LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto`. Extraction still fails unless the model
+calls the requested tool; a text-only reply is an error.
+
 **Example**
 
 ```bash
@@ -584,6 +590,108 @@ WorldRouter embeddings are not wired up in llmwiki, so the provider fails closed
 
 ```bash
 export LLMWIKI_PROVIDER=worldrouter
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
+  <Tab title="Nodecode">
+
+The `nodecode` provider routes chat and tool calls through [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that Foresight Labs operates the service in the EU with memory-only zero data retention and a 1M-token context window on `nodecode-cyber-v1`. These are the provider's claims, not guarantees verified by llmwiki.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `nodecode` |
+| `NODECODE_API_KEY` | Yes | Your Nodecode API key (`sk-nc-...`) |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `nodecode-cyber-v1`; must be a model that supports tool calls |
+
+**Setup**
+
+Nodecode does not expose an embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=nodecode
+export NODECODE_API_KEY=sk-nc-...
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+Nodecode does not expose an embeddings endpoint, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Nodecode for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=nodecode
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
+  <Tab title="Atlara">
+
+The `atlara` provider sends chat and tool calls to [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1`. Prompts and source excerpts sent to the model leave your machine. This integration does not connect to the Atlara desktop app or run a model locally. API docs: [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs).
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `atlara` |
+| `ATLARA_API_KEY` | Yes | Your Atlara API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `DeepSeek-V4.1-Flash`; must be a model that supports tool calls |
+
+**Setup**
+
+Embeddings are not wired up for Atlara in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=atlara
+export ATLARA_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+Atlara embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Atlara for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=atlara
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
+  <Tab title="Hopscotch">
+
+The `hopscotch` provider sends chat and tool calls to [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model`, such as `z-ai/glm-5.3` or `anthropic/claude-sonnet-5-5`.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `hopscotch` |
+| `HOPSCOTCH_API_KEY` | Yes | Your Hopscotch API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `z-ai/glm-5.3`; must be a model that supports tool calls |
+
+**Setup**
+
+Hopscotch has no embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=hopscotch
+export HOPSCOTCH_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Hopscotch for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=hopscotch
 export LLMWIKI_EMBEDDING_PROVIDER=openai
 export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```

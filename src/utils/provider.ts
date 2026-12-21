@@ -33,6 +33,9 @@ import {
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
 import { WorldRouterProvider } from "../providers/worldrouter.js";
+import { NodecodeProvider } from "../providers/nodecode.js";
+import { AtlaraProvider } from "../providers/atlara.js";
+import { HopscotchProvider } from "../providers/hopscotch.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -134,6 +137,12 @@ export function buildProvider(providerName: string): LLMProvider {
       return getMorseProvider();
     case "worldrouter":
       return getWorldRouterProvider();
+    case "nodecode":
+      return getNodecodeProvider();
+    case "atlara":
+      return getAtlaraProvider();
+    case "hopscotch":
+      return getHopscotchProvider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -193,7 +202,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -282,6 +291,42 @@ function getWorldRouterProvider(): WorldRouterProvider {
   return new WorldRouterProvider(getModelForProvider("worldrouter"), apiKey);
 }
 
+/** Build the Nodecode chat client with the same nonblank-key rule as the guard. */
+function getNodecodeProvider(): NodecodeProvider {
+  const apiKey = readOptionalEnv("NODECODE_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Nodecode provider requires NODECODE_API_KEY environment variable.\n" +
+      "  Set it with: export NODECODE_API_KEY=your_key",
+    );
+  }
+  return new NodecodeProvider(getModelForProvider("nodecode"), apiKey);
+}
+
+/** Build the Atlara chat client with the same nonblank-key rule as the guard. */
+function getAtlaraProvider(): AtlaraProvider {
+  const apiKey = readOptionalEnv("ATLARA_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Atlara provider requires ATLARA_API_KEY environment variable.\n" +
+      "  Set it with: export ATLARA_API_KEY=your_key",
+    );
+  }
+  return new AtlaraProvider(getModelForProvider("atlara"), apiKey);
+}
+
+/** Build the Hopscotch chat client with the same nonblank-key rule as the guard. */
+function getHopscotchProvider(): HopscotchProvider {
+  const apiKey = readOptionalEnv("HOPSCOTCH_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "Hopscotch provider requires HOPSCOTCH_API_KEY environment variable.\n" +
+      "  Set it with: export HOPSCOTCH_API_KEY=your_key",
+    );
+  }
+  return new HopscotchProvider(getModelForProvider("hopscotch"), apiKey);
+}
+
 function getAnthropicProvider(): AnthropicProvider {
   const model = resolveAnthropicModelFromEnv() ?? PROVIDER_MODELS.anthropic;
   const baseURL = resolveAnthropicBaseURLFromEnv();
@@ -347,6 +392,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
   );
 }

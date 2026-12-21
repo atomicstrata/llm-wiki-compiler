@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `worldrouter`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `worldrouter`, `nodecode`, `atlara`, `hopscotch`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -73,6 +73,7 @@ An index built before llmwiki recorded the endpoint carries only its model name,
 | `ANTHROPIC_API_KEY` | One of the two | Standard Anthropic API key |
 | `ANTHROPIC_AUTH_TOKEN` | One of the two | Alternative auth token accepted by Anthropic-compatible gateways |
 | `ANTHROPIC_BASE_URL` | No | Custom base URL for proxies or alternate Claude endpoints. Accepts HTTP(S) URLs including Claude-style path endpoints |
+| `LLMWIKI_ANTHROPIC_TOOL_CHOICE` | No | `any` (default) or `auto`. Set `auto` for models that reject forced tool selection, such as Claude Sonnet 5.5 |
 
 Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - you do not need both. If neither is set in your environment or `.env`, llmwiki attempts to read these values from `~/.claude/settings.json`.
 
@@ -211,6 +212,36 @@ An override must be a model that supports forced tool calls, because `compile` e
 | `MORSE_API_KEY` | Yes (for `morse` provider) | API key for [Morse](https://trymorse.ai/inference?src=gh-llm-wiki-compiler), a private inference API with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models. The default model is `z-ai/glm-5.3-flash-uncensored` and `LLMWIKI_MODEL` overrides it |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://inference.trymorse.ai/v1/models` lists the catalogue). Embeddings are not wired up for this provider.
+
+---
+
+## Nodecode
+
+| Variable | Required | Description |
+|---|---|---|
+| `NODECODE_API_KEY` | Yes (for `nodecode` provider) | API key (`sk-nc-...`) for [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that it provides memory-only zero data retention; llmwiki has not verified that claim. The default model is `nodecode-cyber-v1` and `LLMWIKI_MODEL` overrides it |
+
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.nodecode.ai/v1/models` lists the available models). Nodecode does not expose an embeddings endpoint.
+
+---
+
+## Atlara
+
+| Variable | Required | Description |
+|---|---|---|
+| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). Chat and tool calls send prompts and source excerpts to that service, not a local desktop app. The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
+
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.atlara.ai/v1/models` lists the catalogue; ids are case-sensitive). Embeddings are not wired up for this provider.
+
+---
+
+## Hopscotch
+
+| Variable | Required | Description |
+|---|---|---|
+| `HOPSCOTCH_API_KEY` | Yes (for `hopscotch` provider) | API key for [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model` (for example `z-ai/glm-5.3`). The default model is `z-ai/glm-5.3` and `LLMWIKI_MODEL` overrides it |
+
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.hopscotchlabs.ai/v1/models` with the key lists the catalogue). Hopscotch has no embeddings endpoint, so embeddings need another provider.
 
 ---
 

@@ -6,6 +6,7 @@
 import type { BedrockRuntimeServiceException, ConverseCommandInput, TokenUsage, ToolInputSchema } from "@aws-sdk/client-bedrock-runtime";
 import type { LLMMessage, LLMProvider, LLMTool } from "../utils/provider.js";
 import { normalizeUsage, recordUsage, usageEnabled } from "./usage.js";
+import { resolveToolChoice, type ToolChoiceMode } from "./tool-choice.js";
 
 const REQUEST_TIMEOUT_MS = 600_000;
 /** Node timers overflow above this and fire at once, aborting every request. */
@@ -18,7 +19,7 @@ export interface ConverseSettings {
   baseURL: string;
   apiKey: string;
   requestTimeoutMs: number;
-  toolChoice: "any" | "auto";
+  toolChoice: ToolChoiceMode;
 }
 
 /** Resolve the explicitly selected model without reading credentials. */
@@ -33,7 +34,7 @@ export function resolveConverseSettings(): ConverseSettings {
     baseURL: validateEndpoint(requiredSetting("LLMWIKI_CONVERSE_BASE_URL")),
     apiKey: requiredSetting("LLMWIKI_CONVERSE_API_KEY"),
     requestTimeoutMs: resolveRequestTimeout(),
-    toolChoice: resolveToolChoice(),
+    toolChoice: resolveToolChoice("LLMWIKI_CONVERSE_TOOL_CHOICE"),
   };
 }
 
@@ -230,16 +231,5 @@ function resolveRequestTimeout(): number {
   if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_MS) {
     throw new Error(`LLMWIKI_REQUEST_TIMEOUT_MS must be an integer from 1 to ${MAX_TIMER_MS}`);
   }
-  return value;
-}
-
-/**
- * Allow endpoints that accept tools but reject forced selection, still requiring
- * a tool response. Needed in practice: Sonnet behind a Bedrock gateway returned
- * HTTP 400 for `any` and compiled successfully with `auto`.
- */
-function resolveToolChoice(): "any" | "auto" {
-  const value = process.env.LLMWIKI_CONVERSE_TOOL_CHOICE?.trim() || "any";
-  if (value !== "any" && value !== "auto") throw new Error("LLMWIKI_CONVERSE_TOOL_CHOICE must be any or auto");
   return value;
 }

@@ -136,6 +136,14 @@ describe("checkSurface over the lazy tables", () => {
     expect(unallocated.violations).toEqual(SCALING_ADDITIONS.map((name) => ({ kind: "cli", name, allocation: "unallocated" })));
   });
 
+  it("allocates a command only when it is a reviewed addition", () => {
+    const table = entry([row("compile [options]"), row("proof [options]")]);
+    const refused = surfaceOf(table, ["compile"]);
+    expect(refused.violations).toEqual([{ kind: "cli", name: "proof", allocation: "unallocated" }]);
+    const allowed = surfaceOf(table, ["compile"], { ...SURFACE.cli, reviewedAdditions: ["proof"] });
+    expect(allowed.violations).toEqual([]);
+  });
+
   it("reports a baseline command the table no longer declares", () => {
     const result = surfaceOf(entry([row("compile [options]")]), ["compile", "rules"]);
     expect(result.missingBaseline.cli).toEqual(["rules"]);

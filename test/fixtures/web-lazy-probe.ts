@@ -20,6 +20,6 @@ function isJsdomLoaded(): boolean {
 
 const { default: ingestWeb } = await import("../../src/ingest/web.js");
 const loadedAfterImport = isJsdomLoaded();
-const result = await ingestWeb(process.argv[2]);
+const result = await ingestWeb(process.argv[2], [new URL(process.argv[2]).origin]);
 const loadedAfterIngest = isJsdomLoaded();
 console.log(JSON.stringify({ loadedAfterImport, loadedAfterIngest, title: result.title, content: result.content }));

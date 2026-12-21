@@ -54,7 +54,7 @@ function stepsOf(log: string[], world: BatchWorld = {}): ReviewBatchSteps {
     unrecordable: async (pageIds) => { log.push(`capacity ${pageIds.length}`); return world.unrecordable ?? []; },
     promote: async (planned) => { log.push(`promote ${planned.length}`); },
     finalize: async (approved) => { log.push(`finalize ${approved.length}`); if (world.finalizeFault) throw world.finalizeFault; },
-    deleteCandidate: async (id) => { log.push(`delete ${id}`); },
+    prepareDeletion: async (id) => async () => { log.push(`delete ${id}`); },
   };
 }
 
@@ -107,7 +107,7 @@ describe("the root form", () => {
     const spies = {
       lock: vi.spyOn(lockGate, "acquireMutationLock"), release: vi.spyOn(lock, "releaseLock"), plan: vi.spyOn(batchPlan, "planReviewBatch"),
       access: vi.spyOn(custody, "assertCandidateMutationAccess"), intent: vi.spyOn(finalize, "prepareReviewEmbeddingIntent"),
-      promote: vi.spyOn(executor, "applyApprovedMutationsLocked"), finalize: vi.spyOn(finalize, "finalizeReviewApprovals"), remove: vi.spyOn(candidates, "deleteCandidate"),
+      promote: vi.spyOn(executor, "applyApprovedMutationsLocked"), finalize: vi.spyOn(finalize, "finalizeReviewApprovals"), remove: vi.spyOn(candidates, "prepareCandidateDeletion"),
     };
     await approve(["x"]);
     expect(Object.values(spies).map((spy) => spy.mock.calls.length)).toEqual(Array(8).fill(0));

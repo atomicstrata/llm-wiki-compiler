@@ -5,11 +5,16 @@
  * the public error types re-exported by `atomic-write.ts`.
  */
 
-import { link, lstat, open, unlink } from "fs/promises";
+import { link, open, unlink } from "fs/promises";
+import { lstat } from "./fs-metadata.js";
 import { constants as fsConstants, type BigIntStats, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
-import { assertCurrentParent, fsyncDirectoryChain, type ParentBinding } from "./atomic-write-durability.js";
+import {
+  assertCurrentParent,
+  fsyncDirectoryChain,
+  type ParentBinding,
+} from "./atomic-write-durability.js";
 import type { DirectorySyncScope } from "./directory-sync-scope.js";
 
 /** One target-specific durable temp makes every crash state directly addressable. */
@@ -52,7 +57,7 @@ export interface DurableNoReplaceRecoveryOptions {
  */
 export interface PublishedDurable {
   handle: FileHandle;
-  stat: Stats;
+  stat: BigIntStats;
 }
 
 /** Return the sole durable temp path reserved for one destination. */
@@ -73,9 +78,9 @@ export async function recoverDurableTemp(
   binding: ParentBinding | undefined,
 ): Promise<PublishedDurable | undefined> {
   const tmpPath = durableTempPath(filePath);
+  if (binding !== undefined) await assertCurrentParent(binding);
   await discardDurableScratch(durableWritingPath(filePath), tmpPath, binding);
-  const destination = await lstatBoundIfPresent(filePath, binding);
-  const temporary = await lstatBoundIfPresent(tmpPath, binding);
+  const [destination, temporary] = await lstatDestinationAndTemp(filePath, tmpPath, binding);
   if (destination !== undefined) {
     await reconcileCommittedDurableTemp(tmpPath, temporary, destination, binding, options?.beforeDirectorySync);
     throw new AtomicWriteCollisionError();
@@ -102,8 +107,8 @@ export async function recoverStreamedDurableTemp(
   beforeDirectorySync: ((dir: string) => Promise<void>) | undefined,
 ): Promise<void> {
   const tmpPath = durableTempPath(filePath);
-  const destination = await lstatBoundIfPresent(filePath, binding);
-  const temporary = await lstatBoundIfPresent(tmpPath, binding);
+  if (binding !== undefined) await assertCurrentParent(binding);
+  const [destination, temporary] = await lstatDestinationAndTemp(filePath, tmpPath, binding);
   if (destination !== undefined) {
     await reconcileCommittedDurableTemp(tmpPath, temporary, destination, binding, beforeDirectorySync);
     throw new AtomicWriteCollisionError();
@@ -114,12 +119,12 @@ export async function recoverStreamedDurableTemp(
 /** Remove a leftover streamed temp with no destination, rejecting foreign aliases. */
 async function discardStreamedDurableTemp(
   tmpPath: string,
-  temporary: Stats,
+  temporary: BigIntStats,
   binding: ParentBinding | undefined,
 ): Promise<void> {
   try {
     if (!temporary.isFile() || temporary.isSymbolicLink()) throw new Error("streamed durable temp is not regular");
-    if (temporary.nlink !== 1) throw new Error("streamed durable temp has an external alias");
+    if (temporary.nlink !== 1n) throw new Error("streamed durable temp has an external alias");
     await assertTempPathBound(tmpPath, binding, temporary);
     await unlink(tmpPath);
     await fsyncDirectoryChain(path.dirname(tmpPath), binding);
@@ -138,8 +143,8 @@ export async function syncExistingCollision(
 ): Promise<void> {
   const handle = await open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   try {
-    const expected = await handle.stat();
-    if (!isExactCollisionCandidate(expected, content, mode)) return;
+    const expected = await handle.stat({ bigint: true });
+    if (!matchesFileMetadata(expected, content, mode)) return;
     await assertTempPathBound(filePath, binding, expected);
     if (!(await hasExactHandleBytes(handle, expected, content))) return;
     await assertTempPathBound(filePath, binding, expected);
@@ -152,14 +157,8 @@ export async function syncExistingCollision(
 }
 
 /** Link a synced disposable scratch inode into the immutable ready namespace. */
-export async function linkWritingAsReady(
-  writingPath: string,
-  tmpPath: string,
-  binding: ParentBinding | undefined,
-  expected: Stats,
-): Promise<void> {
+export async function linkWritingAsReady(writingPath: string, tmpPath: string): Promise<void> {
   try {
-    await assertTempPathBound(writingPath, binding, expected);
     await link(writingPath, tmpPath);
   } catch (error) {
     throw new AtomicWriteCommittedCleanupError(error);
@@ -192,17 +191,38 @@ export async function removeCommittedTemp(
   }
 }
 
+/** {@link removeCommittedTemp} straight after {@link assertPublishedDestination}. */
+export async function removeCommittedTempAfterPublish(
+  tmpPath: string,
+  binding: ParentBinding | undefined,
+  expected: Stats | BigIntStats,
+  published: boolean,
+): Promise<void> {
+  if (!published) return removeCommittedTemp(tmpPath, binding, expected);
+  try {
+    await assertPathNamesInode(tmpPath, expected);
+    await unlink(tmpPath);
+  } catch (error) {
+    throw new AtomicWriteCommittedCleanupError(error);
+  }
+}
+
 /** Verify the temp path still refers to the expected in-parent inode. */
 export async function assertTempPathBound(
   tmpPath: string,
   binding: ParentBinding | undefined,
   expected: Stats | BigIntStats,
 ): Promise<void> {
+  if (binding !== undefined) await assertCurrentParent(binding);
+  await assertPathNamesInode(tmpPath, expected);
+}
+
+/** Verify the path still names the expected inode, for a caller that verified the parent with only read-only steps since. */
+export async function assertPathNamesInode(tmpPath: string, expected: Stats | BigIntStats): Promise<void> {
   if ((typeof expected.dev === "number" && !Number.isSafeInteger(expected.dev)) ||
       (typeof expected.ino === "number" && !Number.isSafeInteger(expected.ino))) {
     throw new Error(`temporary write handle has an imprecise identity: ${tmpPath}`);
   }
-  if (binding !== undefined) await assertCurrentParent(binding);
   const pathStat = await lstat(tmpPath, { bigint: true });
   if (pathStat.dev !== BigInt(expected.dev) || pathStat.ino !== BigInt(expected.ino)) {
     throw new Error(`temporary write handle is not bound to the confined path: ${tmpPath}`);
@@ -216,34 +236,33 @@ export async function assertTempPathBound(
  * check (a closed-handle snapshot could be satisfied by a reused inode number
  * on allocators that recycle eagerly, e.g. Linux). This portable same-UID check
  * detects replacement before return; it is not a sandbox or a native lease
- * against a same-UID actor racing after the final check.
+ * against a same-UID actor racing after the final check. Returns the
+ * destination's `lstat` that proved it.
  */
 export async function assertPublishedDestination(
   filePath: string,
   handle: FileHandle,
   binding: ParentBinding | undefined,
-): Promise<void> {
+): Promise<BigIntStats> {
   try {
     if (binding !== undefined) await assertCurrentParent(binding);
-    const expected = await handle.stat();
-    const actual = await lstat(filePath);
-    if (actual.dev === expected.dev && actual.ino === expected.ino) return;
+    const expected = await handle.stat({ bigint: true });
+    const actual = await lstat(filePath, { bigint: true });
+    if (actual.dev === expected.dev && actual.ino === expected.ino) return actual;
   } catch {
     // Normalize absence, symlink swaps, and unreadable leaves to one refusal.
   }
   throw new Error(`atomic destination changed after publication: ${filePath}`);
 }
 
-/** Require the final authoritative name to be the inode's sole remaining link. */
+/** Require the final authoritative name to be the inode's sole remaining link, read from the same lstat that proved it names the pinned inode. */
 export async function assertSettledDestination(
   filePath: string,
   handle: FileHandle,
   binding: ParentBinding | undefined,
 ): Promise<void> {
-  await assertPublishedDestination(filePath, handle, binding);
-  const expected = await handle.stat();
-  const actual = await lstat(filePath);
-  if (actual.dev !== expected.dev || actual.ino !== expected.ino || actual.nlink !== 1) {
+  const actual = await assertPublishedDestination(filePath, handle, binding);
+  if (actual.nlink !== 1n) {
     throw new Error(`atomic destination has an external alias: ${filePath}`);
   }
 }
@@ -257,15 +276,15 @@ export async function assertSettledDestination(
  */
 async function reconcileCommittedDurableTemp(
   tmpPath: string,
-  temporary: Stats | undefined,
-  destination: Stats,
+  temporary: BigIntStats | undefined,
+  destination: BigIntStats,
   binding: ParentBinding | undefined,
   beforeDirectorySync: ((dir: string) => Promise<void>) | undefined,
 ): Promise<void> {
   if (temporary === undefined) return;
   try {
     if (!destination.isFile() || destination.isSymbolicLink()) throw new Error("collision destination is not regular");
-    if (destination.nlink !== 2) throw new Error("collision destination has an external alias");
+    if (destination.nlink !== 2n) throw new Error("collision destination has an external alias");
     await assertTempPathBound(tmpPath, binding, destination);
     await fsyncDirectoryChain(path.dirname(tmpPath), binding, beforeDirectorySync);
     await unlink(tmpPath);
@@ -277,20 +296,17 @@ async function reconcileCommittedDurableTemp(
 
 /**
  * Remove a stale regular scratch before examining the immutable ready alias.
- * The pre-unlink identity check is the portable same-UID bound; it is not a
- * native lease against a same-UID actor racing the unlink itself.
+ * The caller has just verified the parent. The pre-unlink identity check is
+ * the portable same-UID bound; it is not a native lease against a same-UID
+ * actor racing the unlink itself.
  */
 async function discardDurableScratch(
   writingPath: string,
   readyPath: string,
   binding: ParentBinding | undefined,
 ): Promise<void> {
-  if (binding !== undefined) await assertCurrentParent(binding);
   try {
-    const scratch = await lstat(writingPath).catch((error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    });
+    const scratch = await lstatIfPresent(writingPath);
     if (scratch === undefined) return;
     if (!scratch.isFile() || scratch.isSymbolicLink()) throw new Error("durable scratch is not a regular file");
     if (!(await hasOnlyReservedReadyAlias(scratch, readyPath, binding))) {
@@ -306,12 +322,12 @@ async function discardDurableScratch(
 
 /** Accept one link, or exactly the writing+ready pair created by this protocol. */
 async function hasOnlyReservedReadyAlias(
-  scratch: Stats,
+  scratch: BigIntStats,
   readyPath: string,
   binding: ParentBinding | undefined,
 ): Promise<boolean> {
-  if (scratch.nlink === 1) return true;
-  if (scratch.nlink !== 2) return false;
+  if (scratch.nlink === 1n) return true;
+  if (scratch.nlink !== 2n) return false;
   const ready = await lstatBoundIfPresent(readyPath, binding);
   return ready !== undefined && ready.isFile() && !ready.isSymbolicLink()
     && ready.dev === scratch.dev && ready.ino === scratch.ino;
@@ -330,11 +346,11 @@ async function promoteDurableTemp(
   let published = false;
   try {
     await linkPromotedTemp(tmpPath, filePath, binding, verified.stat);
-    await fsyncDirectoryChain(path.dirname(filePath), binding, beforeDirectorySync, directorySyncScope);
+    await fsyncDirectoryChain(path.dirname(filePath), binding, beforeDirectorySync, directorySyncScope, false);
     let hookError: unknown, destinationError: unknown;
     try { await afterCommit?.(); } catch (error) { hookError = error; }
     try { await assertPublishedDestination(filePath, verified.handle, binding); } catch (error) { destinationError = error; }
-    await removeCommittedTemp(tmpPath, binding, verified.stat);
+    await removeCommittedTempAfterPublish(tmpPath, binding, verified.stat, destinationError === undefined);
     if (destinationError !== undefined) throw destinationError;
     if (hookError !== undefined) throw hookError;
     published = true;
@@ -349,7 +365,7 @@ async function linkPromotedTemp(
   tmpPath: string,
   filePath: string,
   binding: ParentBinding | undefined,
-  expected: Stats,
+  expected: BigIntStats,
 ): Promise<void> {
   try {
     await linkTempNoReplace(tmpPath, filePath);
@@ -373,10 +389,8 @@ async function verifyAndSyncDurableTemp(
   let verified = false;
   try {
     handle = await open(tmpPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-    const expected = await handle.stat();
-    if (!expected.isFile() || expected.nlink !== 1 || expected.size !== content.byteLength ||
-        (mode !== undefined && (expected.mode & 0o777) !== mode)) throw new Error("durable temp metadata conflicts");
-    await assertTempPathBound(tmpPath, binding, expected);
+    const expected = await handle.stat({ bigint: true });
+    if (!matchesFileMetadata(expected, content, mode)) throw new Error("durable temp metadata conflicts");
     if (!(await hasExactHandleBytes(handle, expected, content))) throw new Error("durable temp bytes conflict");
     await handle.sync();
     await assertTempPathBound(tmpPath, binding, expected);
@@ -389,17 +403,17 @@ async function verifyAndSyncDurableTemp(
   }
 }
 
-/** Test an existing collision leaf before granting it a leaf fsync. */
-function isExactCollisionCandidate(expected: Stats, content: Buffer, mode: number | undefined): boolean {
-  return expected.isFile() && expected.nlink === 1 && expected.size === content.byteLength &&
-    (mode === undefined || (expected.mode & 0o777) === mode);
+/** Compare exact file metadata for both ready-temp promotion and collision sync. */
+function matchesFileMetadata(expected: BigIntStats, content: Buffer, mode: number | undefined): boolean {
+  return expected.isFile() && expected.nlink === 1n && expected.size === BigInt(content.byteLength) &&
+    (mode === undefined || Number(expected.mode & 0o777n) === mode);
 }
 
 /**
  * Read at most one byte beyond the expected content and reject handle metadata
  * changed after the initial fstat, including a same-inode growth race.
  */
-async function hasExactHandleBytes(handle: FileHandle, expected: Stats, content: Buffer): Promise<boolean> {
+async function hasExactHandleBytes(handle: FileHandle, expected: BigIntStats, content: Buffer): Promise<boolean> {
   const bytes = Buffer.allocUnsafe(content.byteLength + 1);
   let total = 0;
   while (total < bytes.byteLength) {
@@ -407,13 +421,13 @@ async function hasExactHandleBytes(handle: FileHandle, expected: Stats, content:
     if (read.bytesRead === 0) break;
     total += read.bytesRead;
   }
-  const after = await handle.stat();
+  const after = await handle.stat({ bigint: true });
   return total === content.byteLength && bytes.subarray(0, total).equals(content) &&
     hasUnchangedFileMetadata(expected, after);
 }
 
 /** Compare the file metadata that makes an opened byte observation stable. */
-function hasUnchangedFileMetadata(expected: Stats, after: Stats): boolean {
+function hasUnchangedFileMetadata(expected: BigIntStats, after: BigIntStats): boolean {
   return after.isFile() && after.dev === expected.dev && after.ino === expected.ino
     && after.size === expected.size && after.mode === expected.mode
     && after.nlink === expected.nlink;
@@ -423,15 +437,29 @@ function hasUnchangedFileMetadata(expected: Stats, after: Stats): boolean {
 async function lstatBoundIfPresent(
   filePath: string,
   binding: ParentBinding | undefined,
-): Promise<Stats | undefined> {
+): Promise<BigIntStats | undefined> {
   if (binding !== undefined) await assertCurrentParent(binding);
-  let result: Stats;
+  const result = await lstatIfPresent(filePath);
+  if (binding !== undefined && result !== undefined) await assertCurrentParent(binding);
+  return result;
+}
+
+async function lstatDestinationAndTemp(
+  filePath: string,
+  tmpPath: string,
+  binding: ParentBinding | undefined,
+): Promise<[BigIntStats | undefined, BigIntStats | undefined]> {
+  const destination = await lstatIfPresent(filePath);
+  const temporary = await lstatIfPresent(tmpPath);
+  if (binding !== undefined && destination !== undefined) await assertCurrentParent(binding);
+  return [destination, temporary];
+}
+
+async function lstatIfPresent(filePath: string): Promise<BigIntStats | undefined> {
   try {
-    result = await lstat(filePath);
+    return await lstat(filePath, { bigint: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-  if (binding !== undefined) await assertCurrentParent(binding);
-  return result;
 }

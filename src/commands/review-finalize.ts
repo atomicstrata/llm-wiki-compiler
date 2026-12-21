@@ -179,16 +179,28 @@ export function mergeApprovedSourceStates(state: WikiState, candidates: readonly
   const defaults = candidates.filter(carriesDefaultSourceState);
   for (const candidate of defaults) {
     for (const [source, entry] of Object.entries(candidate.sourceStates!)) {
-      state.sources[source] = approvedSourceState(state.sources[source], candidate.slug, entry.hash);
+      state.sources[source] = approvedSourceState(state.sources[source], candidate.slug, entry);
     }
   }
   return defaults.length > 0;
 }
 
+/**
+ * Approval authorizes this page only. Keep the source dirty if the extraction
+ * omitted a live assignment. Legacy snapshots without the approved slug do
+ * not describe the full extraction and cannot signal withdrawals.
+ */
+function approvalHash(concepts: string[], slug: string, entry: SourceState): string {
+  const extracted = new Set(entry.concepts);
+  const pending = extracted.has(slug) && concepts.some(previous => !extracted.has(previous));
+  return pending ? "" : entry.hash;
+}
+
 /** Preserve extraction only when approval leaves a co-owner's hash and concept set unchanged. */
-function approvedSourceState(existing: SourceState | undefined, slug: string, hash: string): SourceState {
+function approvedSourceState(existing: SourceState | undefined, slug: string, entry: SourceState): SourceState {
   const concepts = existing?.concepts ?? [];
   const merged = [...new Set([...concepts, slug])];
+  const hash = approvalHash(concepts, slug, entry);
   const unchanged = existing?.hash === hash && merged.length === concepts.length;
   return {
     hash,
