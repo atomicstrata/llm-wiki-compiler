@@ -42,6 +42,14 @@ import { segment, sourceNaming, writeSources } from "./helpers.js";
  * hashing 5,000 sources on the loaded test volume takes minutes per phase.
  */
 const FRONTIER_TIMEOUT_MS = 900_000;
+/**
+ * The case's own bound. Hosted Windows needs more for the SAME work: CI job 157075938723 (traced) took 295 s for the
+ * uninterrupted observation and 176 s to reach the kill, and the resumed observation was still steadily writing
+ * (13,000 closure writes at 410 s, no stall, no hang) when the shared 900 s ended, so the three sequential children
+ * need well over 900 s there. 25 minutes (1,500,000 ms) covers them with headroom inside the Windows job's 45 minute limit;
+ * the setup bound above and the POSIX bound stay 900 s, and nothing about the sources, the kill point or the checks changes.
+ */
+const CASE_TIMEOUT_MS = process.platform === "win32" ? 1_500_000 : FRONTIER_TIMEOUT_MS;
 const SOURCE_COUNT = 5_000;
 /** The closure write the kill lands on: well past the 4,096-row early-publication bound. */
 const KILL_AT_WRITE = 9_000;
@@ -118,5 +126,5 @@ describe("a process death inside the closure frontier", () => {
     expectAbruptKillAt(death, `closure-write-${KILL_AT_WRITE}`); // the exact write, then an abrupt kill (POSIX SIGKILL; Windows code 1, no signal)
     const resumed = await observed(killed);
     expect(resumed).toEqual({ ...expected, attempts: 2 });
-  }, FRONTIER_TIMEOUT_MS);
+  }, CASE_TIMEOUT_MS);
 });

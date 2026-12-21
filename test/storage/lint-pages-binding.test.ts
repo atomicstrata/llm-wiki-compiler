@@ -191,7 +191,7 @@ describe("the order, the calls and the failures of a lint page collection", () =
   it("P9 wiki-wide swallows one directory's listing failure and returns the other pages, but rejects with the very error a page read rejects with", async () => {
     const base = sourcesOver(wiki, []);
     const research = `${WIKI}/research`;
-    const pages = await collectAllPagesFrom({ ...base, listEntries: async (relDir) => { if (relDir === research) throw planted(); return base.listEntries(relDir); } }, "wiki-wide");
+    const pages = await collectAllPagesFrom({ ...base, listEntries: async (relDir) => { if (slashed(relDir) === research) throw planted(); return base.listEntries(relDir); } }, "wiki-wide");
     expect(pages).toEqual(wiki.onDisk.wide.filter((page) => !slashed(path.relative(wiki.dir, page.filePath)).startsWith(`${research}/`)));
     expect(pages.length).toBe(WIDE_PAGES.length - 1);
     const readFault = planted();

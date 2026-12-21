@@ -18,6 +18,7 @@ import { copyFile, link, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { removeDirectoryBounded } from "./bounded-wait.js";
 
 const run = promisify(execFile);
 
@@ -106,7 +107,7 @@ export async function disposeCompiledLauncher(): Promise<void> {
   compiled = undefined;
   if (!entry) return;
   await entry.launcher.catch(() => undefined);
-  if (entry.directory) await rm(entry.directory, { recursive: true, force: true });
+  if (entry.directory) await removeDirectoryBounded(entry.directory);
 }
 
 /**
