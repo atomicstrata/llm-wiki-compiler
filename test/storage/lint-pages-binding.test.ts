@@ -184,7 +184,7 @@ describe("the order, the calls and the failures of a lint page collection", () =
     const [listingFault, readFault] = [planted(), planted()];
     const failingList = sourcesOver(wiki, [], { listNames: async () => { throw listingFault; } });
     await expect(collectAllPagesFrom(failingList)).rejects.toBe(listingFault);
-    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (rel.endsWith("/q.md")) throw readFault; return heldText(wiki.copy, rel); } });
+    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (slashed(rel).endsWith("/q.md")) throw readFault; return heldText(wiki.copy, rel); } });
     await expect(collectAllPagesFrom(failingRead)).rejects.toBe(readFault);
   });
 
@@ -195,7 +195,7 @@ describe("the order, the calls and the failures of a lint page collection", () =
     expect(pages).toEqual(wiki.onDisk.wide.filter((page) => !slashed(path.relative(wiki.dir, page.filePath)).startsWith(`${research}/`)));
     expect(pages.length).toBe(WIDE_PAGES.length - 1);
     const readFault = planted();
-    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (rel.endsWith("/p.md")) throw readFault; return heldText(wiki.copy, rel); } });
+    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (slashed(rel).endsWith("/p.md")) throw readFault; return heldText(wiki.copy, rel); } });
     await expect(collectAllPagesFrom(failingRead, "wiki-wide")).rejects.toBe(readFault);
   });
 

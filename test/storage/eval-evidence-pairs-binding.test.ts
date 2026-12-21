@@ -104,10 +104,11 @@ function sourceReadsOver(from: Project, events: string[]): SourceFileReads {
     events.push(`real ${rel}`);
     const to = linked.has(rel) ? linked.get(rel) ?? null : copy.files.has(rel) || copy.listings.has(rel) ? rel : null;
     if (to === null) throw enoent();
-    return `${real}/${to}`;
+    return path.join(real, to);
   };
   return {
-    locations: { sourcesDir: `${real}/${SOURCES_DIR}`, realPath },
+    // Built as the disk builds it (`path.join(root, SOURCES_DIR)`): the resolver compares separators literally.
+    locations: { sourcesDir: path.join(real, SOURCES_DIR), realPath },
     readText: async (location) => { events.push(`read ${under(location)}`); return heldText(copy, under(location)); },
   };
 }

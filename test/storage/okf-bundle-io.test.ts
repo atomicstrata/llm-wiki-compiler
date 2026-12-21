@@ -104,8 +104,10 @@ describe("OKF import collision check", () => {
     const base = arrange({ "wiki/concepts/hit.md": "x", "wiki/queries/asked.md": "y" });
     const { kept, skipped } = await filterCollisions(base, [mapped("hit"), mapped("asked"), mapped("fresh")]);
     expect([kept.map((page) => page.slug), skipped.map((page) => `${page.slug}:${page.reason}`)]).toEqual([["fresh"], ["hit:live-page", "asked:live-page"]]);
-    expect(made("access")).toEqual([
-      "access wiki/concepts/hit.md", "access wiki/concepts/asked.md", "access wiki/queries/asked.md", "access wiki/concepts/fresh.md", "access wiki/queries/fresh.md",
+    // `locationAccessible` asks `access` off Windows and `stat` on win32 (where `access` accepts a dangling link).
+    const probe = process.platform === "win32" ? "stat" : "access";
+    expect(made(probe)).toEqual([
+      `${probe} wiki/concepts/hit.md`, `${probe} wiki/concepts/asked.md`, `${probe} wiki/queries/asked.md`, `${probe} wiki/concepts/fresh.md`, `${probe} wiki/queries/fresh.md`,
     ]);
   });
 

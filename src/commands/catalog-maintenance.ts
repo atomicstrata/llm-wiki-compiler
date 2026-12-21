@@ -25,7 +25,7 @@
  */
 
 import { constants } from "node:fs";
-import { open, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { CatalogNotActiveError } from "../catalog/facade.js";
 import { IndexedGcError } from "../indexed/gc.js";
 import { IndexedMaintenanceBlockedError } from "../indexed/maintenance-lock.js";
@@ -33,6 +33,7 @@ import { catalogBackup, catalogGcApply, catalogGcPreview, catalogPin, catalogPin
 import { IndexedRestoreError, RESTORE_MARKER_PATH } from "../indexed/restore-check.js";
 import { IndexedRunsError, type RunRetirePreviewV1 } from "../indexed/run-retire.js";
 import { IndexedStoreError } from "../segments/contracts.js";
+import { NoFollowOpenError, openRegularNoFollow } from "../utils/no-follow-open.js";
 import { emit, emitNotActive, EXIT_REFUSED, type CatalogCommandOptions } from "./catalog.js";
 
 /** A saved plan is small: one entry per store. */
@@ -86,10 +87,12 @@ const runsPlanInvalid = (message: string): Error => new IndexedRunsError("indexe
 /** Read a saved plan file: a regular file within the cap, parsed as JSON; anything else is refused through `refuse`. */
 async function readPlan(file: string, refuse: (message: string) => Error = gcPlanInvalid): Promise<unknown> {
   const invalid = (why: string) => refuse(`${file} ${why}`);
-  // NONBLOCK so a FIFO or device cannot hang the open before it is rejected as not a regular file.
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => { throw invalid("cannot be opened as a regular file"); });
+  // NONBLOCK so a FIFO or device cannot hang the open before it is rejected as not a regular file. Where the platform has
+  // no O_NOFOLLOW (Windows) the helper refuses a link and binds the handle to the exact file, so a link is never followed.
+  const { handle } = await openRegularNoFollow(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: unknown) => {
+    throw invalid(error instanceof NoFollowOpenError && error.reason === "not-regular" ? "is not a regular file" : "cannot be opened as a regular file");
+  });
   try {
-    if (!(await handle.stat()).isFile()) throw invalid("is not a regular file");
     const buffer = Buffer.alloc(MAX_PLAN_BYTES + 1);
     let filled = 0;
     for (let read = -1; read !== 0 && filled < buffer.length; filled += read) read = (await handle.read(buffer, filled, buffer.length - filled, filled)).bytesRead;

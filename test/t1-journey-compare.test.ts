@@ -108,6 +108,10 @@ describe("T1 comparison respells native links and dropped-read paths of a Window
 
   it("respells only the path a dropped-read warning names, and never a POSIX one", () => {
     expect(droppedReadPathToken(dropped("wiki\\concepts\\escape.md"), "\\")).toBe(dropped("wiki/concepts/escape.md"));
+    // The command prints the warning with a colour code before the text, as the Windows journey log shows.
+    const coloured = (shown: string): string => `! \u001b[33mDropped wiki read (escapes-dir): ${shown} — its content does not resolve.\u001b[0m`;
+    expect(droppedReadPathToken(coloured("wiki\\concepts\\escape.md"), "\\")).toBe(coloured("wiki/concepts/escape.md"));
+    expect(comparableOutput(`${coloured("wiki/concepts/escape.md")}\n`, IDENTITY)).toBe(`${coloured("wiki/concepts/escape.md")}\n`);
     expect(droppedReadPathToken("note wiki\\concepts\\escape.md", "\\")).toBe("note wiki\\concepts\\escape.md");
     expect(droppedReadPathToken(dropped("wiki\\concepts\\escape.md"), "/")).toBe(dropped("wiki\\concepts\\escape.md"));
     expect(comparableOutput(`${dropped("wiki/concepts/escape.md")}\n`, IDENTITY)).toBe(`${dropped("wiki/concepts/escape.md")}\n`);

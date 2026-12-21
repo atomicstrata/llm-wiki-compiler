@@ -26,7 +26,7 @@
 import path from "path";
 import { LLMWIKI_DIR, LAST_LINT_FILE } from "../utils/constants.js";
 import { makeDirectoryTree, writeLeafAtomicUnconfined } from "../storage/disk-guarded-leaves.js";
-import { readLocationText } from "../storage/disk-locations.js";
+import { locationRealPathSync, readLocationText } from "../storage/disk-locations.js";
 import type { LintResult, LintSummary } from "./types.js";
 
 /** Per-rule freshness counts, derived from the lint results. Optional so a pre-upgrade cache still parses. */
@@ -132,8 +132,36 @@ export function diskLintCacheSources(root: string): LintCacheSources {
     makeDirectoryTree: (relDir) => makeDirectoryTree(path.join(root, relDir)),
     writeAtomic: (relPath, text) => writeLeafAtomicUnconfined(path.join(root, relPath), text),
     readText: (relPath) => readLocationText(path.join(root, relPath)),
-    projectRelative: (file) => path.relative(root, file),
+    projectRelative: (file) => relativeToProject(root, file),
   };
+}
+
+/** Whether a relative path leaves its base: a parent segment first, or another drive (an absolute answer). */
+function leavesBase(relative: string): boolean {
+  return path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`);
+}
+
+/** The canonical spelling of `location`, or `undefined` when it does not resolve. */
+function canonicalOrUndefined(location: string): string | undefined {
+  try { return locationRealPathSync(location); } catch { return undefined; }
+}
+
+/**
+ * `path.relative(root, file)`, and when that leaves the project because the two paths spell the same place
+ * differently (a project reached through a link, or a Windows 8.3 short name such as `RUNNER~1` in the working
+ * directory against the long name a resolved file carries), the same relative path from the canonical spellings.
+ * A path already inside the root is returned as it always was, with no filesystem access. If neither spelling puts
+ * the file inside the project, the plain answer is kept, so nothing is invented for a file that really is elsewhere.
+ */
+function relativeToProject(root: string, file: string): string {
+  const plain = path.relative(root, file);
+  if (!leavesBase(plain)) return plain;
+  const canonicalRoot = canonicalOrUndefined(root) ?? root;
+  const canonicalFile = canonicalOrUndefined(file) ?? file;
+  for (const candidate of [path.relative(canonicalRoot, file), path.relative(root, canonicalFile), path.relative(canonicalRoot, canonicalFile)]) {
+    if (!leavesBase(candidate)) return candidate;
+  }
+  return plain;
 }
 
 /** All results emitted by a given lint rule, regardless of severity. */

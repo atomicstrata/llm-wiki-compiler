@@ -92,7 +92,13 @@ async function ownedRoot(): Promise<string> {
   return real;
 }
 
-const inRoot = (...parts: string[]): string => path.join(process.cwd(), ...parts);
+/**
+ * The canonical spelling of the project root, which is what the reset resolves and passes to every disk call. On
+ * Windows `process.cwd()` keeps the 8.3 short name (`RUNNER~1`) of the temporary directory the fixture chdir'd into,
+ * so fault targets and expected call arguments built from it would never equal the arguments the code makes.
+ */
+let projectRoot = "";
+const inRoot = (...parts: string[]): string => path.join(projectRoot, ...parts);
 const statePath = (): string => inRoot(STATE_FILE);
 const bakPath = (): string => `${statePath()}.bak`;
 const present = (file: string): Promise<boolean> => fs.lstat(file).then(() => true, () => false);
@@ -133,7 +139,8 @@ async function recording<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  projectRoot = await fs.realpath(process.cwd());
   Object.assign(io, { on: false, calls: [], fault: null });
   statuses = [];
   lockEvents = [];
@@ -209,7 +216,9 @@ describe("state reset: planning and executing a scope", () => {
     await put("wiki/concepts/deep/b.md", "b");
     await fs.symlink(inRoot("wiki/top.md"), inRoot("wiki/concepts/link.md"));
     const plan = await planReset(await ownedRoot(), "wiki");
-    expect(plan).toEqual({ status: "planned", scope: "wiki", files: ["wiki/concepts/a.md", "wiki/concepts/deep/b.md", "wiki/top.md"] });
+    // The plan names files as the code joined them: with the platform's separators.
+    const native = ["wiki/concepts/a.md", "wiki/concepts/deep/b.md", "wiki/top.md"].map((file) => path.join(...file.split("/")));
+    expect(plan).toEqual({ status: "planned", scope: "wiki", files: native });
   });
 
   it("P2 plans a scope root that is a link as its real target's path (incumbent, kept)", async () => {

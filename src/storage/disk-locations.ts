@@ -52,7 +52,7 @@
  * project lock computes its queue key from one of them.
  */
 
-import { constants as fsConstants, existsSync, statSync, type Stats } from "node:fs";
+import { constants as fsConstants, existsSync, realpathSync, statSync, type Stats } from "node:fs";
 import { appendFile, open, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { createPrivateLeafViaSibling } from "./disk-private-leaves.js";
 
@@ -82,6 +82,16 @@ export function locationExistsSync(location: string): boolean {
  */
 export function locationIsNonDirectorySync(location: string): boolean {
   return existsSync(location) && !statSync(location).isDirectory();
+}
+
+/**
+ * NO GUARD. `realpathSync.native(location)`: the location with every link resolved, spelled as the operating system
+ * spells it (on Windows with long names, where `process.cwd()` or a temporary directory may carry an 8.3 short
+ * alias such as `RUNNER~1`). Synchronous, for callers whose own contract is synchronous. THROWS the raw error when
+ * the location does not resolve; the caller chooses any fallback.
+ */
+export function locationRealPathSync(location: string): string {
+  return realpathSync.native(location);
 }
 
 /**

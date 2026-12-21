@@ -145,7 +145,7 @@ export function comparableLink(target: string, identity: RunIdentity, separator:
  */
 export function droppedReadPathToken(line: string, separator: string = path.sep): string {
   if (separator === "/") return line;
-  return line.replace(/^(! Dropped wiki read \([a-z-]+\): )(\S+)( — )/u, (_all, head: string, shown: string, tail: string) => `${head}${shown.split(separator).join("/")}${tail}`);
+  return line.replace(/^(! (?:\u001b\[\d+m)?Dropped wiki read \([a-z-]+\): )(\S+)( — )/u, (_all, head: string, shown: string, tail: string) => `${head}${shown.split(separator).join("/")}${tail}`);
 }
 
 /**
@@ -191,7 +191,7 @@ const OUTPUT_POSITIONS: ReadonlyArray<{ at: RegExp; treat: (line: string, identi
   { at: /^✓ \u001b\[2mCandidate .* cleared\.\u001b\[0m$/u, treat: withoutIds },
   { at: /^i \u001b\[2m(?:generated: {2}|Last compiled: )/u, treat: withoutTime },
   { at: /^\+ \u001b\[32mApproved → /u, treat: (line, identity) => approvalPathToken(line, identity.base) },
-  { at: /^! Dropped wiki read /u, treat: (line) => droppedReadPathToken(line) },
+  { at: /^! (?:\u001b\[\d+m)?Dropped wiki read /u, treat: (line) => droppedReadPathToken(line) },
   { at: /^\{"compiled":/u, treat: (line, identity) => identity.candidateIds.reduce((kept, id) => replaceLiteral(kept, `"${id}"`, `"${ID_TOKEN}"`), line) },
 ];
 

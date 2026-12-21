@@ -18,6 +18,8 @@ import { missingFlagsFs, setNoFollowFlagsMissing } from "../fixtures/missing-nof
 const openedPaths: string[] = [];
 /** When set, the next sibling open is preceded by planting this content at that very path (a name collision). */
 const plant = { content: undefined as string | undefined, planted: "" };
+/** When armed, the next handle opened closes for real and THEN fails its `close`, as the POSIX lock-leaves test arms it. */
+const closeFault = { armed: false };
 const realFsPromises = { ...(await import("node:fs/promises")) };
 vi.mock("node:fs", () => missingFlagsFs());
 vi.mock("node:fs/promises", () => ({
@@ -29,7 +31,12 @@ vi.mock("node:fs/promises", () => ({
       await realFsPromises.writeFile(plant.planted, plant.content);
       plant.content = undefined;
     }
-    return (realFsPromises.open as (...all: unknown[]) => unknown)(file, ...rest);
+    const handle = await (realFsPromises.open as (...all: unknown[]) => Promise<{ close(): Promise<void> }>)(file, ...rest);
+    if (!closeFault.armed) return handle;
+    closeFault.armed = false;
+    const close = handle.close.bind(handle);
+    handle.close = async () => { await close(); throw new Error("close failed after closing"); };
+    return handle;
   }) as typeof realFsPromises.open,
 }));
 
@@ -44,6 +51,7 @@ beforeEach(async () => {
   scratch = undefined;
   plant.content = undefined;
   plant.planted = "";
+  closeFault.armed = false;
   scratch = await allocateOwnedScratch("llmwiki-lock-portable-");
   openedPaths.length = 0;
   setNoFollowFlagsMissing(true, "win32");
@@ -57,6 +65,12 @@ afterEach(async () => {
 const settled = settledName;
 
 describe("createPrivateLeafExclusive without O_NOFOLLOW", () => {
+  it("publishes nothing and leaves no sibling when the close fails, rejecting with that failure", async () => {
+    closeFault.armed = true;
+    expect(await settled(createPrivateLeafExclusive(at("leaf"), RECORD))).toBe("Error:close failed after closing");
+    expect(await readdir(dirOf())).toEqual([]);
+  });
+
   it("rejects a dangling link with the raw EEXIST, never opens the leaf by name, and creates nothing behind it", async () => {
     await symlink(at("nowhere"), at("dangling"));
     expect(await settled(createPrivateLeafExclusive(at("dangling"), RECORD))).toBe("Error:EEXIST");

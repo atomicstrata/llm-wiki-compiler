@@ -34,6 +34,8 @@ vi.mock("fs/promises", () => ({
 }));
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+/** The host's own platform, captured before `beforeEach` forces `win32` (afterwards `process.platform` always reads win32). */
+const NATIVE_PLATFORM: NodeJS.Platform = process.platform;
 const root = useTempRoot();
 beforeEach(() => {
   readWriteOpens.length = 0;
@@ -73,11 +75,28 @@ describe("the capability probe on a Windows-like runtime", () => {
     const failure = await atomicWrite(target, "x", { confineRoot: linkedRoot, exactParent: true, strictDurability: true, createOnly: true })
       .then(() => null, (error: Error) => error);
     // The probe ran on the root confinement already proved canonical, never on the link spelling.
-    expect(readWriteOpens).toEqual([await realpath(actualRoot)]);
-    // A POSIX kernel then refuses the read-write directory open (see the header), so only the cause matters here:
-    // it must not be the redirect refusal. On native Windows the open succeeds and the record is written.
-    expect(String((failure as { cause?: Error } | null)?.cause?.message ?? failure?.message ?? "")).not.toMatch(/redirected/);
-    if (failure === null) expect(await readFile(path.join(actualRoot, "records", "record"), "utf8")).toBe("x");
+    const canonicalRoot = await realpath(actualRoot);
+    // beforeEach forces process.platform to win32, so the host's own platform is the captured one.
+    if (NATIVE_PLATFORM !== "win32") {
+      // A POSIX kernel refuses the read-write directory open (see the header): exactly the one probe, on the canonical root.
+      expect(readWriteOpens).toEqual([canonicalRoot]);
+      expect(String((failure as { cause?: Error } | null)?.cause?.message ?? failure?.message ?? "")).not.toMatch(/redirected/);
+      return;
+    }
+    // Native Windows opens the directory, so the write really happens (CI job 157044429236: the canonical root, the
+    // canonical `records`, the root and `records` again for the syncs, and the deterministic create-only temp
+    // `record.tmp`, which the code opens at the spelling it was given: linked-root\records\record.tmp, 8.3 short names included).
+    expect(failure).toBeNull();
+    expect(await readFile(path.join(actualRoot, "records", "record"), "utf8")).toBe("x");
+    const canonicalRecords = await realpath(path.join(actualRoot, "records"));
+    const [tempOpens, directoryOpens] = [readWriteOpens.filter((opened) => path.basename(opened) === "record.tmp"), readWriteOpens.filter((opened) => path.basename(opened) !== "record.tmp")];
+    // Only the temp FILE is set aside, by its exact name; every other open, `records` included, is a canonical directory.
+    expect(directoryOpens).toContain(canonicalRoot);
+    expect(directoryOpens).toContain(canonicalRecords);
+    expect(directoryOpens.filter((opened) => opened !== canonicalRoot && opened !== canonicalRecords)).toEqual([]);
+    // The one temp open names the same directory as the canonical `records` once resolved.
+    expect(tempOpens).toHaveLength(1);
+    expect(await realpath(path.dirname(tempOpens[0]!))).toBe(canonicalRecords);
   });
 
   it("still refuses a records directory that is itself a link inside the root", async () => {

@@ -62,13 +62,14 @@ describe("registration publication", () => {
   it("does not replace a root mapping claimed by another project", async () => {
     const first = await registerLocalProject(root, controlRoot);
     // The registry keys the mapping by the resolved root (long names on Windows), not by the 8.3 spelling the test minted.
-    const mappingFile = rootMappingFile(controlRoot, await realpath(root));
+    const canonicalRoot = await realpath(root);
+    const mappingFile = rootMappingFile(controlRoot, canonicalRoot);
     const before = await readFile(mappingFile, "utf8");
     const control = await LocalHostControl.open(controlRoot);
 
-    await expect(control.mapRoot(root, "prj_abcdef")).rejects.toThrow();
+    await expect(control.mapRoot(canonicalRoot, "prj_abcdef")).rejects.toThrow();
     expect(await readFile(mappingFile, "utf8")).toBe(before);
-    expect((await control.projectForRoot(root))?.projectId).toBe(first.record.projectId);
+    expect((await control.projectForRoot(canonicalRoot))?.projectId).toBe(first.record.projectId);
   });
 
   it("finishes the ledger directory after a mapped registration was interrupted", async () => {
