@@ -54,6 +54,7 @@
 
 import { constants as fsConstants, existsSync, statSync, type Stats } from "node:fs";
 import { appendFile, open, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { createPrivateLeafViaSibling } from "./disk-private-leaves.js";
 
 /**
  * NO GUARD. `existsSync(location)`, with the location exactly as given. Links
@@ -202,8 +203,15 @@ export function appendLocationText(location: string, text: string): Promise<void
  * Not atomic and not made durable: a failure after the create can leave a
  * partly written file. Returns Node's promise itself. REJECTS with the raw
  * error; the caller decides what `EEXIST` means.
+ *
+ * WINDOWS: without `O_NOFOLLOW` `wx` can follow a dangling link and create its
+ * target, so there the text goes to a unique sibling and is published by a
+ * no-overwrite hard link (see `createPrivateLeafViaSibling`): the same
+ * `EEXIST` for any entry, a directory or a dangling link included.
  */
 export function createLocationTextExclusive(location: string, text: string): Promise<void> {
+  // Windows has no O_NOFOLLOW and `wx` can follow a dangling link and create its target: use the no-overwrite link route.
+  if (!fsConstants.O_NOFOLLOW) return createPrivateLeafViaSibling(location, text);
   return writeFile(location, text, { encoding: "utf-8", flag: "wx" });
 }
 

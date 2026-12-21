@@ -58,7 +58,8 @@ const NOT_UTF8 = Buffer.from([0x00, 0xff, 0xfe, 0xc3, 0x28, 0x80]);
 
 /** A fresh base directory holding `files`; the call log starts empty and is relative to it. */
 function arrange(files: Record<string, string | Buffer>): string {
-  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "okf-bundle-io-")));
+  // The native form: the code under test resolves paths natively, so a short (8.3) temp base would never relate to them.
+  const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "okf-bundle-io-")));
   onTestFinished(() => rmSync(base, { recursive: true, force: true }));
   for (const [relative, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(base, relative)), { recursive: true });

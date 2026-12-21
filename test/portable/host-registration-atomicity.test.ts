@@ -4,7 +4,7 @@
  * Each test uses its own disposable root and host control state; no provider is used.
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
@@ -61,7 +61,8 @@ describe("registration publication", () => {
 
   it("does not replace a root mapping claimed by another project", async () => {
     const first = await registerLocalProject(root, controlRoot);
-    const mappingFile = rootMappingFile(controlRoot, root);
+    // The registry keys the mapping by the resolved root (long names on Windows), not by the 8.3 spelling the test minted.
+    const mappingFile = rootMappingFile(controlRoot, await realpath(root));
     const before = await readFile(mappingFile, "utf8");
     const control = await LocalHostControl.open(controlRoot);
 

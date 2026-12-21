@@ -8,7 +8,7 @@
  * The exact-identity rules are checked on their own units. Not a Windows runner.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { lstat, mkdir, readdir, realpath, symlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, symlink } from "node:fs/promises";
 import { constants as realConstants } from "node:fs";
 import path from "node:path";
 import { assertCurrentParent } from "../src/utils/atomic-write-durability.js";
@@ -62,6 +62,34 @@ describe("the capability probe on a Windows-like runtime", () => {
     await expect(escape).rejects.not.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
     expect(readWriteOpens).toEqual([]);
     expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("probes the canonical root when the lexical project root is a link and the records directory is missing", async () => {
+    const actualRoot = path.join(root.dir, "actual-root");
+    const linkedRoot = path.join(root.dir, "linked-root");
+    await mkdir(actualRoot);
+    await symlink(actualRoot, linkedRoot, process.platform === "win32" ? "junction" : "dir");
+    const target = path.join(linkedRoot, "records", "record");
+    const failure = await atomicWrite(target, "x", { confineRoot: linkedRoot, exactParent: true, strictDurability: true, createOnly: true })
+      .then(() => null, (error: Error) => error);
+    // The probe ran on the root confinement already proved canonical, never on the link spelling.
+    expect(readWriteOpens).toEqual([await realpath(actualRoot)]);
+    // A POSIX kernel then refuses the read-write directory open (see the header), so only the cause matters here:
+    // it must not be the redirect refusal. On native Windows the open succeeds and the record is written.
+    expect(String((failure as { cause?: Error } | null)?.cause?.message ?? failure?.message ?? "")).not.toMatch(/redirected/);
+    if (failure === null) expect(await readFile(path.join(actualRoot, "records", "record"), "utf8")).toBe("x");
+  });
+
+  it("still refuses a records directory that is itself a link inside the root", async () => {
+    const project = path.join(root.dir, "project");
+    const elsewhere = path.join(root.dir, "elsewhere");
+    await mkdir(project); await mkdir(elsewhere);
+    await symlink(elsewhere, path.join(project, "records"), process.platform === "win32" ? "junction" : "dir");
+    const failure = await atomicWrite(path.join(project, "records", "record"), "x", { confineRoot: project, exactParent: true, strictDurability: true })
+      .then(() => null, (error: Error) => error);
+    expect(failure).not.toBeNull();
+    expect(failure).not.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+    expect(await readdir(elsewhere)).toEqual([]);
   });
 
   it("remembers no verdict: every write probes its own directory afresh, even after a failure", async () => {

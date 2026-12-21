@@ -40,7 +40,7 @@ import { appendHistory, appendHistoryFrom } from "../../src/eval/stats.js";
 import type { CitationJudgement } from "../../src/eval/types.js";
 import { makeEvalReport } from "../fixtures/eval-report.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, expectRemovedDefaultCopies, mintCopied, mintOnceThenRemove, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, expectRemovedDefaultCopies, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Copy, type Minted } from "./copied-project.js";
 
 const PREFIX = "eval-cache-history-writes-";
 const EVAL_DIR = ".llmwiki/eval";
@@ -85,21 +85,24 @@ mintOnceThenRemove(tracker, async () => {
 });
 
 /** A map of texts and a set of directories, with every call logged. An append needs its directory; a removal needs its file. */
-function memoryFiles(copy: Copy, events: string[]): { texts: Map<string, string>; reads: EvalFileReads; writes: EvalFileWrites } {
+function memoryFiles(copy: Copy, events: string[], separator: string = path.sep): { texts: Map<string, string>; reads: EvalFileReads; writes: EvalFileWrites } {
   const texts = new Map(copy.files);
   const directories = new Set(copy.listings.keys());
+  // The copy is keyed in slash form; production hands native relative paths, so convert once at each entry.
+  const keyed = (rel: string): string => slashed(rel, separator);
   const reads: EvalFileReads = {
-    existsSync: (rel) => { events.push(`exists ${rel}`); return texts.has(rel) || directories.has(rel); },
-    readText: async (rel) => { events.push(`read ${rel}`); return texts.get(rel) ?? Promise.reject(enoent()); },
+    existsSync: (native) => { const rel = keyed(native); events.push(`exists ${rel}`); return texts.has(rel) || directories.has(rel); },
+    readText: async (native) => { const rel = keyed(native); events.push(`read ${rel}`); return texts.get(rel) ?? Promise.reject(enoent()); },
   };
   const writes: EvalFileWrites = {
-    makeDirectoryTree: async (relDir) => { events.push(`mkdir ${relDir}`); directories.add(relDir); },
-    appendText: async (rel, text) => {
+    makeDirectoryTree: async (native) => { const relDir = keyed(native); events.push(`mkdir ${relDir}`); directories.add(relDir); },
+    appendText: async (native, text) => {
+      const rel = keyed(native);
       events.push(`append ${rel}`);
       if (!directories.has(path.posix.dirname(rel))) throw enoent();
       texts.set(rel, (texts.get(rel) ?? "") + text);
     },
-    removeFile: async (rel) => { events.push(`remove ${rel}`); if (!texts.delete(rel)) throw enoent(); },
+    removeFile: async (native) => { const rel = keyed(native); events.push(`remove ${rel}`); if (!texts.delete(rel)) throw enoent(); },
   };
   return { texts, reads, writes };
 }
@@ -132,6 +135,15 @@ describe("the citation cache's load and clear over copied projects, with the dir
     const failure = new Error("planted read failure");
     const reads: EvalFileReads = { existsSync: () => true, readText: async () => { throw failure; } };
     await expect(loadCitationCacheFrom(reads)).rejects.toBe(failure);
+  });
+
+  it("N1 answers a native (backslash) relative path as the slash-keyed copy, and logs the slash form", async () => {
+    const events: string[] = [];
+    const native = CACHE.split("/").join("\\");
+    const { reads, writes } = memoryFiles(kept.copy, events, "\\");
+    expect(await loadCitationCacheFrom(reads)).toEqual(kept.onDisk.loaded);
+    await writes.appendText(native, "more\n");
+    expect(events).toEqual([`exists ${CACHE}`, `read ${CACHE}`, `append ${CACHE}`]);
   });
 
   it("C1 trusts the existence answer and passes a removal failure on untouched", async () => {

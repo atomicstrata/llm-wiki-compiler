@@ -249,12 +249,12 @@ export function heldText(copy: Copy, rel: string): string {
 export function pageScanOf(copy: Copy, relDir: string, note: Note): WikiPageScanReads {
   return {
     listNames: async () => {
-      note(`list ${relDir}`);
+      note(`list ${slashed(relDir)}`);
       const held = listingOf(copy, relDir);
       if (held === undefined) throw enoent();
       return held.map((entry) => entry.name);
     },
-    readPage: async (slug) => { note(`page ${relDir}/${slug}`); return { content: heldText(copy, `${relDir}/${slug}.md`) }; },
+    readPage: async (slug) => { note(`page ${slashed(relDir)}/${slug}`); return { content: heldText(copy, `${relDir}/${slug}.md`) }; },
   };
 }
 
@@ -309,8 +309,8 @@ export function recordsOf(copy: Copy, note: Note): LegacyLocalRecords {
 /** The sources directory over the copy: a source is located when the copy holds it as a FILE under `sources/`, and its text is read. */
 export function sourceFreshnessOf(copy: Copy, note: Note): SourceFreshnessSources {
   return { openSources: async () => { note("open"); return {
-    resolveSource: async (file) => { note(`resolve ${file}`); return copy.files.has(`${SOURCES_DIR}/${file}`) ? `${SOURCES_DIR}/${file}` : null; },
-    readText: async (token) => { note(`read ${token}`); return heldText(copy, token); },
+    resolveSource: async (file) => { note(`resolve ${slashed(file)}`); return copy.files.has(`${SOURCES_DIR}/${slashed(file)}`) ? `${SOURCES_DIR}/${slashed(file)}` : null; },
+    readText: async (token) => { note(`read ${slashed(token)}`); return heldText(copy, token); },
   }; } };
 }
 

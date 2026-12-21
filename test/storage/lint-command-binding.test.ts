@@ -32,7 +32,7 @@
  * about atomic replacement or durability.
  */
 
-import { readFile, realpath, rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi, setSystemTime } from "bun:test";
 import lintCommand, { lintCommandFrom, type LintCommandOptions, type LintCommandSources } from "../../src/commands/lint.js";
@@ -91,7 +91,8 @@ async function askedOnDisk(root: string): Promise<OnDisk> {
   const cwd = process.cwd();
   process.chdir(root);
   try {
-    return { real: await realpath(root), flat: await ranOnDisk(root, FLAT), tiered: await ranOnDisk(root, TIERED), preview: await ranOnDisk(root, PREVIEW) };
+    // The spelling the command saw as its working directory (on Windows the 8.3 temp path stays short; realpath would lengthen it).
+    return { real: process.cwd(), flat: await ranOnDisk(root, FLAT), tiered: await ranOnDisk(root, TIERED), preview: await ranOnDisk(root, PREVIEW) };
   } finally {
     process.chdir(cwd);
   }

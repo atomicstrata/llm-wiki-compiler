@@ -50,6 +50,7 @@ vi.mock("../../src/utils/confined-read.js", async () => {
 });
 
 import { access, opendir } from "node:fs/promises";
+import { codeBeneathFile } from "../fixtures/platform-file-errors.js";
 import { AtomicWriteCollisionError } from "../../src/utils/atomic-write.js";
 import { CandidateCustodyBoundaryError } from "../../src/compiler/candidate-custody-snapshot.js";
 import { moveCandidateWithCustody } from "../../src/compiler/candidate-custody.js";
@@ -361,8 +362,10 @@ describe("leafPresent and removeLeaf", () => {
     expect(await leafPresent(queue, "a.json")).toBe(true);
     expect(await leafPresent(queue, "dangling.json")).toBe(true);
     expect(await leafPresent(queue, "missing.json")).toBe(false);
-    await expect(leafPresent(path.join(queue, "a.json"), "child.json"))
-      .rejects.toMatchObject({ code: "ENOTDIR", syscall: "lstat" });
+    // Beneath a regular file the host answers ENOTDIR (POSIX: raw rejection) or ENOENT (Windows: not present).
+    const beneath = leafPresent(path.join(queue, "a.json"), "child.json");
+    if (codeBeneathFile(path.join(queue, "a.json")) === "ENOTDIR") await expect(beneath).rejects.toMatchObject({ code: "ENOTDIR", syscall: "lstat" });
+    else expect(await beneath).toBe(false);
   });
 
   it("removes a leaf by path and rejects with the raw error when there is nothing to remove", async () => {

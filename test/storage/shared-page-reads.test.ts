@@ -26,7 +26,8 @@ const fullReads = (): number => realpath.mock.calls.filter(([target]: unknown[])
 const read = () => readConfinedExactFile(dir, page);
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "llmwiki-shared-reads-")));
+  // Native form, as the confined read resolves (an 8.3 short temp path would never equal the long path it reports).
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "llmwiki-shared-reads-")));
   page = path.join(dir, "a.md");
   fs.writeFileSync(page, "first\n");
   realpath = spyOn(fs.realpathSync, "native");
@@ -107,7 +108,7 @@ describe("shared confined reads", () => {
   });
 
   it("does not reuse across a swap to a link pointing outside the directory", async () => {
-    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "llmwiki-outside-")));
+    const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "llmwiki-outside-")));
     try {
       fs.writeFileSync(path.join(outside, "secret.md"), "secret\n");
       const after = await runInSharedReadWindow(async () => {

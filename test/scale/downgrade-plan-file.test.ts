@@ -28,12 +28,11 @@
  * cancelScaleDowngrade directly. Both modes share the one read changed here.
  */
 
-import { mkdir, open, symlink, truncate, writeFile } from "node:fs/promises";
+import { open, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "bun:test";
-import { scaleDowngradeCommand } from "../../src/commands/scale-downgrade.js";
-import { jsonCommand } from "../catalog/cli-helpers.js";
-import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
+import { downgrade, expectSymlinkedPlanRefused, expectUnusablePlansRefused, invalidPlan, MODES } from "../fixtures/downgrade-plan-harness.js";
+import { NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { useTemporaryCwd } from "../fixtures/temporary-cwd.js";
 
 /** The command's plan-file cap (src/commands/scale-downgrade.ts MAX_PLAN_FILE_BYTES). */
@@ -42,22 +41,8 @@ const PLAN_CAP_BYTES = 16 * 1024 * 1024;
 const FAR_OVER_CAP_BYTES = 4 * PLAN_CAP_BYTES;
 /** The largest single read the growth witness lets through, so reads come back short. */
 const SHORT_READ_BYTES = 1024 * 1024;
-const MODES = ["apply", "cancel"] as const;
-type Mode = (typeof MODES)[number];
-type Envelope = { refusal?: { code: string; message: string } };
-
 let root: string;
 useTemporaryCwd("llmwiki-downgrade-plan-", async (dir) => { root = dir; });
-
-/** Run `scale downgrade --<mode> <file> --readers-offline --json`; returns the exit code and the envelope. */
-function downgrade(mode: Mode, file: string): Promise<{ code: number; envelope: Envelope }> {
-  return jsonCommand(() => scaleDowngradeCommand({ [mode]: file, readersOffline: true, json: true }));
-}
-
-/** The exact typed refusal (exit 2) with `message`. */
-function invalidPlan(message: string): { code: number; envelope: Envelope } {
-  return { code: 2, envelope: expect.objectContaining({ refusal: { code: "scale_downgrade_invalid_plan", message: `scale_downgrade_invalid_plan: ${message}` } }) };
-}
 
 /**
  * Spy on the FileHandle prototype's `read`, counting the bytes it actually returns.
@@ -87,22 +72,12 @@ describe("a regular plan file within the cap", () => {
 
 describe("an unusable plan path", () => {
   it.each(MODES)(`refuses a ${NON_REGULAR_LEAF} without hanging, a directory and a missing path (--%s)`, async (mode) => {
-    await makeNonRegularLeaf(path.join(root, "plan.leaf"));
-    await mkdir(path.join(root, "plan.dir"));
-    const expected: ReadonlyArray<[string, string]> = [["plan.leaf", "is not a regular file"], ["plan.dir", "is not a regular file"],
-      ["missing.json", "cannot be opened as a regular file"]];
-    for (const [name, why] of expected) {
-      const file = path.join(root, name);
-      expect([name, await downgrade(mode, file)]).toEqual([name, invalidPlan(`${file} ${why}`)]);
-    }
+    await expectUnusablePlansRefused(root, mode);
   });
 
   // Separate from the case above so those refusals still run where creating a symlink needs a privilege.
   it.each(MODES)("refuses a symlink (--%s)", async (mode) => {
-    await writeFile(path.join(root, "real.json"), "{}");
-    await symlink(path.join(root, "real.json"), path.join(root, "plan.link"));
-    const file = path.join(root, "plan.link");
-    expect(await downgrade(mode, file)).toEqual(invalidPlan(`${file} cannot be opened as a regular file`));
+    await expectSymlinkedPlanRefused(root, mode);
   });
 });
 

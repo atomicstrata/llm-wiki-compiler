@@ -24,12 +24,18 @@
  * API, which is not spied on.
  */
 
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants as fsConstants, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
-const spies = { mkdir: vi.fn(), writeFile: vi.fn() };
+const spies = { mkdir: vi.fn(), writeFile: vi.fn(), open: vi.fn(), link: vi.fn() };
+/**
+ * Without `O_NOFOLLOW` (Windows) the exclusive create never calls `writeFile` or `open` on the destination: it goes
+ * through a sibling and a no-overwrite link, whose calls `viewer-artifact-writes-portable.test.ts` pins on every host.
+ * The two cases below that pin the POSIX `writeFile` call and its injected fault therefore run only where the flag exists.
+ */
+const NAMES_DESTINATION = Boolean(fsConstants.O_NOFOLLOW);
 
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
 const realFsPromises = { ...(await import("fs/promises")) };
@@ -38,7 +44,9 @@ vi.mock("fs/promises", () => {
   const disk = realFsPromises;
   spies.mkdir.mockImplementation(disk.mkdir as never);
   spies.writeFile.mockImplementation(disk.writeFile as never);
-  return { ...disk, mkdir: spies.mkdir, writeFile: spies.writeFile };
+  spies.open.mockImplementation(disk.open as never);
+  spies.link.mockImplementation(disk.link as never);
+  return { ...disk, mkdir: spies.mkdir, writeFile: spies.writeFile, open: spies.open, link: spies.link };
 });
 
 import { writeDerivedArtifact } from "../../src/viewer/navigation-write.js";
@@ -53,6 +61,8 @@ function project(): string {
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   spies.mkdir.mockClear();
   spies.writeFile.mockClear();
+  spies.open.mockClear();
+  spies.link.mockClear();
   return root;
 }
 
@@ -73,7 +83,7 @@ describe("writeDerivedArtifact creates", () => {
     expect(readFileSync(path.join(root, "wiki/maps/deep/map.canvas")).equals(Buffer.from(ACCENTED, "utf8"))).toBe(true);
   });
 
-  it("makes the parent first, then creates exclusively, with exactly these arguments", async () => {
+  it.skipIf(!NAMES_DESTINATION)("makes the parent first, then creates exclusively, with exactly these arguments", async () => {
     const root = project();
     await writeDerivedArtifact(root, ARTIFACT, ACCENTED);
     expect(spies.mkdir.mock.calls).toEqual([[path.join(root, ".obsidian"), { recursive: true }]]);
@@ -112,7 +122,7 @@ describe("writeDerivedArtifact never clobbers", () => {
 });
 
 describe("writeDerivedArtifact failures", () => {
-  it("rethrows any other write error, unchanged, and creates nothing", async () => {
+  it.skipIf(!NAMES_DESTINATION)("rethrows any other write error, unchanged, and creates nothing", async () => {
     const root = project();
     const error = coded("EACCES");
     spies.writeFile.mockRejectedValueOnce(error);
@@ -128,6 +138,6 @@ describe("writeDerivedArtifact failures", () => {
     spies.mkdir.mockRejectedValueOnce(error);
     await expect(writeDerivedArtifact(root, "wiki/maps/map.canvas", ACCENTED)).rejects.toBe(error);
     expect(spies.mkdir).toHaveBeenCalledTimes(2);
-    expect(spies.writeFile).not.toHaveBeenCalled();
+    expect([spies.writeFile, spies.open, spies.link].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
   });
 });

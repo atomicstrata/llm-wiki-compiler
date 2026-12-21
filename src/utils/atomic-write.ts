@@ -170,7 +170,7 @@ export async function atomicWriteStreamed(filePath: string, content: TempContent
   const strict = o.strictDurability === true;
   if (strict) assertStrictDurabilityPlatform();
   try {
-    const { binding } = await prepareParent(filePath, strict ? { ...o, preflightParent: assertStrictDirectorySyncPossible } : o);
+    const { binding } = await prepareParent(filePath, o, strict ? assertStrictDirectorySyncPossible : undefined);
     await writeViaTemp(filePath, content, o.durable === true, o.strictDurability === true, o.mode, binding, o);
   } finally {
     forgetReadsOf(filePath);
@@ -202,7 +202,7 @@ export async function atomicWriteNoReplaceDurable(
   // Snapshot the caller's bytes first, then refuse a platform with no strict mechanism before any effect.
   const preparedContent = Buffer.from(content);
   assertStrictDurabilityPlatform();
-  const { dir, binding } = await prepareParent(filePath, { ...opts, preflightParent: assertStrictDirectorySyncPossible });
+  const { dir, binding } = await prepareParent(filePath, opts, assertStrictDirectorySyncPossible);
   const scope = opts?.directorySyncScope;
   // Bind the scope before any temp exists, so a retired/foreign scope has no effect.
   if (scope !== undefined) requireScopedParent(binding, scope);
@@ -274,7 +274,7 @@ export async function atomicStreamCreateOnlyDurable(
   assertNoReplaceOptions(opts);
   const filePath = path.join(destinationDir, filename);
   assertStrictDurabilityPlatform();
-  const { dir, binding } = await prepareParent(filePath, { ...opts, preflightParent: assertStrictDirectorySyncPossible });
+  const { dir, binding } = await prepareParent(filePath, opts, assertStrictDirectorySyncPossible);
   await recoverStreamedDurableTemp(filePath, binding, opts.beforeDirectorySyncForTest);
   const { bound, filled: byteCount } = await writeBoundTemp(durableTempPath(filePath), produce, opts.mode, binding, true);
   try {

@@ -85,7 +85,10 @@ let exitCodeBefore: typeof process.exitCode;
 async function ownedRoot(): Promise<string> {
   if (ctx.dir === "" || !path.basename(ctx.dir).startsWith("llmwiki-test-")) throw new Error(`not a fixture root: "${ctx.dir}"`);
   const real = await fs.realpath(ctx.dir);
-  if (process.cwd() !== real) throw new Error(`working directory ${process.cwd()} is not the fixture root ${real}`);
+  // Compare canonical forms: on Windows the working directory keeps the short (8.3) spelling of the temp path the
+  // fixture chdir'd into, while realpath answers the long one; both name the same directory.
+  const working = await fs.realpath(process.cwd());
+  if (working !== real) throw new Error(`working directory ${working} is not the fixture root ${real}`);
   return real;
 }
 

@@ -59,6 +59,12 @@ const FILES: Record<string, string> = {
 /** Each link in `sources/`, and what it points at. */
 const LINKS: Record<string, string> = { "alias.md": "alpha.md", "leak.md": "../outside.md", "dangling.md": "nowhere.md" };
 const REFUSED = "odd\\..\\name.md";
+/**
+ * The location the resolver is asked about for REFUSED. A backslash is a literal name character on POSIX, so the join
+ * keeps it; Windows reads it as a separator and normalizes `odd\..\name.md` to `name.md`. The planted listing fact
+ * is the same either way, so only the expected spelling of the lookup differs.
+ */
+const REFUSED_LOOKUP = slashed(path.join(SOURCES_DIR, REFUSED));
 const SYMLINK_WARNINGS = ["alias.md: symlink source excluded", "dangling.md: symlink source excluded", "leak.md: symlink source excluded"];
 
 /** What the disk answered, and the two raw facts a copy cannot hold: the real root, and each link's resolved target (null when it resolves to nothing). */
@@ -237,7 +243,7 @@ describe("source utilization over the same copy", () => {
       (await evaluateSourceUtilizationFrom({ ...utilizationOver(planted, events), ...over })).warnings;
     const generic = [`${REFUSED}: could not be resolved (excluded)`, ...SYMLINK_WARNINGS];
     expect(await warningsWith({})).toEqual(generic);
-    expect(events.filter((event) => event.startsWith("kind "))).toEqual([`kind ${SOURCES_DIR}/${REFUSED}`]);
+    expect(events.filter((event) => event.startsWith("kind "))).toEqual([`kind ${REFUSED_LOOKUP}`]);
     expect(await warningsWith({ kindNoFollow: async () => { throw enoent(); } })).toEqual(generic);
     expect(await warningsWith({ kindNoFollow: async () => "link" })).toEqual([`${REFUSED}: symlink target missing or outside sources/ (excluded)`, ...SYMLINK_WARNINGS]);
   });

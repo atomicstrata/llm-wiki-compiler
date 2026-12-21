@@ -12,7 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildArmContext, loadCorpus } from "../scripts/evidence-benchmark/arms.js";
 import { fillTemplate, renderContext } from "../scripts/evidence-benchmark/live-context.js";
@@ -20,6 +20,7 @@ import { claimOutput, parseLiveArgs } from "../scripts/evidence-benchmark/live-s
 import type { LiveOptions } from "../scripts/evidence-benchmark/live-setup.js";
 import { runLive } from "../scripts/evidence-benchmark/live.js";
 import type { BenchmarkReport } from "../scripts/evidence-benchmark/run.js";
+import { allocateOwnedScratch, type OwnedScratch } from "./fixtures/owned-scratch.js";
 
 const FIXTURE = path.join(import.meta.dir, "..", "scripts", "evidence-benchmark", "fixtures", "synthetic-v1");
 const MANIFEST = {
@@ -28,16 +29,24 @@ const MANIFEST = {
 };
 const originalFetch = globalThis.fetch;
 let scratch = "";
+let ownedScratch: OwnedScratch | undefined;
 
 beforeEach(async () => {
-  scratch = await mkdtemp(path.join(process.env.TMPDIR ?? "/tmp", "llm-wiki-compiler-live-test-"));
+  // Reset first: a failed allocation must leave no handle, never the previous test's directory.
+  ownedScratch = undefined;
+  scratch = "";
+  ownedScratch = await allocateOwnedScratch("llm-wiki-compiler-live-test-");
+  scratch = ownedScratch.dir;
   process.env.OPENAI_BASE_URL = "http://stub/v1";
   process.env.OPENAI_API_KEY = "k";
 });
 
 afterEach(async () => {
   globalThis.fetch = originalFetch;
-  await rm(scratch, { recursive: true, force: true });
+  const owned = ownedScratch;
+  ownedScratch = undefined;
+  scratch = "";
+  await owned?.remove();
 });
 
 function stubReply(content: unknown, usage?: unknown): Response {

@@ -38,6 +38,7 @@ import { execFile } from "node:child_process";
 import { chmod, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { lstatSync } from "node:fs";
 import { promisify } from "node:util";
 import { expect } from "bun:test";
 
@@ -50,6 +51,19 @@ const DELETE_CHILD_DENY = "(DC)";
 /** Add-file and add-subdirectory, applied to the directory object only (no OI/CI inheritance flags). */
 const CREATE_IN_DIRECTORY_DENY = "(WD,AD)";
 const PROBE_NAME = ".llmwiki-create-probe";
+
+/**
+ * The code the HOST gives for a name beneath a regular file: `ENOTDIR` on POSIX, `ENOENT` on Windows (libuv maps
+ * ERROR_PATH_NOT_FOUND to ENOENT). It is read from a raw `lstat` of `<file>/child`, so it is the operating system's own
+ * answer, and it is pinned to `ENOTDIR` anywhere that is not Windows so the POSIX contract cannot drift unseen.
+ */
+export function codeBeneathFile(file: string): "ENOTDIR" | "ENOENT" {
+  let code: unknown;
+  try { lstatSync(path.join(file, "child")); } catch (error) { code = (error as NodeJS.ErrnoException).code; }
+  if (code !== "ENOTDIR" && code !== "ENOENT") throw new Error(`unexpected code beneath a file: ${String(code)}`);
+  if (!IS_WINDOWS && code !== "ENOTDIR") throw new Error(`a POSIX host answered ${code} beneath a file, not ENOTDIR`);
+  return code;
+}
 
 /** The exact error a file-over-directory rename produces on this platform. */
 export function renameOverDirectoryError(): { code: "EISDIR" | "EPERM"; syscall: "rename" } {

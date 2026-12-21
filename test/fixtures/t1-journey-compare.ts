@@ -126,9 +126,26 @@ export function comparablePath(relative: string): string {
   return isGenerated ? `${CANDIDATES_DIR}/${ID_TOKEN}.json` : relative;
 }
 
-/** A link target as it is compared: only a leading temp directory is replaced. */
-export function comparableLink(target: string, identity: RunIdentity): string {
-  return target.startsWith(`${identity.base}/`) ? `<BASE>${target.slice(identity.base.length)}` : target;
+/**
+ * A link target as it is compared: only a leading temp directory is replaced, at a path boundary, and the tail that
+ * follows it is spelled with `/`. A link read back on Windows carries the native separator, while the recorded
+ * incumbent holds `<BASE>/outside/...`; a target that does not start at the base is returned exactly as read.
+ */
+export function comparableLink(target: string, identity: RunIdentity, separator: string = path.sep): string {
+  const start = identity.base.length;
+  if (!target.startsWith(identity.base) || (target[start] !== "/" && target[start] !== separator)) return target;
+  const tail = target.slice(start);
+  return `<BASE>${separator === "/" ? tail : tail.split(separator).join("/")}`;
+}
+
+/**
+ * The path a "Dropped wiki read" warning names, as it is compared: the command prints the project-relative page path
+ * joined natively, so on Windows it carries backslashes where the recorded incumbent holds `/`. Only the path between
+ * the reason and the dash that follows it is respelled; every other line is returned exactly as written.
+ */
+export function droppedReadPathToken(line: string, separator: string = path.sep): string {
+  if (separator === "/") return line;
+  return line.replace(/^(! Dropped wiki read \([a-z-]+\): )(\S+)( — )/u, (_all, head: string, shown: string, tail: string) => `${head}${shown.split(separator).join("/")}${tail}`);
 }
 
 /**
@@ -174,6 +191,7 @@ const OUTPUT_POSITIONS: ReadonlyArray<{ at: RegExp; treat: (line: string, identi
   { at: /^✓ \u001b\[2mCandidate .* cleared\.\u001b\[0m$/u, treat: withoutIds },
   { at: /^i \u001b\[2m(?:generated: {2}|Last compiled: )/u, treat: withoutTime },
   { at: /^\+ \u001b\[32mApproved → /u, treat: (line, identity) => approvalPathToken(line, identity.base) },
+  { at: /^! Dropped wiki read /u, treat: (line) => droppedReadPathToken(line) },
   { at: /^\{"compiled":/u, treat: (line, identity) => identity.candidateIds.reduce((kept, id) => replaceLiteral(kept, `"${id}"`, `"${ID_TOKEN}"`), line) },
 ];
 

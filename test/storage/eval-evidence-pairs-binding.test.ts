@@ -40,7 +40,7 @@ import { extractCitationPairs, extractCitationPairsFrom, type CitationPair, type
 import type { SourceFileReads } from "../../src/eval/source-path.js";
 import { CONCEPTS_DIR, QUERIES_DIR, SOURCES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
 
 const PREFIX = "eval-evidence-pairs-";
@@ -81,7 +81,7 @@ async function diskAnswers(root: string): Promise<OnDisk> {
   const linked = new Map<string, string | null>();
   for (const [name] of LINKS) {
     const to = await realpath(path.join(root, SOURCES_DIR, name)).catch(() => null);
-    linked.set(`${SOURCES_DIR}/${name}`, to === null ? null : path.relative(real, to));
+    linked.set(`${SOURCES_DIR}/${name}`, to === null ? null : slashed(path.relative(real, to)));
   }
   const read = currentEvidenceReader(root);
   const evidence: OnDisk["evidence"] = [];
@@ -97,7 +97,8 @@ mintOnceThenRemove(tracker, async () => { project = await mintCopied(tracker, PR
 /** The resolver's two facts and the whole-text read, over a copy. A recorded link resolves where the disk said; a held path resolves to itself; anything else rejects. */
 function sourceReadsOver(from: Project, events: string[]): SourceFileReads {
   const { copy, onDisk: { real, linked } } = from;
-  const under = (location: string): string => location.slice(real.length + 1);
+  // The copy is keyed in slash form; the location is a native path, so convert after taking the relative part.
+  const under = (location: string): string => slashed(location.slice(real.length + 1));
   const realPath = async (location: string): Promise<string> => {
     const rel = under(location);
     events.push(`real ${rel}`);
