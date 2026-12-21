@@ -18,6 +18,7 @@
  * chance that an unrelated process claims a recycled PID mid-suite.
  */
 
+import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { expect } from "bun:test";
 import { tmpdir } from "node:os";
@@ -76,6 +77,27 @@ const FIXTURE_LEASE_NONCE = "f".repeat(32);
  */
 const FOREIGN_LIVE_PID = 1;
 
+/**
+ * The pid of a process that has really exited: provably gone through the signal probe alone. Windows records no
+ * start identity (see lock-owner.ts), so a live pid with a wrong recorded identity can never be stranded evidence
+ * there; an exited pid is, on every platform.
+ */
+async function exitedProcessPid(): Promise<number> {
+  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await new Promise<void>((resolve, reject) => { child.once("exit", () => resolve()); child.once("error", reject); });
+  const pid = child.pid;
+  if (pid === undefined) throw new Error("the exited-owner child never started");
+  // GONE means ESRCH specifically: any other failure (EPERM) would be a live process we cannot signal.
+  const probe = (() => { try { process.kill(pid, 0); return "alive"; } catch (error) { return (error as NodeJS.ErrnoException).code; } })();
+  expect(probe).toBe("ESRCH");
+  return pid;
+}
+
+/** The owner for one fixture attempt: a stranded owner on Windows is an exited process, elsewhere a reused pid. */
+async function ownerIdentityFor(owner: FixtureOwner): Promise<{ pid: number; processStartTime?: string }> {
+  return owner === "stranded" && process.platform === "win32" ? { pid: await exitedProcessPid() } : ownerIdentity(owner);
+}
+
 /** The recorded owner identity for one fixture attempt's lease. */
 type FixtureOwner = "live" | "identified" | "stranded" | "unsignalable";
 
@@ -97,6 +119,9 @@ function ownerIdentity(owner: FixtureOwner): { pid: number; processStartTime?: s
   // start time and therefore classifies as `unobservable-unrecorded` — the two
   // are different answers and a reporting surface must tell them apart.
   if (owner === "identified") {
+    // Windows records no start identity (lock-owner.ts), so a live owner can never be "identified" there: it is
+    // the unrecorded live shape, and the tests assert the Windows guidance for it instead.
+    if (process.platform === "win32") return { pid: process.pid };
     const startTime = readProcessStartTime(process.pid);
     if (startTime === null) throw new Error("cannot read this process's own start time");
     return { pid: process.pid, processStartTime: startTime };
@@ -233,7 +258,7 @@ export async function stagedProject(prefix: string): Promise<RunningRunFixture> 
  * the field the liveness test reads.
  */
 export async function driveRunning(
-  fixture: RunningRunFixture, owner: FixtureOwner,
+  fixture: RunningRunFixture, owner: FixtureOwner, ownerPid?: number,
 ): Promise<void> {
   const { root, binding, phaseInstanceId } = fixture;
   const manifestRead = await readPreparationManifest(root, binding.workspaceId, binding.preparationId);
@@ -249,7 +274,8 @@ export async function driveRunning(
       leaseNonce: FIXTURE_LEASE_NONCE, acquiredAt: "2026-08-07T00:00:00.000Z",
       // The ONLY thing that varies across the three fixtures — same transition,
       // same projector, one recorded process identity.
-      ...ownerIdentity(owner),
+      ...(await ownerIdentityFor(owner)),
+      ...(ownerPid === undefined ? {} : { pid: ownerPid }),
     },
     stateVersionAtSeal: 1,
   });

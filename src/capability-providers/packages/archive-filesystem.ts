@@ -19,6 +19,9 @@ import { canonicalDigest } from "../../profile/templates/signing/canonical.js";
 import {
   assertPathMatchesHandle, identity, openDirectoryNoFollow, sameIdentity,
 } from "../../profile/templates/publish/distribution-paths.js";
+import {
+  assertExactDirectoryIdentity, openProviderDirectory, type ExactDirectoryIdentity,
+} from "./archive-directory-binding.js";
 import type { PlatformArtifactV1 } from "./protocol.js";
 
 
@@ -53,6 +56,8 @@ interface BoundDirectory {
   readonly real: string;
   readonly handle: FileHandle;
   readonly opened: ReturnType<typeof identity>;
+  /** Exact bigint identity, rechecked on every use, when bound without kernel no-follow (Windows). */
+  readonly exact?: ExactDirectoryIdentity;
 }
 interface TreeWalkState {
   readonly records: TreeRecord[];
@@ -319,10 +324,11 @@ function addParents(directories: Set<string>, destination: string, leaf: string)
 
 async function bindDirectory(directory: string, expectedReal?: string): Promise<BoundDirectory> {
   let handle: FileHandle;
+  let exact: ExactDirectoryIdentity | undefined;
   try {
-    handle = await openDirectoryNoFollow(directory);
-  } catch {
-    throw new Error("provider package root or directory is unavailable");
+    ({ handle, exact } = await openProviderDirectory(directory));
+  } catch (cause) {
+    throw new Error("provider package root or directory is unavailable", { cause });
   }
   try {
     const opened = await handle.stat();
@@ -330,7 +336,7 @@ async function bindDirectory(directory: string, expectedReal?: string): Promise<
     await assertPathMatchesHandle(directory, opened, "provider directory");
     const real = await realpath(directory);
     if (expectedReal !== undefined && real !== expectedReal) throw new Error("provider directory escaped its root");
-    return { path: directory, real, handle, opened: identity(opened) };
+    return { path: directory, real, handle, opened: identity(opened), exact };
   } catch (error) {
     await handle.close().catch(() => {});
     throw error;
@@ -345,6 +351,7 @@ async function assertDirectoryBound(directory: BoundDirectory): Promise<void> {
     throw new Error("provider directory changed during package access");
   }
   await assertPathMatchesHandle(directory.path, opened, "provider directory");
+  if (directory.exact) await assertExactDirectoryIdentity(directory.handle, directory.path, directory.exact);
 }
 
 async function assertFileBound(

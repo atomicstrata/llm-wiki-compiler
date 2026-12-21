@@ -14,7 +14,7 @@
  * link named `profile.json` beside a binding is still a conflict.
  */
 
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi, beforeEach } from "bun:test";
 
@@ -35,7 +35,8 @@ vi.mock("../../src/utils/no-follow-open.js", async () => {
   };
   /** Record the open of `file`, and every watched call later made on the handle it yields. */
   const watched = async <T>(file: string, open: () => Promise<T>, handleOf: (opened: T) => object): Promise<T> => {
-    const name = file.slice(file.lastIndexOf("/") + 1);
+    // The leaf name, whichever separator the host builds the path with (a backslash on Windows).
+    const name = path.basename(file);
     note(`open ${name}`);
     const opened = await open();
     const handle = handleOf(opened);
@@ -157,7 +158,12 @@ describe("product-mode reads", () => {
     tampered[0] ^= 0xff;
     await writeFile(paths.memberFile(packageHex, memberHexes[0]!), tampered);
     expect(await resolveActiveProduct(root.dir)).toEqual({ mode: "unavailable", detail: "package-invalid" });
-    expect(callsOn(memberHexes[0]!).filter((call) => call !== "read")).toEqual(["open", "stat", "close"]);
+    // One fstat for the open itself. A file id that a Number cannot hold (an NTFS id above 2^53) costs ONE more: the
+    // exact bigint fstat of the same handle (confined-read physicalIdOf). Ordinary ids keep the strict one-stat budget.
+    const memberStats = await lstat(paths.memberFile(packageHex, memberHexes[0]!));
+    const exactIdCostsAStat = !Number.isSafeInteger(memberStats.dev) || !Number.isSafeInteger(memberStats.ino);
+    expect(callsOn(memberHexes[0]!).filter((call) => call !== "read"))
+      .toEqual(exactIdCostsAStat ? ["open", "stat", "stat", "close"] : ["open", "stat", "close"]);
     expect(callsOn(memberHexes[0]!)).toContain("read");
   });
 

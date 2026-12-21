@@ -169,7 +169,17 @@ function readLegacyProcessStartTime(pid: number): string | null {
   return pid === process.pid ? selfLegacyStartTime() : psLstart(pid);
 }
 
+/**
+ * `ps -o lstart=` for `pid`, or null when it cannot answer.
+ *
+ * NEVER ASKED ON WINDOWS. There `ps` is whatever a POSIX layer left on `PATH` (MSYS, Git for Windows), and it
+ * numbers processes in ITS OWN pid namespace, not the Windows one `process.pid` and `process.kill` use — so its
+ * answer for a Windows pid is about a different process or none, and an arbitrary `PATH` entry could also supply
+ * a plausible but wrong start time. No identity is recorded or compared instead, which leaves liveness
+ * conservative: PID-only, so a live holder is never reclaimed on evidence that does not exist.
+ */
 function psLstart(pid: number, env?: NodeJS.ProcessEnv): string | null {
+  if (process.platform === "win32") return null;
   try {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       stdio: ["ignore", "pipe", "ignore"],

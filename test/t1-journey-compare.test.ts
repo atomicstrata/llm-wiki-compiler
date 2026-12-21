@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
-  comparableFile, comparableLink, comparableOutput, comparablePath,
+  approvalPathToken, comparableFile, comparableLink, comparableOutput, comparablePath,
   EMBEDDING_MODEL, expectedEmbeddingFingerprint, type RunIdentity,
 } from "./fixtures/t1-journey-compare.js";
 
@@ -76,6 +76,23 @@ describe("T1 comparison hides only named generated metadata", () => {
     expect(comparableOutput(output, IDENTITY)).toBe(output.replace("ready: existing-topic-ab12cd34", "ready: existing-topic-<ID>"));
     expect(comparableLink("/tmp/run-a/outside/secret.md", IDENTITY)).toBe("<BASE>/outside/secret.md");
     expect(comparableLink("/elsewhere/tmp/run-a/secret.md", IDENTITY)).toBe("/elsewhere/tmp/run-a/secret.md");
+  });
+});
+
+describe("T1 comparison respells the approval path of a Windows run", () => {
+  const green = (target: string): string => `+ \u001b[32mApproved \u2192 \u001b[36m${target}\u001b[0m\u001b[0m`;
+
+  it("turns a native base and tail into <BASE> plus a slash tail, as the recorded incumbent has it", () => {
+    const base = "D:\\a\\run-1";
+    const windows = green(`${base}\\project\\wiki\\concepts\\existing-topic.md`);
+    expect(approvalPathToken(windows, base, "\\")).toBe(green("<BASE>/project/wiki/concepts/existing-topic.md"));
+  });
+
+  it("changes nothing on POSIX, and nothing when the base is only a prefix of another directory or absent", () => {
+    const posix = green("/tmp/run-a/project/wiki/concepts/existing-topic.md");
+    expect(approvalPathToken(posix, "/tmp/run-a", "/")).toBe(green("<BASE>/project/wiki/concepts/existing-topic.md"));
+    expect(approvalPathToken(green("/tmp/run-ab/x.md"), "/tmp/run-a", "/")).toBe(green("/tmp/run-ab/x.md"));
+    expect(approvalPathToken(green("/elsewhere/x.md"), "/tmp/run-a", "/")).toBe(green("/elsewhere/x.md"));
   });
 });
 

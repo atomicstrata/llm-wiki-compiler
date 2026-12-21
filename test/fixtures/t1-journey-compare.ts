@@ -131,6 +131,22 @@ export function comparableLink(target: string, identity: RunIdentity): string {
   return target.startsWith(`${identity.base}/`) ? `<BASE>${target.slice(identity.base.length)}` : target;
 }
 
+/**
+ * The printed approval path as it is compared: this run's base directory becomes `<BASE>` and the project-relative tail
+ * that follows it is spelled with `/`. The command prints the page path joined natively, so on Windows the base and the
+ * tail carry backslashes while the recorded incumbent holds `<BASE>/project/wiki/...`; only the tail up to the next
+ * colour escape is respelled, and only after the base matched at a path boundary, never an arbitrary backslash.
+ */
+export function approvalPathToken(line: string, base: string, separator: string = path.sep): string {
+  const at = line.indexOf(base);
+  const start = at + base.length;
+  if (at < 0 || (line[start] !== "/" && line[start] !== separator)) return line;
+  const escape = line.indexOf("\u001b", start);
+  const stop = escape < 0 ? line.length : escape;
+  const tail = line.slice(start, stop);
+  return `${line.slice(0, at)}<BASE>${separator === "/" ? tail : tail.split(separator).join("/")}${line.slice(stop)}`;
+}
+
 /** Replace every occurrence of a literal on one line. */
 function replaceLiteral(line: string, literal: string, token: string): string {
   return line.split(literal).join(token);
@@ -157,7 +173,7 @@ const OUTPUT_POSITIONS: ReadonlyArray<{ at: RegExp; treat: (line: string, identi
   { at: /^\u001b\[1mCandidate /u, treat: withoutIds },
   { at: /^✓ \u001b\[2mCandidate .* cleared\.\u001b\[0m$/u, treat: withoutIds },
   { at: /^i \u001b\[2m(?:generated: {2}|Last compiled: )/u, treat: withoutTime },
-  { at: /^\+ \u001b\[32mApproved → /u, treat: (line, identity) => replaceLiteral(line, `${identity.base}/`, "<BASE>/") },
+  { at: /^\+ \u001b\[32mApproved → /u, treat: (line, identity) => approvalPathToken(line, identity.base) },
   { at: /^\{"compiled":/u, treat: (line, identity) => identity.candidateIds.reduce((kept, id) => replaceLiteral(kept, `"${id}"`, `"${ID_TOKEN}"`), line) },
 ];
 

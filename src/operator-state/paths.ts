@@ -168,8 +168,14 @@ function validatedPlatform(value: unknown): NodeJS.Platform {
   return platform as NodeJS.Platform;
 }
 
+/**
+ * A missing `env` selects the runtime-owned `process.env`, which some runtimes (Bun on Windows) expose as a
+ * proxy; it is only ever read key by key, never copied or validated by identity. Every caller-supplied
+ * value, including `process.env` passed explicitly, still has to be a plain non-proxy record.
+ */
 function validatedEnvironment(value: unknown): NodeJS.ProcessEnv {
-  const env = value === undefined ? process.env : value;
+  if (value === undefined) return process.env;
+  const env = value;
   if (env === null || typeof env !== "object" || utilTypes.isProxy(env) || Array.isArray(env)) {
     throw new OperatorRootInputError();
   }

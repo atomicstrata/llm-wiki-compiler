@@ -14,7 +14,8 @@
  */
 import { describe, expect, it, afterEach } from "bun:test";
 import path from "path";
-import { access, chmod, readFile, unlink, writeFile } from "fs/promises";
+import { access, readFile, unlink, writeFile } from "fs/promises";
+import { allowCreate, denyCreate } from "../fixtures/platform-file-errors.js";
 import { openBatch, recordBinaryPreState, replayJournal, JournalPreStateUnreadableError } from "../../src/trust/journal.js";
 import {
   makeMembersRoot, writeBundle, resolveBundle, bundlePaths, twoMembers, membersBlock, BINARY_BYTES,
@@ -47,14 +48,15 @@ describe("member journal crash discipline", () => {
     const root = await makeMembersRoot("members-writer-rollback");
     const ref = await writeBundle(root, twoMembers());
     const dir = bundlePaths(root).expectedDir;
-    await chmod(dir, 0o555);
+    // A proven denial of create in the slug dir (POSIX read-only mode; on Windows an ACL deny, since chmod cannot withhold it).
+    await denyCreate(dir);
     try {
       await expect(writeBundle(root, [
         { fileName: "main.tex", bytes: Buffer.from("\\documentclass{article}", "utf8") },
         { fileName: "figure.bin", bytes: Buffer.from([0x01, 0x02]) },
       ])).rejects.toThrow();
     } finally {
-      await chmod(dir, 0o755);
+      await allowCreate(dir); // restored BEFORE the replay
     }
     await replayJournal(root);
     expect((await readFile(path.join(dir, "figure.bin"))).equals(BINARY_BYTES)).toBe(true);

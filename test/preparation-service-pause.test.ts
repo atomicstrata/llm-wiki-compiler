@@ -115,6 +115,12 @@ describe("pause — an attempt in flight refuses, and the remedy depends on the 
 
   it("tells an operator with a CONFIRMED live executor to wait or cancel", async () => {
     const reason = await pauseUnder("identified");
+    if (process.platform === "win32") {
+      // No recorded identity on Windows: the same guidance as an unidentifiable executor, not a confirmed one.
+      expect(reason).toContain("cannot determine whether its process is still alive");
+      expect(reason).toContain("neither pause nor recovery will act on it");
+      return;
+    }
     expect(reason).toContain("an attempt is still running on this run");
     expect(reason).toContain("cancel the run to stop it now");
   });

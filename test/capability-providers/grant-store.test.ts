@@ -4,7 +4,7 @@
  * absent/unreadable/invalid read classification for Provider V2 Task 5.
  */
 import path from "node:path";
-import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   operatorGrantRequestDigest, projectGrantScopeDigest, writeOperatorGrant,
@@ -12,6 +12,7 @@ import {
 import { readProviderGrantState } from "../../src/capability-providers/authority/grants-store.js";
 import type { ProviderGrantScopeV1 } from "../../src/capability-providers/authority/types.js";
 import { parseBrokerId } from "../../src/capability-providers/ids.js";
+import { plantUnreadableLeaf } from "../fixtures/provider-authority-support.js";
 import { installResolutionFixture, removeResolutionFixture, type ResolutionFixture } from "./resolution-fixture.js";
 
 const fixtures: ResolutionFixture[] = [];
@@ -55,7 +56,7 @@ describe("operator provider grant store", () => {
     await writeFile(path.join(fixture.paths.configRoot, "provider-grants.json"), "{\"unknown\":true}\n");
     await expect(readProviderGrantState(fixture.paths)).resolves.toEqual({ kind: "invalid" });
     await rm(path.join(fixture.paths.configRoot, "provider-grants.json"));
-    await symlink(path.join(fixture.root, "missing-grants"), path.join(fixture.paths.configRoot, "provider-grants.json"));
+    await plantUnreadableLeaf(path.join(fixture.paths.configRoot, "provider-grants.json"), path.join(fixture.root, "missing-grants"), fixture.root);
     await expect(readProviderGrantState(fixture.paths)).resolves.toEqual({ kind: "unreadable" });
   });
 

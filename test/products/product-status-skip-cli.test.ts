@@ -15,6 +15,7 @@ import path from "node:path";
 import { mkdir, realpath } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "bun:test";
 import { runCLI, expectCLIExit } from "../fixtures/run-cli.js";
+import { operatorRootEnv } from "../fixtures/operator-root-env.js";
 import { activatedProject } from "./product-vertical-fixture.js";
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -29,10 +30,8 @@ async function gateState() {
   const root = await realpath(project.root);
   await Promise.all(["test-config", "test-cache"].map(directory =>
     mkdir(path.join(root, directory, "llmwiki"), { recursive: true })));
-  return { root, invokeEnv: {
-    XDG_CONFIG_HOME: path.join(root, "test-config"),
-    XDG_CACHE_HOME: path.join(root, "test-cache"),
-  } };
+  // APPDATA/LOCALAPPDATA too: runCLI merges process.env, and on Windows those win over XDG (operator-state/paths.ts).
+  return { root, invokeEnv: operatorRootEnv(path.join(root, "test-config"), path.join(root, "test-cache")) };
 }
 
 /** Each status call is a fresh process with isolated operator stores. */

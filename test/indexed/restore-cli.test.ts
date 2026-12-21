@@ -10,34 +10,15 @@
  */
 
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { afterEach, beforeAll } from "../config/storage-profile-hooks.js";
-import { resolveStorageTestProfile } from "../config/storage-test-profile.js";
 import { legacyCatalogPath } from "../../src/history/operation-catalog.js";
 import { appendCatalogRecordLocked, createCatalogRecord } from "../../src/operation-bundles/catalog-store.js";
-import { activated, backedUp, child, cleanup, markerPresent, owned, restoreChild } from "./restore-helpers.js";
-
-/** Child chains of real durable writes on the external disk; measured, explicit. */
-const CHILD_CHAIN_TIMEOUT_MS = 120_000;
-
-/**
- * The interrupted-restore case spent about 35 s activating and 68 s backing
- * up on slow external storage, leaving only 17 s of its 120 s limit for the
- * first restore, resume and verification. Give that complete chain bounded
- * headroom only under the explicit slow profile; normal storage keeps 120 s.
- */
-const RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS = 600_000;
-
-/** The interrupted-restore case's limit for the explicitly selected profile. */
-const recoveryChainTimeoutMs = resolveStorageTestProfile(process.env.LLMWIKI_TEST_STORAGE_PROFILE).profile === "slow-durable-storage"
-  ? RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS
-  : CHILD_CHAIN_TIMEOUT_MS;
-/** A store directory that can be listed but not written: publication into it fails. */
-const READ_ONLY_DIR_MODE = 0o500;
-const PRIVATE_DIR_MODE = 0o700;
+import { allowCreate, denyCreate } from "../fixtures/platform-file-errors.js";
+import { CHILD_CHAIN_TIMEOUT_MS, recoveryChainTimeoutMs, activated, backedUp, child, cleanup, markerPresent, owned, restoreChild } from "./restore-helpers.js";
 
 beforeAll(async () => { await restoreChild(); });
 afterEach(cleanup);
@@ -51,12 +32,12 @@ describe("a restore that stops after installation began", () => {
     const dir = await backedUp(root);
     const events = path.join(root, ".llmwiki", "indexed", "events");
     await rm(path.join(events, "manifest.json"));
-    await chmod(events, READ_ONLY_DIR_MODE);
+    await denyCreate(events); // POSIX chmod 500; Windows an ACL deny of create-in-directory, proven by a real create
     let stopped: RestoreCliEnd;
     try {
       stopped = (await child("restore-cli", root, dir)).result as RestoreCliEnd;
     } finally {
-      await chmod(events, PRIVATE_DIR_MODE);
+      await allowCreate(events);
     }
     expect([stopped.exit, stopped.envelope.recoveryRequired, stopped.envelope.marker]).toEqual([4, true, ".llmwiki/indexed-restore.json"]);
     expect(stopped.envelope.resume).toMatch(/re-run the same `llmwiki catalog restore/);

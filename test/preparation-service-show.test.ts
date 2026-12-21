@@ -88,8 +88,14 @@ describe("show — the owner's liveness is reported uncollapsed", () => {
     return run.executionOwner;
   }
 
-  it("reports a CONFIRMED owner as live, and not worth re-observing", async () => {
+  it("reports a CONFIRMED owner as live (unrecorded on Windows, which records no identity), and not worth re-observing", async () => {
     const owner = await ownerUnder("identified");
+    if (process.platform === "win32") {
+      // Windows records no start identity, so a live owner cannot be CONFIRMED: it reports the unrecorded arm.
+      expect(owner).toMatchObject({ liveness: "unobservable-unrecorded", retryable: false, pid: process.pid });
+      expect(owner.guidance).toContain("retrying will not change this answer");
+      return;
+    }
     expect(owner).toMatchObject({ liveness: "live", retryable: false, pid: process.pid });
     expect(owner.guidance).toContain("wait for the phase to settle");
   });

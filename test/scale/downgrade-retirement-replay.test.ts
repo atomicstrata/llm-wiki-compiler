@@ -45,6 +45,7 @@ import { serializeAnyScaleRecord } from "../../src/scale/record-v2-schema.js";
 import * as durability from "../../src/utils/atomic-write-durability.js";
 import * as lockOwner from "../../src/utils/lock-owner.js";
 import { fenceAndCancelRecords, plainProject, plant, plantLeaf, refusalCodeOf, staleBarrier, type CancelProject } from "./cancel-helpers.js";
+import { portableMemoryPath } from "../storage/logged-paths.js";
 import { DURABLE_CANCEL_CASE_TIMEOUT_MS, trackDurableCancelProjects } from "./durable-cancel-lifecycle.js";
 
 const track = trackDurableCancelProjects();
@@ -62,7 +63,8 @@ beforeEach(() => {
   Object.assign(seen, { log: [], root: "", failParent: null, retired: "" });
   spies.push(spyOn(lockOwner, "serializeOwner").mockImplementation((pid) => JSON.stringify({ pid })));
   spies.push(spyOn(durability, "fsyncDirectoryChain").mockImplementation(async (dir, ...rest) => {
-    const parent = path.relative(seen.root, dir);
+    // Logged and matched in slash form (the planned parents are slash paths); the sync seam receives a native directory.
+    const parent = portableMemoryPath(path.relative(seen.root, dir));
     seen.log.push(`sync:${parent}`);
     const renamed = seen.retired !== "" && (await lstat(seen.retired).then(() => true, () => false));
     if (renamed && parent === seen.failParent) throw new Error(INJECTED);

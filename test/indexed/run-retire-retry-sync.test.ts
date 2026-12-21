@@ -12,6 +12,7 @@ import { finishCleanup, quarantineInventory, RETIRING_DIR, retireStore, storeLea
 import { INDEXED_DIR, MANIFEST_LEAF } from "../../src/segments/contracts.js";
 import { sha256Hex } from "../../src/segments/format.js";
 import * as confined from "../../src/utils/confined-delete.js";
+import { portableMemoryPath } from "../storage/logged-paths.js";
 
 const STORE = "crun-000000000001";
 const NEIGHBOR = "crun-000000000002";
@@ -44,13 +45,13 @@ function watchCleanup(root: string, failingParent: string) {
   const fault = new Error(`synthetic directory sync failure at ${failingParent}`);
   let faultActive = true;
   const syncSpy = spyOn(confined, "fsyncConfinedDirectory").mockImplementation(async (project, dir) => {
-    const relative = path.relative(root, dir);
+    const relative = portableMemoryPath(path.relative(root, dir)); // production passes native joins; the constants are slash form
     if (project === root && faultActive && relative === failingParent) throw fault;
     await sync(project, dir);
     if (project === root) trace.push(`sync:${relative}`);
   });
   const unlinkSpy = spyOn(confined, "unlinkConfinedLeafIfIdentity").mockImplementation(async (project, leaf, dir, matches) => {
-    if (project === root) trace.push(`unlink:${path.relative(root, leaf)}`);
+    if (project === root) trace.push(`unlink:${portableMemoryPath(path.relative(root, leaf))}`);
     return unlink(project, leaf, dir, matches);
   });
   return {

@@ -22,6 +22,14 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { childGuardPrologue, readChildGuardConfig, type ChildGuardConfig } from "./child-guard-bootstrap.js";
+import { placeCompiledLauncher } from "./fake-codex-launcher.js";
+
+/**
+ * A hanging fake (and its descendant) exits by itself after this long, so a case that fails before it can kill them
+ * leaves nothing behind without anyone signalling a pid that may have been reused. It must outlast the longest test
+ * budget that uses a hanging fake, so it never preempts the production timeout a test is proving.
+ */
+export const HANG_SAFETY_EXIT_MS = 180_000;
 
 /** Pause between reads of a child-owned journal while waiting for it to change. */
 const JOURNAL_POLL_INTERVAL_MS = 2;
@@ -51,6 +59,11 @@ export interface FakeCodexOptions {
   ignoreTerm?: boolean;
   forkDescendant?: boolean;
   omitOutput?: boolean;
+  /**
+   * Also install a compiled `codex.exe` beside the extensionless source, which runs that source. Defaults to true
+   * on Windows (the only way to start the fake there without a shell) and false elsewhere; a build failure rejects.
+   */
+  compiledLauncher?: boolean;
 }
 
 /** One invocation captured by the fake executable. */
@@ -69,6 +82,8 @@ export interface FakeCodex {
   capturePath: string;
   readyPath: string;
   signalPath: string;
+  /** Holds the forked descendant's pid (written before `readyPath`) when `forkDescendant` is set. */
+  descendantPidPath: string;
   calls(): Promise<CapturedCodexCall[]>;
   ready(): Promise<void>;
   waitForSignal(signal: NodeJS.Signals): Promise<void>;
@@ -113,17 +128,18 @@ interface FixturePaths {
   capturePath: string;
   readyPath: string;
   signalPath: string;
+  descendantPidPath: string;
 }
 
 /** Program text of the optional descendant, guarded like the fake itself when configured. */
 function descendantSource(guard: ChildGuardConfig | undefined): string {
   return childGuardPrologue(guard, "descendant")
-    + 'process.on("SIGTERM", () => {}); process.send("ready"); setInterval(() => {}, 1000);';
+    + `process.on("SIGTERM", () => {}); process.send("ready"); setTimeout(() => process.exit(0), ${HANG_SAFETY_EXIT_MS});`;
 }
 
 /** Build the fixture script body from immutable test configuration. */
 function fixtureSource(
-  { capturePath, readyPath, signalPath }: FixturePaths,
+  { capturePath, readyPath, signalPath, descendantPidPath }: FixturePaths,
   options: FakeCodexOptions,
   guard: ChildGuardConfig | undefined,
 ): string {
@@ -174,11 +190,12 @@ process.stdin.on("end", () => {
     });
     if (${literal(options.forkDescendant === true)}) {
       const descendant = spawn(process.execPath, ["-e", ${literal(descendantSource(guard))}], { stdio: ["inherit", "inherit", "inherit", "ipc"] });
+      fs.writeFileSync(${literal(descendantPidPath)}, String(descendant.pid));
       descendant.once("message", markReady);
     } else {
       markReady();
     }
-    setInterval(() => {}, 1000);
+    setTimeout(() => process.exit(0), ${HANG_SAFETY_EXIT_MS});
     return;
   }
   fs.writeFileSync(${literal(readyPath)}, "ready\\n");
@@ -210,15 +227,21 @@ export async function installFakeCodex(options: FakeCodexOptions = {}): Promise<
   const binDir = path.join(root, "bin");
   const capturePath = path.join(root, "calls.jsonl");
   const readyPath = path.join(root, "ready");
+  const descendantPidPath = path.join(root, "descendant-pid");
   const signalPath = path.join(root, "signals.log");
   await import("node:fs/promises").then(({ mkdir }) => mkdir(binDir));
   const binaryPath = path.join(binDir, "codex");
-  await writeFile(binaryPath, fixtureSource({ capturePath, readyPath, signalPath }, options, guard), "utf8");
+  await writeFile(binaryPath, fixtureSource({ capturePath, readyPath, signalPath, descendantPidPath }, options, guard), "utf8");
   await chmod(binaryPath, 0o755);
+  if (options.compiledLauncher ?? process.platform === "win32") {
+    // Fail closed: no launcher means no fake, never a fallback to whatever `codex` the PATH might offer.
+    await placeCompiledLauncher(binDir).catch(async (error: unknown) => { await rm(root, { recursive: true, force: true }); throw error; });
+  }
   return {
     binDir,
     capturePath,
     readyPath,
+    descendantPidPath,
     signalPath,
     async calls() {
       try {

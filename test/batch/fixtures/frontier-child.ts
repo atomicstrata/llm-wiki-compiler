@@ -8,10 +8,12 @@
  *   second visit, before that walk's next checkpoint), print what that
  *   attempt sees at that seam as one JSON line, and stop;
  * - `kill <root> <n>`: run the batch compile and SIGKILL THIS PROCESS at the
- *   closure's `n`-th row write (a real process death, not an exception).
+ *   closure's `n`-th row write (a real process death, not an exception), after
+ *   one synchronous JSON line `{checkpoint: "closure-write-<n>"}` naming it.
  */
 
 import { createHash } from "node:crypto";
+import { writeSync } from "node:fs";
 import { BatchRun } from "../../../src/compiler/batch/run-store.js";
 import { compileAndReport } from "../../../src/compiler/index.js";
 
@@ -59,7 +61,11 @@ async function kill(root: string, n: number): Promise<void> {
   const put = BatchRun.prototype.put;
   let writes = 0;
   BatchRun.prototype.put = async function (this: BatchRun, key: string, value: unknown): Promise<void> {
-    if (this.meta.phase === "closure" && ++writes === n) process.kill(process.pid, "SIGKILL");
+    if (this.meta.phase === "closure" && ++writes === n) {
+      // One synchronous line naming the exact write reached, before the kill (Windows reports a self-kill as exit code 1, no signal).
+      writeSync(1, `${JSON.stringify({ checkpoint: `closure-write-${n}` })}\n`);
+      process.kill(process.pid, "SIGKILL");
+    }
     return put.call(this, key, value);
   };
   await compileAndReport(root, OPTIONS);

@@ -7,23 +7,22 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 jobs:
-  # Linux only — a deliberate, revisitable choice, recorded here because it is
-  # what let issue #163 ship: on win32 `path.sep` ("\") made every nested profile
-  # directory fail containment, so no profile could load, and nothing here saw it.
+  # The Linux jobs below are unchanged and remain the required checks. History,
+  # because it is what let issue #163 ship: on win32 `path.sep` ("\") made every
+  # nested profile directory fail containment, so no profile could load, and
+  # nothing here saw it. A windows-latest leg was tried in #172 and taken back
+  # out (64 unrelated failures across 44 files, chiefly that O_NOFOLLOW is
+  # POSIX-only). `continue-on-error` is not a way to land such a leg: the
+  # workflow run goes green but the job's check-run still reports failure.
   #
-  # A windows-latest leg was tried in #172 and taken back out. It confirmed the
-  # separator fix holds on win32, then surfaced 64 unrelated failures across 44
-  # files — chiefly that O_NOFOLLOW is POSIX-only, so every "fails closed on a
-  # symlinked leaf" guard quietly degrades to a plain open there. Nor is
-  # `continue-on-error` a way to land the leg non-blocking: the workflow run goes
-  # green but the job's check-run still reports failure and blocks the merge.
+  # `build-and-test-windows` (#217) is a SEPARATE leg that runs the same build
+  # and test gates on windows-latest with Node 24 and the pinned Bun. It does
+  # not replace, relax or share anything with the Linux jobs, has no skips or
+  # `continue-on-error`, and claims no public Windows support: whether its check
+  # is required is a repository setting, not decided by this file.
   #
-  # So win32 behaviour is held by the `sep` test seam in `src/utils/path-confine.ts`,
-  # NOT by CI. Restoring this leg means fixing those 64 failures first — worth
-  # doing as its own change, and not free.
-  #
-  #
-  # One job, so branch protection's `build-and-test (24)` is the whole check.
+  # The Linux gates are one job, so branch protection's `build-and-test (24)` is the whole Linux check
+  # (the Windows leg below is its own job and check).
   # The suite and the packing checks run one after the other: run as parallel
   # steps they share the runner's four cores, and the packing checks' builds
   # slowed the suite from about three minutes to five and a half.
@@ -84,6 +83,64 @@ jobs:
       - name: Packing checks
         run: bun test --path-ignore-patterns='**/dist/**' ./test/sdk/packaging.test.ts ./test/products/private-packages-pack.test.ts
       - run: bun test ./test/local-workflow-package-boundary.test.ts && node dist/cli.js --version
+
+  # #217. Same gates as `build-and-test`, on Windows. Differences are only what
+  # the platform forces: no bubblewrap or apparmor steps (the isolation backend
+  # is Linux's), no `/tmp` trace or `timeout`/hang snapshot (bash tools on Linux),
+  # and no npm cache restore (the cache path differs; correctness over speed).
+  # The default Windows shell is pwsh; the suite step names `bun` directly.
+  build-and-test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        node-version: [24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      # The tests create real file symlinks, directory symlinks and junctions.
+      # GitHub-hosted Windows runners run as administrators with UAC disabled,
+      # which carries the symlink privilege; prove it here and fail the job if
+      # it is ever absent, so no symlink guard can quietly stop being exercised.
+      - name: Require real symlink capability
+        shell: node {0}
+        run: |
+          const fs = require("node:fs");
+          const os = require("node:os");
+          const path = require("node:path");
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llmwiki-symlink-"));
+          try {
+            fs.writeFileSync(path.join(dir, "target.txt"), "x");
+            fs.mkdirSync(path.join(dir, "target-dir"));
+            for (const [type, target, link] of [["file", "target.txt", "file-link"], ["dir", "target-dir", "dir-link"], ["junction", "target-dir", "junction-link"]]) {
+              fs.symlinkSync(path.join(dir, target), path.join(dir, link), type);
+              if (!fs.lstatSync(path.join(dir, link)).isSymbolicLink()) throw new Error(`${type} link is not a symbolic link`);
+            }
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+      - run: bun install --frozen-lockfile
+      - run: bun run release:check-docs
+      - run: bun run build
+      # Ignore patterns given here replace bunfig's list rather than adding to
+      # it, so the two packing tests bunfig ignores are named again.
+      - name: Run the suite
+        run: >-
+          bun scripts/run-tests.mjs
+          --path-ignore-patterns=test/sdk/packaging.test.ts
+          --path-ignore-patterns=test/products/private-packages-pack.test.ts
+          --path-ignore-patterns=test/local-workflow-package-boundary.test.ts
+      - name: Packing checks
+        run: bun test --path-ignore-patterns='**/dist/**' ./test/sdk/packaging.test.ts ./test/products/private-packages-pack.test.ts
+      - run: bun test ./test/local-workflow-package-boundary.test.ts
+      - run: node dist/cli.js --version
 
   codebase-health:
     runs-on: ubuntu-latest

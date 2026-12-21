@@ -43,6 +43,7 @@ import { CONCEPTS_DIR, LLMWIKI_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
 
 const PREFIX = "lint-fix-proposal-";
 const LINKER = `${CONCEPTS_DIR}/linker.md`;
@@ -110,7 +111,7 @@ function sourcesOver(events: string[], refusal?: Error): LintFixProposalSources 
   return {
     links: { pages, candidates },
     readLocatedPage: async (file) => {
-      const rel = path.relative(project.dir, file);
+      const rel = relativeToMemoryDirectory(project.dir, file); // the located path is native; the copy and the log are slash-keyed
       events.push(`target ${rel}`);
       if (refusal !== undefined) throw refusal;
       return heldText(project.copy, rel);

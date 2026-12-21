@@ -69,7 +69,13 @@ describe("shared confined reads", () => {
       await atomicWrite(page, "other\n");
       // Linux can hand the rewrite the freed inode number with times in the
       // same coarse tick: report the old identity to stand in for that case.
-      const lstat = spyOn(fs, "lstatSync").mockReturnValue(before);
+      // ONLY the cache's own identity look ({ throwIfNoEntry: false } on this page) is faked; every other lstat,
+      // including the ones the real confinement makes (bigint on Windows), reaches the real filesystem.
+      const realLstat = fs.lstatSync;
+      const lstat = spyOn(fs, "lstatSync").mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
+        if (target === page && options?.throwIfNoEntry === false && options.bigint !== true) return before;
+        return (realLstat as (...args: unknown[]) => unknown)(target, options);
+      }) as typeof fs.lstatSync);
       try {
         return await read();
       } finally {

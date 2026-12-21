@@ -27,12 +27,18 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
   classifyIdentityComparability, isOwnerStale, readProcessStartTime,
 } from "../src/utils/lock-owner.js";
 import type { IdentityComparabilityV1 } from "../src/utils/lock-owner.js";
+import { startIdleChild } from "./fixtures/idle-child.js";
+
+/**
+ * Windows records and compares NO start identity (see lock-owner-win32.test.ts): every identity read is null and
+ * liveness is PID-only. The cases that need an identity assert that conservative behaviour there instead.
+ */
+const NO_IDENTITY_PLATFORM = process.platform === "win32";
 
 /** A pid no host assigns, so the signal probe reports it gone. */
 const DEAD_PID = 999999;
@@ -44,7 +50,7 @@ let child: ChildProcess;
 let livePid = 0;
 
 beforeAll(async () => {
-  child = spawn("sleep", ["120"], { stdio: "ignore" });
+  child = await startIdleChild();
   livePid = child.pid ?? 0;
   expect(livePid).toBeGreaterThan(0);
   // ANTI-VACUITY, both halves: a pid equal to our own would take the cached self
@@ -84,6 +90,7 @@ describe("the identity does not depend on where it is read", () => {
     const zones = ["UTC", "Asia/Tokyo", "America/New_York", "Europe/London"];
     const identities = new Set(zones.map((zone) => identityUnder(zone)));
     expect(identities.size).toBe(1);
+    if (NO_IDENTITY_PLATFORM) return expect([...identities][0]).toBeNull();
     expect([...identities][0]).toMatch(IDENTITY);
   });
 
@@ -120,7 +127,7 @@ describe("the format change cannot reclaim a live holder", () => {
     // string-match, so the verdict is what this case pins.
     const current = readProcessStartTime(livePid);
     expect(classifyIdentityComparability("Thu Jul 23 11:16:28 2026", current))
-      .toBe("unrecognised-format");
+      .toBe(NO_IDENTITY_PLATFORM ? "unreadable-now" : "unrecognised-format");
     expect(isOwnerStale({ pid: livePid, startTime: "Thu Jul 23 11:16:28 2026" })).toBe(false);
   });
 
@@ -187,7 +194,9 @@ describe("the limits of a one-second identity, measured rather than assumed", ()
     // only acceptable direction for it. If it ever lands the other way this
     // case goes red and the fix is unsafe.
     expect(classifyIdentityComparability("unix:1784830588", "unix:1784830588")).toBe("comparable");
-    expect(isOwnerStale({ pid: livePid, startTime: readProcessStartTime(livePid)! })).toBe(false);
+    const current = readProcessStartTime(livePid);
+    if (NO_IDENTITY_PLATFORM) return expect(current).toBeNull();
+    expect(isOwnerStale({ pid: livePid, startTime: current! })).toBe(false);
   });
 
   it("returns null where `ps` cannot answer, joining the unreadable arm", () => {
@@ -219,6 +228,7 @@ describe("the limits of a one-second identity, measured rather than assumed", ()
     // fails it.
     const now = Math.floor(Date.now() / 1000);
     const identity = readProcessStartTime(livePid);
+    if (NO_IDENTITY_PLATFORM) return expect(identity).toBeNull();
     expect(identity).toMatch(IDENTITY);
     const seconds = Number(identity?.slice("unix:".length));
     expect(seconds).toBeGreaterThan(now - 600);
@@ -238,11 +248,13 @@ describe("the fix does not cost the hardening it was built on", () => {
   it("still reclaims a REUSED pid — live, but a different start instant", () => {
     // A well-formed identity that cannot be this process's own, so the
     // comparison is REACHED and answers stale.
-    expect(isOwnerStale({ pid: livePid, startTime: "unix:1" })).toBe(true);
+    // Windows cannot read the current identity, so a mismatch is unobservable there: the holder is respected.
+    expect(isOwnerStale({ pid: livePid, startTime: "unix:1" })).toBe(!NO_IDENTITY_PLATFORM);
   });
 
   it("still RESPECTS a live holder whose identity matches", () => {
     const current = readProcessStartTime(livePid);
+    if (NO_IDENTITY_PLATFORM) return expect(current).toBeNull();
     expect(current).toMatch(IDENTITY);
     if (current === null) return;
     expect(isOwnerStale({ pid: livePid, startTime: current })).toBe(false);

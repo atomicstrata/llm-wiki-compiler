@@ -51,6 +51,7 @@ import { buildViewerSnapshot } from "../../src/viewer/snapshot.js";
 import { collectSourceReview } from "../../src/viewer/source-review/report.js";
 import { assertViewerSubtree, resolveUnderRoot } from "../../src/viewer/path-safety.js";
 import { createDemo } from "../fixtures/source-review-project.js";
+import { portableMemoryPath, relativeCall } from "./logged-paths.js";
 
 const ACCENTED = "# Index — Zoë's café ✓\n\nLinks to [[alpha]].\n";
 const UNAVAILABLE = { available: false, body: "" };
@@ -58,7 +59,8 @@ let root = "";
 const inside = (relative: string): string => path.join(root, relative);
 const indexPath = (): string => inside("wiki/index.md");
 /** The recorded calls that name `needle`, with the project root removed. */
-const callsOn = (needle: string): string[] => watch.seen.filter((entry) => entry.includes(needle)).map((entry) => entry.split(`${root}/`).join(""));
+const callsOn = (needle: string): string[] => watch.seen.map((entry) => relativeCall(entry, root)).filter((entry) => entry.includes(needle));
+// `needle` is a slash path; the recorded path token is native, so both the filter and the result use relativeCall's slash form.
 
 /** Make `call` on `target` reject with a coded error, and return that error. */
 function plant(call: Watched, target: string, code: string): Error {
@@ -181,8 +183,8 @@ describe("viewer path helpers", () => {
 
   it("assertViewerSubtree issues its six canonicalisations in a fixed order and falls back for an absent directory", async () => {
     await assertViewerSubtree(root, inside("sources/x.md"));
-    expect(watch.seen.map((entry) => entry.split(`${root}/`).join(""))).toEqual([
-      `realpath ${root}`, "realpath wiki", "realpath wiki/concepts", "realpath wiki/queries", "realpath sources", "realpath .llmwiki/last-lint.json",
+    expect(watch.seen.map((entry) => relativeCall(entry, root))).toEqual([
+      `realpath ${portableMemoryPath(root)}`, "realpath wiki", "realpath wiki/concepts", "realpath wiki/queries", "realpath sources", "realpath .llmwiki/last-lint.json",
     ]);
     await expect(assertViewerSubtree(root, inside("elsewhere/x.md"))).rejects.toThrow(/outside the viewer-approved subtrees/);
   });

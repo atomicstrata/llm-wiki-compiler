@@ -28,12 +28,12 @@
  * cancelScaleDowngrade directly. Both modes share the one read changed here.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdir, open, symlink, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "bun:test";
 import { scaleDowngradeCommand } from "../../src/commands/scale-downgrade.js";
 import { jsonCommand } from "../catalog/cli-helpers.js";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { useTemporaryCwd } from "../fixtures/temporary-cwd.js";
 
 /** The command's plan-file cap (src/commands/scale-downgrade.ts MAX_PLAN_FILE_BYTES). */
@@ -86,17 +86,23 @@ describe("a regular plan file within the cap", () => {
 });
 
 describe("an unusable plan path", () => {
-  it.each(MODES)("refuses a FIFO without hanging, a directory, a symlink and a missing path (--%s)", async (mode) => {
-    execFileSync("mkfifo", [path.join(root, "plan.fifo")]);
+  it.each(MODES)(`refuses a ${NON_REGULAR_LEAF} without hanging, a directory and a missing path (--%s)`, async (mode) => {
+    await makeNonRegularLeaf(path.join(root, "plan.leaf"));
     await mkdir(path.join(root, "plan.dir"));
-    await writeFile(path.join(root, "real.json"), "{}");
-    await symlink(path.join(root, "real.json"), path.join(root, "plan.link"));
-    const expected: ReadonlyArray<[string, string]> = [["plan.fifo", "is not a regular file"], ["plan.dir", "is not a regular file"],
-      ["plan.link", "cannot be opened as a regular file"], ["missing.json", "cannot be opened as a regular file"]];
+    const expected: ReadonlyArray<[string, string]> = [["plan.leaf", "is not a regular file"], ["plan.dir", "is not a regular file"],
+      ["missing.json", "cannot be opened as a regular file"]];
     for (const [name, why] of expected) {
       const file = path.join(root, name);
       expect([name, await downgrade(mode, file)]).toEqual([name, invalidPlan(`${file} ${why}`)]);
     }
+  });
+
+  // Separate from the case above so those refusals still run where creating a symlink needs a privilege.
+  it.each(MODES)("refuses a symlink (--%s)", async (mode) => {
+    await writeFile(path.join(root, "real.json"), "{}");
+    await symlink(path.join(root, "real.json"), path.join(root, "plan.link"));
+    const file = path.join(root, "plan.link");
+    expect(await downgrade(mode, file)).toEqual(invalidPlan(`${file} cannot be opened as a regular file`));
   });
 });
 

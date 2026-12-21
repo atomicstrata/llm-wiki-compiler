@@ -9,10 +9,11 @@
  * partial and orphan bytes.
  */
 
-import { execFileSync } from "node:child_process";
-import { chmod, link, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
+import { allowListing, denyListing } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import {
   assertProductStoreCapacity, commitProductPackage, measureProductPackageStore,
@@ -73,10 +74,10 @@ describe("product package store", () => {
     expect(await reads(pkg)).toBe("unavailable");
   });
 
-  it("refuses a FIFO member leaf", async () => {
+  it(`refuses a ${NON_REGULAR_LEAF} member leaf`, async () => {
     const { pkg, hex, memberHex, paths } = await install();
     await rm(paths.memberFile(hex, memberHex));
-    execFileSync("mkfifo", [paths.memberFile(hex, memberHex)]);
+    await makeNonRegularLeaf(paths.memberFile(hex, memberHex));
     expect(await reads(pkg)).toBe("unavailable");
   });
 
@@ -112,11 +113,13 @@ describe("product package store", () => {
 
   it("returns unavailable when the package directory cannot be enumerated", async () => {
     const { pkg, hex, paths } = await install();
-    await chmod(paths.packageDir(hex), 0o100); // execute-only: declared leaves open, enumeration denied (EACCES)
+    // Declared leaves still open by path, enumeration is denied: chmod 100 on POSIX, an ACL list-directory deny on
+    // Windows, proven by a real readdir before the read is classified.
+    await denyListing(paths.packageDir(hex));
     try {
       expect(await reads(pkg)).toBe("unavailable");
     } finally {
-      await chmod(paths.packageDir(hex), 0o700); // restore so the temp root can be removed
+      await allowListing(paths.packageDir(hex)); // restore so the temp root can be removed
     }
   });
 

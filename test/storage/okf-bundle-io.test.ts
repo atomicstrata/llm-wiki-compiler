@@ -38,7 +38,8 @@ const realFsPromises = { ...(await import("fs/promises")) };
 vi.mock("fs/promises", () => {
   const disk = realFsPromises as unknown as Record<string, (...args: unknown[]) => unknown>;
   const watched = Object.fromEntries(calls.watched.map((name) => [name, (target: unknown, ...rest: unknown[]) => {
-    calls.log.push(`${name} ${path.relative(calls.base, String(target)) || "."}`);
+    // Logged as a slash path (a display form), whatever separator the code under test joined with.
+    calls.log.push(`${name} ${path.relative(calls.base, String(target)).split(path.sep).join("/") || "."}`);
     return disk[name]!(target, ...rest);
   }]));
   return { ...disk, ...watched };

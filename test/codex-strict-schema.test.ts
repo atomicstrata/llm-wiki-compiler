@@ -49,7 +49,7 @@ async function modulesDeclaringToolSchemas(): Promise<string[]> {
   const files = (await readdir("src", { recursive: true })).filter(name => name.endsWith(".ts"));
   const declaring: string[] = [];
   for (const file of files) {
-    if (/input_schema:\s*\{/.test(await readFile(path.join("src", file), "utf8"))) declaring.push(`src/${file}`);
+    if (/input_schema:\s*\{/.test(await readFile(path.join("src", file), "utf8"))) declaring.push(`src/${file.split(path.sep).join("/")}`); // native separators only differ in spelling
   }
   return declaring.sort();
 }

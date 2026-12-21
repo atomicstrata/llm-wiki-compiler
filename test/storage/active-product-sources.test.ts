@@ -218,7 +218,7 @@ describe("active-product resolution over its sources", () => {
     const loadedFrom = knowledgeProfileMemberPath(ROOT, PRODUCT.manifest.packageDigest, PRODUCT.manifest.knowledgeProfile.digest);
     const strict = async (): Promise<never> => { throw new Error("legacy leaf read reached"); };
     const loaded = await loadProfileFrom({ activeProduct: sources, readPrivateLeafText: strict });
-    expect([loaded.profile.profileId, loaded.loadedFrom, loadedFrom.startsWith(`${ROOT}${path.sep}`)]).toEqual(["custom", loadedFrom, true]);
+    expect([loaded.profile.profileId, loaded.loadedFrom, loadedFrom.startsWith(`${path.join(ROOT)}${path.sep}`)]).toEqual(["custom", loadedFrom, true]);
     expect(calls).toEqual([LEAF, ...PRESENCE, ...PACKAGE_OK]);
   });
 

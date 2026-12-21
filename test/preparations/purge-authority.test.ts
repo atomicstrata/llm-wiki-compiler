@@ -10,6 +10,7 @@
 import path from "node:path";
 import { chmod, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "bun:test";
+import { allowListing, denyListing } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { preparationQuarantineUnitPaths } from "../../src/preparations/paths.js";
 import {
@@ -88,7 +89,10 @@ describe("purge under the driver", () => {
     // anything, and must never be read as evidence of absence.
     const unitId = await quarantinedUnit(root.dir);
     const paths = preparationQuarantineUnitPaths(root.dir, unitId);
-    await chmod(paths.bytesRoot, 0o300); // +wx, -r: readdir gives EACCES
+    // POSIX keeps the original +wx, -r (readdir gives EACCES). Windows has no such mode: the equivalent fault is the
+    // proven ACL list-directory deny on that one directory (proof: a real readdir fails), restored in `finally`.
+    if (process.platform === "win32") await denyListing(paths.bytesRoot);
+    else await chmod(paths.bytesRoot, 0o300);
     try {
       // The MESSAGE, not just the code. `purgeQuarantineUnitLocked` wraps every
       // failure as `unit-unavailable`, so asserting the code alone passes for any
@@ -99,7 +103,7 @@ describe("purge under the driver", () => {
         unitId, actor: LIFECYCLE_ACTOR, at: AT, confirmDestroy: true,
       })).rejects.toThrow(/bytes are unreadable; refusing to destroy/u);
     } finally {
-      await chmod(paths.bytesRoot, 0o700);
+      await allowListing(paths.bytesRoot);
     }
   });
 });

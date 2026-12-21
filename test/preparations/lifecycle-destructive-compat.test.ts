@@ -26,9 +26,10 @@
  * deadlocking the project".
  */
 
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { scanForDestructivePlan } from "../../src/preparations/quarantine.js";
 import { withPreparationLifecycleRead } from "../../src/preparations/lifecycle-snapshot/read.js";
@@ -49,18 +50,18 @@ async function plantFault(root: string, fault: Fault): Promise<() => Promise<voi
     await mkdir(quarantine);
   }
   if (fault === "malformed") await mkdir(path.join(quarantine, "Upper"));
-  if (fault === "unreadable") await chmod(quarantine, 0o000);
+  if (fault === "unreadable") await denyDirectoryAccess(quarantine);
   if (fault === "stray-file") {
     await writeFile(path.join(quarantine, "visible"), "visible");
   }
   if (fault === "blocked-unit") {
     const blocked = path.join(quarantine, "qtn-blocked");
     await mkdir(blocked);
-    await chmod(blocked, 0o000);
-    return async () => chmod(blocked, 0o700);
+    await denyDirectoryAccess(blocked);
+    return async () => allowListing(blocked);
   }
   return fault === "unreadable"
-    ? async () => chmod(quarantine, 0o700)
+    ? async () => allowListing(quarantine)
     : async () => {};
 }
 

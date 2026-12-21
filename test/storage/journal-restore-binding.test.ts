@@ -160,6 +160,9 @@ function seededBytes(): Map<string, Buffer> {
   return held.set("raw/blob.bin", Buffer.from(seededBlob));
 }
 
+/** A path outside the memory root as a log shows it: `aliasShown` spells an unaliased path in POSIX form, drive and all on Windows. */
+const OUTSIDE_SHOWN = posix(path.resolve("/memory/outside.md"));
+
 /** MEMORY faults with no disk twin — not real guards. */
 interface Faults { remove?: Error; realPathRejects?: boolean; safeNull?: boolean; escapeDir?: boolean; noFollowNull?: boolean }
 
@@ -275,7 +278,7 @@ describe("the journal restoration over a copied project, with the minting direct
       ["realpath <root>", "confine wiki/concepts/a.md", "safe-realpath <root>", "replace <real>/wiki/concepts/a.md within <real>"],
       ["realpath <root>", "confine wiki/concepts/keep.md"],
       ["realpath <root>", "confine wiki/concepts/new.md", "remove <real>/wiki/concepts/new.md"],
-      ["realpath <root>", "confine /memory/outside.md"],
+      ["realpath <root>", `confine ${OUTSIDE_SHOWN}`],
       ["safe-realpath <root>/.llmwiki/journal", "safe-realpath <root>"],
       ["read-nofollow <root>/.llmwiki/journal/b1.json"],
     ]);
@@ -296,7 +299,7 @@ describe("the journal restoration over a copied project, with the minting direct
       await memorySide([], { escapeDir: true }).classify(),
       await memorySide([], { noFollowNull: true }).load("b1"),
     ];
-    expect(outcomes).toEqual(["ok", "Error: escapes: /memory/outside.md", true, { kind: "ok", dir: ".llmwiki/journal" }, { kind: "absent" }, { kind: "escape" }, null]);
+    expect(outcomes).toEqual(["ok", `Error: escapes: ${OUTSIDE_SHOWN}`, true, { kind: "ok", dir: ".llmwiki/journal" }, { kind: "absent" }, { kind: "escape" }, null]);
     expect(log.some((call) => call.startsWith("remove"))).toBe(false);
   });
 

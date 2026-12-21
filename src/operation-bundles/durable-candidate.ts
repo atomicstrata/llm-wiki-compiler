@@ -6,17 +6,20 @@
  */
 
 import {
-  durableTempPath, durableWritingPath,
+  durableTempPath, durableWritingPath, fileModeMatches,
 } from "../utils/atomic-write-no-replace-durable.js";
 import {
   openConfinedLeaf, readConfirmedBufferOrElse,
 } from "../utils/confined-read.js";
+import { inventoryIdentity } from "../utils/inventory-arithmetic.js";
 
 interface CandidateLeaf {
   body: Buffer;
   size: number;
   dev: number;
   ino: number;
+  /** Exact `<dev>:<ino>` from the open handle (bigint), the identity compared; `dev`/`ino` are Numbers and may round. */
+  physicalId: string;
   nlink: number;
   mode: number;
 }
@@ -39,7 +42,7 @@ async function readCandidateLeaf(
   if (opened.kind === "absent") return undefined;
   if (opened.kind === "unavailable") throw new Error("durable candidate leaf is unavailable");
   const metadata = {
-    size: opened.size, dev: opened.dev, ino: opened.ino,
+    size: opened.size, dev: opened.dev, ino: opened.ino, physicalId: opened.physicalId,
     nlink: opened.nlink, mode: opened.mode,
   };
   const read = await readConfirmedBufferOrElse(
@@ -49,7 +52,7 @@ async function readCandidateLeaf(
   return { ...metadata, body: read.body };
 }
 
-/** Require immutable final or ready bytes and optional protocol mode. */
+/** Require immutable final or ready bytes and optional protocol mode, judged exactly as the writer judges it (Windows: read/write only). */
 function assertExact(
   leaf: CandidateLeaf,
   expected: Buffer,
@@ -57,14 +60,14 @@ function assertExact(
   conflict: string,
 ): void {
   if (!leaf.body.equals(expected) ||
-      (mode !== undefined && (leaf.mode & 0o777) !== mode)) {
+      (mode !== undefined && !fileModeMatches(BigInt(leaf.mode), mode))) {
     throw new Error(conflict);
   }
 }
 
 /** Test whether two reserved names identify one physical inode. */
 function sameInode(left: CandidateLeaf, right: CandidateLeaf): boolean {
-  return left.dev === right.dev && left.ino === right.ino;
+  return inventoryIdentity(left) === inventoryIdentity(right);
 }
 
 /** Count existing physical bytes once across reserved hard-link aliases. */
@@ -73,7 +76,7 @@ function physicalBytes(leaves: readonly (CandidateLeaf | undefined)[]): number {
   let total = 0;
   for (const leaf of leaves) {
     if (leaf === undefined) continue;
-    const identity = `${leaf.dev}:${leaf.ino}`;
+    const identity = inventoryIdentity(leaf);
     if (!seen.has(identity)) total += leaf.size;
     seen.add(identity);
   }

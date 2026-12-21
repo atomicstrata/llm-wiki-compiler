@@ -18,10 +18,11 @@
  * that control exists to protect, and it holds however the scan is reached.
  */
 
-import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { scanPreparationInventory } from "../../src/preparations/capacity.js";
 import {
@@ -344,13 +345,13 @@ describe("quarantine storage health reaches its consumers", () => {
       const target = leg === "unit" ? unit : path.join(unit, "bytes");
       await mkdir(target, { recursive: true });
       await writeFile(path.join(target, "obj-one"), "0123456789");
-      await chmod(target, 0o000);
+      await denyDirectoryAccess(target);
       try {
         const inventory = await scanPreparationInventory(dir);
         expect(inventory.quarantine.health).toBe("unavailable");
         expect(inventory.problems.length).toBeGreaterThan(0);
       } finally {
-        await chmod(target, 0o700);
+        await allowListing(target);
       }
     }
   });

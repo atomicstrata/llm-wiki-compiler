@@ -13,7 +13,8 @@
  */
 
 import path from "node:path";
-import { chmod, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "./fixtures/platform-file-errors.js";
 import { describe, it, expect } from "bun:test";
 import { runCLI, expectCLIJson } from "./fixtures/run-cli.js";
 import { emptyWorkspace } from "./preparation-cli-fixture.js";
@@ -93,13 +94,13 @@ describe("preparation sweep through the binary", () => {
     const { binding } = await stagePreparation(cwd);
     const blocked = path.join(path.dirname(path.dirname(
       preparationPaths(cwd, binding.workspaceId).runFile(binding.runId))), "preparations");
-    await chmod(blocked, 0o000);
+    await denyDirectoryAccess(blocked);
     try {
       const result = await runCLI(["preparation", "sweep", "--json"], cwd);
       expect(result.code).toBe(1);
       expect(envelope(result.stdout)).toMatchObject({ status: "refused" });
     } finally {
-      await chmod(blocked, 0o700);
+      await allowListing(blocked);
     }
   });
 

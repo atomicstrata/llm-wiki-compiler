@@ -11,6 +11,8 @@ import type { FileHandle } from "node:fs/promises";
 import path from "path";
 import {
   assertCurrentParent,
+  assertStrictDirectorySyncPossible,
+  assertStrictDurabilityPlatform,
   fsyncDirectoryChain,
   requireScopedParent,
   type ParentBinding,
@@ -106,6 +108,7 @@ export type AtomicWriteNoReplaceDurableScopedOptions = AtomicWriteNoReplaceDurab
   Pick<AtomicWriteOptions, "directorySyncScope">;
 
 export { AtomicWriteCollisionError, AtomicWriteCommittedCleanupError } from "./atomic-write-no-replace-durable.js";
+export { AtomicWriteStrictDurabilityUnsupportedError } from "./atomic-write-durability.js";
 
 /** Typed refusal for a dynamic caller requesting unsupported durability. */
 export class AtomicWriteNoReplaceDurabilityUnsupportedError extends Error {
@@ -164,8 +167,10 @@ export async function atomicWrite(
  */
 export async function atomicWriteStreamed(filePath: string, content: TempContent, opts?: Omit<AtomicWriteOptions, "createOnly">): Promise<void> {
   const o: AtomicWriteOptions = opts ?? {};
+  const strict = o.strictDurability === true;
+  if (strict) assertStrictDurabilityPlatform();
   try {
-    const { binding } = await prepareParent(filePath, o);
+    const { binding } = await prepareParent(filePath, strict ? { ...o, preflightParent: assertStrictDirectorySyncPossible } : o);
     await writeViaTemp(filePath, content, o.durable === true, o.strictDurability === true, o.mode, binding, o);
   } finally {
     forgetReadsOf(filePath);
@@ -194,8 +199,10 @@ export async function atomicWriteNoReplaceDurable(
   content: string | Uint8Array,
   opts?: AtomicWriteNoReplaceDurableScopedOptions,
 ): Promise<void> {
+  // Snapshot the caller's bytes first, then refuse a platform with no strict mechanism before any effect.
   const preparedContent = Buffer.from(content);
-  const { dir, binding } = await prepareParent(filePath, opts);
+  assertStrictDurabilityPlatform();
+  const { dir, binding } = await prepareParent(filePath, { ...opts, preflightParent: assertStrictDirectorySyncPossible });
   const scope = opts?.directorySyncScope;
   // Bind the scope before any temp exists, so a retired/foreign scope has no effect.
   if (scope !== undefined) requireScopedParent(binding, scope);
@@ -266,7 +273,8 @@ export async function atomicStreamCreateOnlyDurable(
 ): Promise<StreamedCasResultV1> {
   assertNoReplaceOptions(opts);
   const filePath = path.join(destinationDir, filename);
-  const { dir, binding } = await prepareParent(filePath, opts);
+  assertStrictDurabilityPlatform();
+  const { dir, binding } = await prepareParent(filePath, { ...opts, preflightParent: assertStrictDirectorySyncPossible });
   await recoverStreamedDurableTemp(filePath, binding, opts.beforeDirectorySyncForTest);
   const { bound, filled: byteCount } = await writeBoundTemp(durableTempPath(filePath), produce, opts.mode, binding, true);
   try {
@@ -361,6 +369,7 @@ async function writeViaTempNoReplaceDurable(
     await commitBoundTemp(prepared, binding, (scratch) => linkWritingAsReady(scratch, readyPath));
     await fsyncDirectoryChain(path.dirname(filePath), binding, opts?.beforeDirectorySyncForTest, opts?.directorySyncScope, false);
     await removeCommittedTemp(writingPath, binding, prepared.stat);
+    await releaseScratchHandleOnWindows(prepared.handle);
     const promoted = await recoverDurableTemp(filePath, Buffer.from(content), {
       mode: opts?.mode,
       afterCommit: opts?.afterNoReplaceCommitForTest,
@@ -372,6 +381,22 @@ async function writeViaTempNoReplaceDurable(
   } finally {
     await prepared.handle.close().catch(() => {});
   }
+}
+
+/**
+ * Windows only: close the writer handle of the scratch inode as soon as its scratch name is unlinked.
+ *
+ * Measured on NTFS under Node 24 and Bun: while this writer handle stays open, a later read-write handle opens
+ * and syncs the same inode (the recovery step), the inode's links move scratch to ready to final, and the final
+ * name is then renamed over by a strict overwrite, that rename fails EPERM for payloads of about a kilobyte or
+ * more. Closing the writer here, BEFORE the recovery handle opens, avoids it; closing both only before the
+ * ready alias is unlinked is too late. Nothing is weakened: the inode was fully written and synced, its identity
+ * is carried by `prepared.stat` (the recovery re-verifies the exact bytes and metadata through its own handle),
+ * and the `finally` close that follows is a harmless no-op on an already closed handle.
+ */
+async function releaseScratchHandleOnWindows(handle: FileHandle): Promise<void> {
+  if (process.platform !== "win32") return;
+  await handle.close().catch((error: unknown) => { throw new AtomicWriteCommittedCleanupError(error); });
 }
 
 async function linkViaTemp(

@@ -25,9 +25,18 @@ import { isInsideDir } from "../../src/utils/path-confine.js";
 import type { WorkflowRunReads } from "../../src/workflow-history/store.js";
 import { unasked, type Copy, type Note } from "./copied-project.js";
 import { exportProfileSourcesOf } from "./export-profile-doubles.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
-/** Where the in-memory tree holds the copied project. */
-export const MEM_ROOT = "/memory/project";
+/**
+ * Where the in-memory tree holds the copied project. Fully native-absolute (it takes the working drive on Windows),
+ * because the production containment check resolves what it is given and a drive-less root would never contain it.
+ */
+export const MEM_ROOT = path.resolve("/memory/project");
+
+/** The key the in-memory tree files a native path under: absolute, spelled with slashes (the code joins natively). */
+export function memoryKey(location: string): string {
+  return portableMemoryPath(path.resolve(location));
+}
 
 /**
  * An in-memory tree holding the copied project under {@link MEM_ROOT}. It records each EXPLICIT
@@ -35,34 +44,36 @@ export const MEM_ROOT = "/memory/project";
  * implicitly are added without a record.
  */
 export function memoryTree(copy: Copy, effects: string[]): { tree: OkfBundleTree; files: Map<string, string>; dirs: Set<string> } {
-  const files = new Map([...copy.files].map(([rel, text]) => [path.posix.join(MEM_ROOT, rel), text] as const));
-  const dirs = new Set(["/", "/memory", "/memory/out", ...[...copy.listings.keys()].map((rel) => path.posix.join(MEM_ROOT, rel))]);
+  const files = new Map([...copy.files].map(([rel, text]) => [memoryKey(path.join(MEM_ROOT, rel)), text] as const));
+  const memoryDirs = ["/memory", "/memory/out"].map(memoryKey);
+  const dirs = new Set([memoryKey(path.parse(MEM_ROOT).root), ...memoryDirs, ...[...copy.listings.keys()].map((rel) => memoryKey(path.join(MEM_ROOT, rel)))]);
   const absent = (location: string): Error => Object.assign(new Error(`ENOENT: ${location}`), { code: "ENOENT" });
-  const held = (location: string): string => { const text = files.get(location); if (text === undefined) throw absent(location); return text; };
+  const held = (location: string): string => { const text = files.get(memoryKey(location)); if (text === undefined) throw absent(location); return text; };
   const names = (dir: string): string[] => [...new Set([...files.keys(), ...dirs].filter((p) => p !== dir && path.posix.dirname(p) === dir))].map((p) => path.posix.basename(p)).sort();
   const under = (location: string) => (p: string): boolean => p === location || p.startsWith(`${location}/`);
-  const makeTree = async (dir: string, record = true): Promise<void> => {
-    for (let at = dir; !dirs.has(at); at = path.posix.dirname(at)) { dirs.add(at); if (record) effects.push(`mkdir ${at}`); }
+  const makeTree = async (location: string, record = true): Promise<void> => {
+    for (let at = memoryKey(location); !dirs.has(at); at = path.posix.dirname(at)) { dirs.add(at); if (record) effects.push(`mkdir ${at}`); }
   };
   const tree: OkfBundleTree = {
-    realpath: async (location) => (files.has(location) || dirs.has(location) ? location : null),
-    kindNoFollow: async (location) => { if (files.has(location)) return "file"; if (dirs.has(location)) return "directory"; throw absent(location); },
+    realpath: async (location) => (files.has(memoryKey(location)) || dirs.has(memoryKey(location)) ? location : null),
+    kindNoFollow: async (location) => { if (files.has(memoryKey(location))) return "file"; if (dirs.has(memoryKey(location))) return "directory"; throw absent(location); },
     readText: async (location) => held(location),
-    listNames: async (dir) => { if (!dirs.has(dir)) throw absent(dir); return names(dir); },
-    listEntries: async (dir) => (await tree.listNames(dir)).map((name) => ({ name, isDirectory: () => dirs.has(path.posix.join(dir, name)) })),
+    listNames: async (dir) => { if (!dirs.has(memoryKey(dir))) throw absent(dir); return names(memoryKey(dir)); },
+    listEntries: async (dir) => (await tree.listNames(dir)).map((name) => ({ name, isDirectory: () => dirs.has(memoryKey(path.join(dir, name))) })),
     makeTree,
     removeTree: async (location) => {
-      effects.push(`remove ${location}`);
-      for (const p of [...files.keys()].filter(under(location))) files.delete(p);
-      for (const p of [...dirs].filter(under(location))) dirs.delete(p);
+      const key = memoryKey(location);
+      effects.push(`remove ${key}`);
+      for (const p of [...files.keys()].filter(under(key))) files.delete(p);
+      for (const p of [...dirs].filter(under(key))) dirs.delete(p);
     },
     confine: async (rel, root) => {
-      const abs = path.posix.normalize(path.posix.join(root, rel));
+      const abs = path.resolve(root, rel);
       if (!isInsideDir(abs, root)) throw new Error(`path escapes project root: ${rel}`);
       return abs;
     },
-    write: async (location, content) => { await makeTree(path.posix.dirname(location), false); files.set(location, content); effects.push(`write ${location}`); },
-    copyBytes: async (from, to) => { files.set(to, held(from)); effects.push(`copy ${from} -> ${to}`); },
+    write: async (location, content) => { await makeTree(path.dirname(location), false); files.set(memoryKey(location), content); effects.push(`write ${memoryKey(location)}`); },
+    copyBytes: async (from, to) => { files.set(memoryKey(to), held(from)); effects.push(`copy ${memoryKey(from)} -> ${memoryKey(to)}`); },
   };
   return { tree, files, dirs };
 }

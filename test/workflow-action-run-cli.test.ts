@@ -118,11 +118,15 @@ describe("workflow action run --input-json (typed inputs)", () => {
   });
 
   it("exits nonzero on an --input-json over the byte cap (rejected BEFORE parse, nothing minted)", async () => {
-    // A raw payload > 64 KiB. The bound is enforced on the RAW string before
-    // JSON.parse, so an oversize payload can never be materialized/minted.
-    const huge = `{"v":"${"x".repeat(70 * 1024)}"}`;
+    // A raw payload > 64 KiB IN UTF-8 BYTES (the bound is the UTF-8 size of the raw text, enforced BEFORE JSON.parse, so
+    // an oversize payload can never be materialized/minted). It must also REACH the CLI: Windows CreateProcessW allows
+    // 32,767 characters in a command line (Microsoft), so 70 KiB of ASCII cannot be passed there. 24 * 1024 three-byte
+    // BMP characters (U+20AC) are 72 KiB of UTF-8 in only ~24.6k UTF-16 units, over the cap on every host and under the limit.
+    const huge = `{"v":"${"\u20ac".repeat(24 * 1024)}"}`;
+    expect(Buffer.byteLength(huge, "utf8")).toBeGreaterThan(64 * 1024);
+    expect(huge.length).toBeLessThan(32_000);
     const result = await runActionCLI(["build.startn", "--input-json", huge]);
-    await expectFailedNoMint(result, /exceeds the cap|too large|rejected/i);
+    await expectFailedNoMint(result, /raw payload of \d+ bytes exceeds the cap of 65536/);
   });
 
   it("exits nonzero on a deeply-nested --input-json (no crash/overflow, nothing minted)", async () => {

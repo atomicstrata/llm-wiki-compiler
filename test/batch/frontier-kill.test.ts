@@ -32,7 +32,7 @@ import { afterAll, beforeAll } from "../config/storage-profile-hooks.js";
 import { sourceHashOf } from "../../src/compiler/batch/sources.js";
 import { writeState } from "../../src/utils/state.js";
 import type { WikiState } from "../../src/utils/types.js";
-import { bundleChild, runChild } from "../helpers-child-process.js";
+import { bundleChild, expectAbruptKillAt, runChild } from "../helpers-child-process.js";
 import { segment, sourceNaming, writeSources } from "./helpers.js";
 
 /**
@@ -87,7 +87,7 @@ describe("a process death inside the closure frontier", () => {
     const expected = await observed(whole);
     expect(expected).toMatchObject({ affected: { count: SOURCE_COUNT - 1 }, queue: { count: SOURCE_COUNT }, attempts: 1 });
     const death = await runChild(script, ["kill", killed, String(KILL_AT_WRITE)]);
-    expect([death.signal, death.json]).toEqual(["SIGKILL", null]);
+    expectAbruptKillAt(death, `closure-write-${KILL_AT_WRITE}`); // the exact write, then an abrupt kill (POSIX SIGKILL; Windows code 1, no signal)
     const resumed = await observed(killed);
     expect(resumed).toEqual({ ...expected, attempts: 2 });
   }, FRONTIER_TIMEOUT_MS);

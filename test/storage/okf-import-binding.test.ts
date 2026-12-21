@@ -53,10 +53,12 @@ import { tempRootTracker } from "../temp-roots.js";
 import {
   effectiveProfileOf, enoent, heldText, mintCopied, mintOnceThenRemove, recordDirsOf, stepsOf, writeFiles, type Copy, type Minted, type Note,
 } from "./copied-project.js";
+import { portableMemoryPath } from "./logged-paths.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "okf-import-binding-";
-const MEM_PROJECT = "/memory/project";
+// Fully native absolute roots: the code under test resolves and joins natively, so a drive-less slash literal would not match.
+const MEM_PROJECT = path.resolve("/memory/project");
 const SMALL_INDEX = { ...DEFAULT_OKF_LIMITS, maxDocBytes: 20 };
 const doc = (front: string, body: string): string => `---\n${front}\n---\n\n${body}\n`;
 
@@ -130,7 +132,8 @@ mintOnceThenRemove(tracker, async () => {
 
 /** The raw bundle reads over a copied bundle held at `base`. */
 function bundleReadsOf(copy: Copy, base: string, note: Note): OkfBundleReads {
-  const rel = (location: string): string => path.posix.relative(base, location);
+  // The copy is keyed with slashes; locations arrive natively joined.
+  const rel = (location: string): string => portableMemoryPath(path.relative(base, location));
   return {
     realpath: async (location) => { note(`realpath ${rel(location)}`); return rel(location) === "" || copy.files.has(rel(location)) || copy.listings.has(rel(location)) ? location : null; },
     listEntries: async (dir) => {
@@ -145,7 +148,7 @@ function bundleReadsOf(copy: Copy, base: string, note: Note): OkfBundleReads {
 }
 
 /** Where a copied bundle is held in memory: the same directory name, so the bundle id is the same. */
-const memoryBase = (minted: Minted<null>): string => `/memory/${path.basename(minted.dir)}`;
+const memoryBase = (minted: Minted<null>): string => path.resolve("/memory", path.basename(minted.dir));
 
 /** The import sources over one project copy and one bundle copy, each read logged as `<step>:<call>`. */
 function importSourcesOf(project: Copy, source: Minted<null>, log: string[]): OkfImportSources {
@@ -158,7 +161,7 @@ function importSourcesOf(project: Copy, source: Minted<null>, log: string[]): Ok
       candidates: recordDirsOf(project, as("candidates")),
       accessible: async (location) => {
         live(location);
-        const rel = path.posix.relative(MEM_PROJECT, location);
+        const rel = portableMemoryPath(path.relative(MEM_PROJECT, location));
         if (!project.files.has(rel) && !project.listings.has(rel)) throw enoent();
       },
     },
@@ -211,7 +214,7 @@ describe("the OKF import intake over copied bundles and projects, with every dir
     const refusals = {
       maxFiles: await message(importOkfBundleFrom(sources, base, MEM_PROJECT, { maxFiles: 2 }, quiet), base),
       docBytes: await message(readOkfBundleFrom(reads, base, { maxDocBytes: 40 }, quiet), base),
-      missing: await message(readOkfBundleFrom(reads, path.posix.join(base, "absent"), {}, quiet), base),
+      missing: await message(readOkfBundleFrom(reads, path.join(base, "absent"), {}, quiet), base),
     };
     const indexWarnings: string[] = [];
     const meta = await readIndexFrontmatterFrom(reads, base, SMALL_INDEX, (m) => indexWarnings.push(m));

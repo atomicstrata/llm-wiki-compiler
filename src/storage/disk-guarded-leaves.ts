@@ -80,6 +80,7 @@ import {
   type CappedLeafRead, type CappedLeafReadBuffer, type ConfirmedLeafOpen, type ReadLeafOptions,
 } from "../utils/confined-read.js";
 import { openFileNoFollow } from "../utils/no-follow-open.js";
+import { proveDirectoryCreate } from "./directory-create-probe.js";
 import {
   captureCandidateDirectoryBinding,
   type CandidateDirectoryBinding,
@@ -193,11 +194,28 @@ export async function directoryStillBound(root: string, binding: CandidateDirect
 }
 
 /**
+ * The write half of {@link probeDirectory}. Where `access` is trustworthy (POSIX) it is the whole proof. Where it makes no
+ * ACL check (Windows) a real create-and-remove of a private probe file proves creation, and the directory must still be
+ * the bound one afterward.
+ */
+async function proveWritable(root: string, binding: CandidateDirectoryBinding, createProbe: boolean): Promise<boolean> {
+  if (!createProbe) return true;
+  return (await proveDirectoryCreate(binding.realDir)) && await directoryStillBound(root, binding);
+}
+
+/**
  * Prove effective access to one bound directory and re-bind it afterward.
  *
- *  - `"write"`: `access` for write and search, then still bound.
+ *  - `"write"`: `access` for write and search, then still bound; where `access` cannot be trusted (Windows, or when
+ *    `options.createProbe` is set) a real exclusive create-and-remove of a private probe file proves creation, then
+ *    still bound again.
  *  - `"list"`: `access` for read and search, then still bound, then open the
- *    directory, close it, and still bound AGAIN.
+ *    directory, request ONE entry (or its end), close it, and still bound
+ *    AGAIN. The read is the proof: `access` makes no ACL check on Windows
+ *    (Node's `fs.access` documentation) and an opened directory handle can be
+ *    closed before anything is read, so a listing denial may only surface at
+ *    the first read. Success on an empty directory is fine (the read answers
+ *    `null`); one bounded read is made, never a walk of the listing.
  *
  * `true` only if every step succeeds. Any failure, including a thrown error,
  * is `false`, and a directory that was opened is closed, best effort, on every
@@ -207,14 +225,16 @@ export async function probeDirectory(
   root: string,
   binding: CandidateDirectoryBinding,
   need: "list" | "write",
+  options: { createProbe?: boolean } = {},
 ): Promise<boolean> {
   let directory: Dir | undefined;
   try {
     const mode = need === "list" ? constants.R_OK | constants.X_OK : constants.W_OK | constants.X_OK;
     await access(binding.realDir, mode);
     if (!(await directoryStillBound(root, binding))) return false;
-    if (need === "write") return true;
+    if (need === "write") return await proveWritable(root, binding, options.createProbe ?? process.platform === "win32");
     directory = await opendir(binding.realDir);
+    await directory.read();
     await directory.close();
     directory = undefined;
     return await directoryStillBound(root, binding);

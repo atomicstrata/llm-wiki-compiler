@@ -52,9 +52,10 @@ import { PAPERS_PROFILE } from "../fixtures/typed-grounding.js";
 import { writeProfileFile } from "../fixtures/profile-fixtures.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { copiedCitationSourcesOf } from "./copied-local-reads.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
 import {
   effectiveProfileOf, expectRemovedDefaultCopies, expectRemovedLegacyProfileCopies, heldText, mintCopiedBeforeAsk, mintOnceThenRemove, pageScanOf, stepsOf,
-  unasked, writeFiles, type Copy, type Minted, type Note,
+  slashed, unasked, writeFiles, type Copy, type Minted, type Note,
 } from "./copied-project.js";
 
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
@@ -147,7 +148,7 @@ function hold(project: Copy, rel: string, text: string): void {
 
 /** The candidate store over the mutable copy, under a memory project root; nothing here decides custody. */
 function candidateStoreOf(project: Copy, note: Note): CandidatePublicationStore {
-  const relOf = (location: string): string => path.posix.relative("/memory/project", location);
+  const relOf = (location: string): string => relativeToMemoryDirectory("/memory/project", location); // production joins natively; keys are slash form
   const located = (relDir: string): string | null => project.listings.has(relDir) ? `/memory/project/${relDir}` : null;
   return {
     assertNamespacesHealthy: async () => {
@@ -184,9 +185,10 @@ function sourcesOf(project: Copy, log: string[], faults: Partial<QueryPublicatio
     lock: { acquire: async () => note("lock")("acquire"), release: async () => note("lock")("release") },
     profile: effectiveProfileOf(project, note("profile")),
     citations: copiedCitationSourcesOf(project, note("citations")),
-    readTargetText: async (rel) => { note("target")(rel); return heldText(project, rel); },
+    // Production hands project-relative paths joined natively; the copy and the log are slash form.
+    readTargetText: async (rel) => { note("target")(slashed(rel)); return heldText(project, slashed(rel)); },
     candidates: candidateStoreOf(project, note("candidates")),
-    writePage: async (rel, text) => { note("page")(rel); hold(project, rel, text); },
+    writePage: async (rel, text) => { note("page")(slashed(rel)); hold(project, slashed(rel), text); },
     locate: (rel) => `/memory/project/${rel}`,
     index: indexSourcesOf(project, note("index")),
     embeddings: new Proxy({}, { get: (_target, seam) => { note("embeddings")(String(seam)); throw new Error("embeddings reached"); } }) as QueryPublicationSources["embeddings"],

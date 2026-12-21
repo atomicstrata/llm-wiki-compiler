@@ -7,7 +7,8 @@
  * stop counting as active capacity and never launder the invalid run into trust.
  */
 
-import { chmod, link, lstat, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { link, lstat, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { useTempRoot } from "../fixtures/temp-root.js";
@@ -39,9 +40,18 @@ async function plannedObjectAfterCrash(root: string, binding: Parameters<typeof 
     .rejects.toThrow("crash");
   const paths = preparationQuarantineUnitPaths(root, perRunQuarantineUnitId(binding.runId));
   const plan = JSON.parse(await readFile(paths.plannedReceiptFile, "utf8"));
-  const runLogical = `workspaces/${binding.workspaceId}/preparation-runs/${binding.runId}.json`;
+  const runLogical = runLogicalPath(binding);
   const object = plan.objects.find((entry: { logicalPath: string }) => entry.logicalPath === runLogical);
   return { paths, dest: paths.byteObjectFile(object.objectName) };
+}
+
+/**
+ * The logical path a run leaf is recorded under in a plan or receipt. The scan that produces it joins the store-relative
+ * path natively, so the recorded key has the host's separators (backslashes on Windows); this is that same join, not a
+ * slash literal. Receipts are therefore not portable across hosts (flagged for production).
+ */
+function runLogicalPath(binding: Parameters<typeof quarantine>[1]): string {
+  return path.join("workspaces", binding.workspaceId, "preparation-runs", `${binding.runId}.json`);
 }
 
 type Faults = Parameters<typeof quarantinePreparationRunLocked>[1]["faults"];
@@ -49,7 +59,7 @@ const quarantineWithFaults = (root: string, binding: Parameters<typeof quarantin
   quarantinePreparationRunLocked(root, { binding, actor: LIFECYCLE_ACTOR, at: AT, confirmResidualState: true, faults });
 
 async function runObjectPath(root: string, binding: Parameters<typeof quarantine>[1], receipt: QuarantineReceiptV1): Promise<string> {
-  const runLogical = `workspaces/${binding.workspaceId}/preparation-runs/${binding.runId}.json`;
+  const runLogical = runLogicalPath(binding);
   const object = receipt.objects.find((entry) => entry.logicalPath === runLogical);
   if (object === undefined) throw new Error("run leaf not quarantined");
   return preparationQuarantineUnitPaths(root, perRunQuarantineUnitId(binding.runId)).byteObjectFile(object.objectName);
@@ -130,7 +140,7 @@ describe("quarantine purge", () => {
       .rejects.toThrow("crash");
     const paths = preparationQuarantineUnitPaths(root.dir, perRunQuarantineUnitId(binding.runId));
     const plan = JSON.parse(await readFile(paths.plannedReceiptFile, "utf8"));
-    const runLogical = `workspaces/${binding.workspaceId}/preparation-runs/${binding.runId}.json`;
+    const runLogical = runLogicalPath(binding);
     const object = plan.objects.find((entry: { logicalPath: string }) => entry.logicalPath === runLogical);
     await writeFile(paths.byteObjectFile(object.objectName), await readFile(runFile));
     await expect(quarantine(root.dir, binding)).rejects.toThrow(/both present/);
@@ -163,11 +173,11 @@ describe("quarantine purge", () => {
     const { binding, runFile } = await tamperedRun(root.dir);
     const workspaceDir = path.dirname(path.dirname(runFile));
     const blocked = path.join(workspaceDir, "preparations");
-    await chmod(blocked, 0o000);
+    await denyDirectoryAccess(blocked);
     try {
       await expect(quarantine(root.dir, binding)).rejects.toMatchObject({ code: "unit-unavailable" });
     } finally {
-      await chmod(blocked, 0o700);
+      await allowListing(blocked);
     }
     await expect(lstat(runFile)).resolves.toBeTruthy();
   });

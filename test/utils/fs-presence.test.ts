@@ -6,11 +6,15 @@
  * or I/O fault. Absence must be PROVED (ENOENT); every other fault is `unavailable`.
  */
 
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { lstatLeaf, readDirectoryNames } from "../../src/utils/fs-presence.js";
+
+/** A single name past the 32767-character extended path limit; 300 characters is only a missing file there (ENOENT). */
+const WINDOWS_NAME_BEYOND_EXTENDED_LIMIT = 33_000;
 
 describe("filesystem presence classification", () => {
   const root = useTempRoot();
@@ -22,12 +26,23 @@ describe("filesystem presence classification", () => {
     await writeFile(leaf, "{}");
     expect((await lstatLeaf(leaf)).kind).toBe("present");
     expect((await lstatLeaf(path.join(blocked, "missing.json"))).kind).toBe("absent");
-    await chmod(blocked, 0o000);
+    // POSIX: one `chmod 000` on the directory makes both the leaf's lstat and the listing fail. Windows has no such
+    // parent control (a directory's ACL does not govern its children, and traversal is not enforced), so there the
+    // listing is denied by a proven ACL on the directory, and the lstat fault is an independent real non-ENOENT error:
+    // a path longer than the 32767-character extended limit (Microsoft, Maximum Path Length Limitation), which the
+    // OS answers ENAMETOOLONG. The precondition is asserted, so a platform that answers ENOENT fails loudly.
     try {
-      expect((await lstatLeaf(leaf)).kind).toBe("unavailable");
+      await denyDirectoryAccess(blocked);
       expect((await readDirectoryNames(blocked)).kind).toBe("unavailable");
+      if (process.platform === "win32") {
+        const tooLong = "x".repeat(WINDOWS_NAME_BEYOND_EXTENDED_LIMIT);
+        await expect(lstat(tooLong)).rejects.toMatchObject({ code: "ENAMETOOLONG" });
+        expect((await lstatLeaf(tooLong)).kind).toBe("unavailable");
+      } else {
+        expect((await lstatLeaf(leaf)).kind).toBe("unavailable");
+      }
     } finally {
-      await chmod(blocked, 0o700);
+      await allowListing(blocked);
     }
   });
 

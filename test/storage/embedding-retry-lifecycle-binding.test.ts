@@ -44,6 +44,7 @@ import {
 import { LLMWIKI_DIR, MAX_PENDING_EMBEDDINGS_BYTES, MAX_PENDING_EMBEDDING_IDS, PENDING_EMBEDDINGS_FILE, QUARANTINED_EMBEDDINGS_FILE } from "../../src/utils/constants.js";
 import { enoent } from "./copied-project.js";
 import { expectMarkerParity, markersOnDisk, observeStatus, type Observed, type StoredMarkers as Stored } from "./embedding-binding-doubles.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
 import { mintSeededScenarios } from "./scenario-mint.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
@@ -128,7 +129,7 @@ interface Faults { replaceFails?: Set<string> }
 
 /** Marker storage over `stored`; every call is recorded to `log` first. */
 function memoryStorageOf(stored: Stored, log: string[], faults: Faults = {}): EmbeddingMarkerStorage {
-  const relOf = (leaf: string): string => path.posix.join(LLMWIKI_DIR, path.posix.relative(MEM_DIR, leaf));
+  const relOf = (leaf: string): string => path.posix.join(LLMWIKI_DIR, relativeToMemoryDirectory(MEM_DIR, leaf));
   return {
     readMarkerText: async (markerFile) => {
       log.push(`read ${markerFile}`);

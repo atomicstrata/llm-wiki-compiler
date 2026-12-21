@@ -319,7 +319,7 @@ describe("review corrections 2: names, nested sources, wiki, usage", () => {
     await writeFile(path.join(tampered.project, "sources", "deep", "extra.md"), "nested source\n");
     await writeSums(tampered);
     await writeFile(path.join(tampered.project, "sources", "deep", "extra.md"), "changed\n");
-    await expect(runLive(tampered)).rejects.toThrow("deep/extra.md");
+    await expect(runLive(tampered)).rejects.toThrow(path.join("deep", "extra.md")); // the corpus key is native by design (sourceHashesFrom)
   });
 
   it("rejects a freeze file that lists one path twice", async () => {

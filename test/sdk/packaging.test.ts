@@ -101,6 +101,13 @@ async function verifyPublicSurface(fixture: string, symbols: string[]): Promise<
   expect(await forbiddenInstalledFiles(fixture, symbols)).toEqual([]);
 }
 
+/**
+ * Rebuild, pack and a full `npm install` are slow on a native Windows volume (measured: the rebuild alone took
+ * about 70s); the sibling private-package pack test gets the same 600s budget.
+ * This only widens the deadline: every build, install, types and cleanup assertion still runs.
+ */
+const PACKAGING_TIMEOUT_MS = process.platform === "win32" ? 600_000 : 180_000;
+
 describe("packaging (slow; run via `npm run test:pack`)", () => {
   it("library entry imports from a packed tarball, no shebang, types emitted", async () => {
     const repo = process.cwd();
@@ -122,5 +129,5 @@ describe("packaging (slow; run via `npm run test:pack`)", () => {
       await rm(out, { recursive: true, force: true });   // no .tgz left in the repo
       await rm(fixture, { recursive: true, force: true });
     }
-  }, 180_000);
+  }, PACKAGING_TIMEOUT_MS);
 });

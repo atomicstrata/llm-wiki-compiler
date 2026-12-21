@@ -19,7 +19,7 @@
  * byte-for-byte (the final on-disk page is the seed body, not the concept body).
  */
 
-import { describe, it, expect, vi, afterEach } from "bun:test";
+import { describe, it, expect, vi } from "bun:test";
 import { existsSync } from "fs";
 import { readFile, writeFile, mkdir } from "fs/promises";
 import path from "path";
@@ -57,11 +57,20 @@ async function seedStaleState(): Promise<void> {
   await writeSourceState(ctx.dir, { "alpha.md": { hash: sha256Hex("stale"), concepts: ["alpha"] } });
 }
 
-let prevCwd = "";
-afterEach(() => {
-  if (prevCwd) process.chdir(prevCwd);
-  prevCwd = "";
-});
+/**
+ * Run `body` with cwd set to `dir`, restoring cwd before returning or throwing.
+ * Windows locks a process's current directory against deletion, so the
+ * `useCompileProject` teardown (which removes `dir`) must never see it as cwd.
+ */
+async function withCwd<T>(dir: string, body: () => Promise<T>): Promise<T> {
+  const previous = process.cwd();
+  process.chdir(dir);
+  try {
+    return await body();
+  } finally {
+    process.chdir(previous);
+  }
+}
 
 describe("M6: refresh enters through compile() with the reroute guarantees", () => {
   it("refresh runs strict recovery, routes through the executor, leaves an empty journal", async () => {
@@ -70,9 +79,7 @@ describe("M6: refresh enters through compile() with the reroute guarantees", () 
     const recoverSpy = vi.spyOn(recovery, "recoverJournalBeforeCompile");
     const applySpy = vi.spyOn(compileWrite, "applyCompilePageWritesLocked");
 
-    prevCwd = process.cwd();
-    process.chdir(ctx.dir);
-    const code = await refreshCommand({ stale: true });
+    const code = await withCwd(ctx.dir, () => refreshCommand({ stale: true }));
 
     expect(code).toBe(0);
     expect(recoverSpy).toHaveBeenCalled();

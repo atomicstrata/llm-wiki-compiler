@@ -6,7 +6,8 @@
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { restoreEnv, stubEnv } from "../stubs.js";
+import { restoreEnv } from "../stubs.js";
+import { isolateOperatorRoots } from "../fixtures/host-control-isolation.js";
 import { productInitCommand } from "../../src/commands/product/init.js";
 import { productStatusCommand } from "../../src/commands/product/status.js";
 import { productWorkspace, type ProductWorkspaceV1 } from "./product-cli-fixture.js";
@@ -23,11 +24,10 @@ async function initializedWorkspace() {
   const workspace = await productWorkspace();
   workspaces.push(workspace);
   const root = await realpath(workspace.root);
-  for (const [variable, directory] of [["XDG_CONFIG_HOME", "config"], ["XDG_CACHE_HOME", "cache"]]) {
-    const target = path.join(root, directory!);
-    await mkdir(path.join(target, "llmwiki"), { recursive: true });
-    stubEnv(variable!, target);
-  }
+  const [config, cache] = [path.join(root, "config"), path.join(root, "cache")];
+  for (const target of [config, cache]) await mkdir(path.join(target, "llmwiki"), { recursive: true });
+  // XDG alone would leave the real %APPDATA% / %LOCALAPPDATA% in force on Windows (operator-state/paths.ts).
+  isolateOperatorRoots(config, cache);
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   expect(await productInitCommand(root, workspace.sourceDir, { json: true })).toBe(0);
   expect(output.mock.calls.flat().join("\n")).toContain('"initialized"');

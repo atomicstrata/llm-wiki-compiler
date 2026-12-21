@@ -26,6 +26,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, readdirSync, renameSync } from "node:fs";
 import { chmod, link, lstat, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { portableMemoryPath } from "../../storage/logged-paths.js";
 import path from "node:path";
 import { openCompileState } from "../../../src/cstate/store.js";
 import { catalogPin } from "../../../src/indexed/maintenance.js";
@@ -127,8 +128,9 @@ export async function dataState(root: string): Promise<Record<string, string>> {
     for (const name of await readdir(path.join(root, top), { recursive: true }).catch(() => [] as string[])) {
       const file = path.join(root, top, name);
       const info = await lstat(file, { bigint: true });
+      const key = `${top}/${portableMemoryPath(name)}`; // recursive readdir names are native; keys are slash paths
       const body = info.isFile() ? createHash("sha256").update(await readFile(file)).digest("hex") : info.isSymbolicLink() ? "symlink" : "dir";
-      state[`${top}/${name}`] = `${info.dev}:${info.ino}:${info.mode}:${info.nlink}:${body}`;
+      state[key] = `${info.dev}:${info.ino}:${info.mode}:${info.nlink}:${body}`;
     }
   }
   return state;

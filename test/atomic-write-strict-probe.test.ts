@@ -1,0 +1,125 @@
+/**
+ * @file test/atomic-write-strict-probe.test.ts
+ * @description The Windows capability probe must run only on a destination that confinement already accepted,
+ * and must never remember a verdict. The Windows-like runtime is simulated (no no-follow flags, platform win32);
+ * a POSIX kernel refuses to open a directory read-write, so every probe really fails here and each attempt is
+ * counted through a recording wrapper around the real `open`, which proves WHERE and HOW OFTEN it probed (the
+ * no-memory case injects its failure so it holds on a host where the probe would really succeed).
+ * The exact-identity rules are checked on their own units. Not a Windows runner.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import { lstat, mkdir, readdir, realpath, symlink } from "node:fs/promises";
+import { constants as realConstants } from "node:fs";
+import path from "node:path";
+import { assertCurrentParent } from "../src/utils/atomic-write-durability.js";
+import { DirectorySyncScope } from "../src/utils/directory-sync-scope.js";
+import { AtomicWriteStrictDurabilityUnsupportedError, atomicWrite } from "../src/utils/atomic-write.js";
+import { missingFlagsFs, setNoFollowFlagsMissing } from "./fixtures/missing-nofollow-flags.js";
+import { useTempRoot } from "./fixtures/temp-root.js";
+
+const realFsPromises = { ...(await import("fs/promises")) };
+const readWriteOpens: string[] = [];
+/** While set, every read-write directory open fails deterministically, whatever the host would answer. */
+const inject = { directoryOpenFailure: false, failureCode: "ENOTSUP" };
+vi.mock("node:fs", () => missingFlagsFs());
+vi.mock("fs/promises", () => ({
+  ...realFsPromises,
+  open: ((file: string, flags?: number, ...rest: unknown[]) => {
+    if (flags === realConstants.O_RDWR) {
+      readWriteOpens.push(path.resolve(String(file)));
+      if (inject.directoryOpenFailure) throw Object.assign(new Error("injected directory open failure"), { code: inject.failureCode, syscall: "open" });
+    }
+    return (realFsPromises.open as (...all: unknown[]) => unknown)(file, flags, ...rest);
+  }) as typeof realFsPromises.open,
+}));
+
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+const root = useTempRoot();
+beforeEach(() => {
+  readWriteOpens.length = 0;
+  inject.directoryOpenFailure = false;
+  inject.failureCode = "ENOTSUP";
+  setNoFollowFlagsMissing(true);
+  Object.defineProperty(process, "platform", { value: "win32" });
+});
+afterEach(() => {
+  setNoFollowFlagsMissing(false);
+  Object.defineProperty(process, "platform", realPlatform);
+});
+
+describe("the capability probe on a Windows-like runtime", () => {
+  it("never probes a path that confinement refused (a link ancestor or an escape)", async () => {
+    const outside = path.join(root.dir, "outside");
+    const project = path.join(root.dir, "project");
+    await mkdir(outside); await mkdir(project);
+    // A real link on every host: a junction on Windows needs no symlink privilege.
+    await symlink(outside, path.join(project, "alias"), process.platform === "win32" ? "junction" : "dir");
+    const through = atomicWrite(path.join(project, "alias", "record"), "x", { confineRoot: project, exactParent: true, strictDurability: true });
+    const failure = await through.then(() => null, (error: Error) => error);
+    expect(failure).not.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+    expect(failure?.message).toMatch(/redirect|escapes|symlink/);
+    const escape = atomicWrite(path.join(outside, "record"), "x", { confineRoot: project, exactParent: true, strictDurability: true });
+    await expect(escape).rejects.not.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+    expect(readWriteOpens).toEqual([]);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("remembers no verdict: every write probes its own directory afresh, even after a failure", async () => {
+    // The failure is injected, so the outcome is the same on every host: a remembered failure would skip the
+    // later opens, and the recorded attempts would be fewer than the writes.
+    inject.directoryOpenFailure = true;
+    const first = path.join(root.dir, "a");
+    const second = path.join(root.dir, "b");
+    await mkdir(first); await mkdir(second);
+    for (const dir of [first, second, first]) {
+      await expect(atomicWrite(path.join(dir, "record"), "x", { confineRoot: root.dir, strictDurability: true }))
+        .rejects.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+    }
+    expect(readWriteOpens).toEqual([first, second, first]);
+  });
+});
+
+describe("a real permission denial is not reported as missing support", () => {
+  it("rethrows an access denial on opening the directory as itself, and still fails closed", async () => {
+    const dir = path.join(root.dir, "denied");
+    await mkdir(dir);
+    inject.directoryOpenFailure = true;
+    for (const code of ["EACCES", "EPERM"]) {
+      inject.failureCode = code;
+      const failure = await atomicWrite(path.join(dir, "record"), "x", { confineRoot: root.dir, strictDurability: true })
+        .then(() => null, (error: Error) => error);
+      expect(failure).not.toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+      expect(failure).toMatchObject({ code, syscall: "open" });
+    }
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("still reports an unsupported mechanism (not a denial) as the typed unsupported error", async () => {
+    const dir = path.join(root.dir, "unsupported");
+    await mkdir(dir);
+    inject.directoryOpenFailure = true; // ENOTSUP, EINVAL-like: no strict mechanism
+    const failure = await atomicWrite(path.join(dir, "record"), "x", { confineRoot: root.dir, strictDurability: true })
+      .then(() => null, (error: Error) => error);
+    expect(failure).toBeInstanceOf(AtomicWriteStrictDurabilityUnsupportedError);
+    expect((failure as { cause?: { code?: string } }).cause).toMatchObject({ code: "ENOTSUP" });
+  });
+});
+
+describe("exact identity", () => {
+  it("separates scope identities whose rounded numeric ids collide", () => {
+    const scope = new DirectorySyncScope(root.dir);
+    const identity = (exact: string) => ({ realDir: root.dir, dev: 1, ino: 2 ** 53, exact });
+    scope.anchor([identity("1:9007199254740993")]);
+    expect(scope.isAnchored([identity("1:9007199254740993")])).toBe(true);
+    expect(scope.isAnchored([identity("1:9007199254740992")])).toBe(false);
+  });
+
+  it("rechecks a parent binding by its exact bigint id as well as the numeric one", async () => {
+    const dir = path.join(root.dir, "bound");
+    await mkdir(dir);
+    const stat = await lstat(dir, { bigint: true });
+    const base = { dir, lexicalRoot: root.dir, realRoot: await realpath(root.dir), realDir: await realpath(dir), dev: Number(stat.dev), ino: Number(stat.ino) };
+    await expect(assertCurrentParent({ ...base, exact: { dev: stat.dev, ino: stat.ino } })).resolves.toBeUndefined();
+    await expect(assertCurrentParent({ ...base, exact: { dev: stat.dev, ino: stat.ino + 1n } })).rejects.toThrow(/changed while writing/);
+  });
+});

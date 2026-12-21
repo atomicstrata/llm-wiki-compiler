@@ -9,9 +9,10 @@
  *  - a tap-rotating index must be signed by the SUCCESSOR key.
  */
 import packageJson from "../package.json" with { type: "json" };
-import { chmod, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import { addPackage } from "../src/profile/templates/publish/add.js";
 import { buildDistribution } from "../src/profile/templates/publish/build.js";
 import {
@@ -177,11 +178,13 @@ describe("publisher build", () => {
     const p = await publisher();
     await p.add();
     const parent = path.dirname(p.out);
-    await chmod(parent, 0o500);
+    try {
+      await denyCreate(parent);
+      await expect(p.build()).rejects.toThrow();
+    } finally {
+      await allowCreate(parent);
+    }
 
-    await expect(p.build()).rejects.toThrow();
-
-    await chmod(parent, 0o700);
     expect((await readWorkspace(p.paths)).sequence).toBe(0);
     await expect(stat(p.out)).rejects.toThrow();
   });

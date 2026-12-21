@@ -148,7 +148,8 @@ function sourcesOver(project: Minted<OnDisk>, log: string[], leaves: ArtifactLea
 const healthFindings = (results: readonly LintResult[]): string[][] =>
   results.filter((one) => one.rule.startsWith("artifact-")).map((one) => [one.rule, one.severity, one.file]);
 /** Both findings one unhealthy artifact raises here: the page that pins it, then the relation store. */
-const twice = (project: Minted<OnDisk>, rule: string): string[][] => [[rule, "error", `${project.onDisk.real}/${PINNING_PAGE}`], [rule, "error", RELATION_STORE]];
+// The page finding names the page as the lint source locates it (a natively joined path); the relation store is a fixed slash constant.
+const twice = (project: Minted<OnDisk>, rule: string): string[][] => [[rule, "error", path.join(project.onDisk.real, PINNING_PAGE)], [rule, "error", RELATION_STORE]];
 /** The log from the first artifact read on. */
 const fromFirstResolve = (log: string[]): string[] => log.slice(log.indexOf(LEAF_READS[0]));
 const scoredRule = (health: HealthResult, rule: string): unknown[] => health.rules.filter((one) => one.rule === rule).map((one) => [one.count, one.severity, one.deduction]);

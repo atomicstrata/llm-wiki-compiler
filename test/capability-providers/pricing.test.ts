@@ -4,12 +4,13 @@
  * unknown-price behavior for Provider V2 Task 5.
  */
 import path from "node:path";
-import { rm, symlink, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   hostPriceTableDigest, parseHostPriceTable, readHostPriceTable, resolveHostPrice,
   writeOperatorPriceTable,
 } from "../../src/capability-providers/authority/pricing.js";
+import { plantUnreadableLeaf } from "../fixtures/provider-authority-support.js";
 import { installResolutionFixture, removeResolutionFixture, type ResolutionFixture } from "./resolution-fixture.js";
 import { parseSha256Digest } from "../../src/capability-providers/ids.js";
 
@@ -110,7 +111,7 @@ describe("host-owned provider pricing", () => {
     await expect(readHostPriceTable(fixture.paths)).rejects.toThrow(/pricing.*unavailable/i);
     await writeFile(file, Buffer.concat([Buffer.from('{"schemaVersion":1,"currency":"USD","validFrom":"2026-07-01T00:00:00.000Z","validUntil":"2026-08-01T00:00:00.000Z","entries":[{"brokerContract":"model-broker-v1","service":"'), Buffer.from([0xff]), Buffer.from('","modelOrSku":"gpt-test","unit":"token","priceUsdPerUnit":0.001}]}')]));
     await expect(readHostPriceTable(fixture.paths)).rejects.toThrow(/pricing.*unavailable/i);
-    await rm(file); await symlink(path.join(fixture.root, "missing"), file);
+    await rm(file); await plantUnreadableLeaf(file, path.join(fixture.root, "missing"), fixture.root);
     await expect(readHostPriceTable(fixture.paths)).rejects.toThrow(/pricing.*unavailable/i);
   });
 });

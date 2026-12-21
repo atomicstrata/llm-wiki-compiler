@@ -84,6 +84,8 @@ export const LINT_CACHE_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2
  * health) already emit a hardcoded root-relative constant. Only the absolute
  * form needs converting; the already-relative form passes through unchanged.
  *
+ * The result is spelled with `/` on every platform (see {@link toSlashForm}).
+ *
  * This keeps `topFile` a portable wiki-relative path rather than a raw local
  * filesystem path. The viewer's `/api/health` route (unlike `/api/page` and
  * `/api/index`) does not gate its payload on loopback-vs-non-loopback bind,
@@ -93,7 +95,19 @@ export const LINT_CACHE_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2
  * means the cache itself never holds a value that needs that gating.
  */
 function toRootRelativePath(sources: LintCacheSources, file: string): string {
-  return path.isAbsolute(file) ? sources.projectRelative(file) : file;
+  const relative = path.isAbsolute(file) ? sources.projectRelative(file) : file;
+  return toSlashForm(relative);
+}
+
+/**
+ * Spell a project-relative path with `/`, the form the cache persists and the
+ * viewer's page-link pattern (`wiki/<dir>/<slug>.md`) reads. On Windows
+ * `path.relative` and `path.join` answer with `\`; only the platform's own
+ * separator is converted, so a POSIX file name that contains a literal
+ * backslash is left exactly as it is.
+ */
+export function toSlashForm(relative: string, separator: string = path.sep): string {
+  return separator === "/" ? relative : relative.split(separator).join("/");
 }
 
 /**

@@ -4,7 +4,8 @@
  * add none. Embedding refresh is explicitly disabled to avoid external traffic.
  */
 import { expect, it } from "bun:test";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import { useAimockLifecycle, mockClaudeEnv, type MockClaudeHandle } from "./fixtures/aimock-helper.js";
 import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
@@ -139,13 +140,16 @@ it("preserves the displayed answer when reviewed staging validation is unavailab
   const unreadable = path.join(root, "wiki/concepts/unrelated.md");
   await writeFile(unreadable, "---\ntitle: Unrelated\n---\nBody.");
   const before = await citationWorkspaceBytes(root);
-  await chmod(unreadable, 0o000);
-  const result = await runCLI(["query", "Explain alpha", "--save", "--review"], root, env);
-  expectCLIExit(result, 1);
-  expect(result.stdout).toContain(answer);
-  expect(result.stdout).toContain("Answer publication refused: citation validation unavailable");
-  expect(result.stdout).not.toContain("Tip: use --save");
-  await chmod(unreadable, 0o644);
+  await denyRead(unreadable);
+  try {
+    const result = await runCLI(["query", "Explain alpha", "--save", "--review"], root, env);
+    expectCLIExit(result, 1);
+    expect(result.stdout).toContain(answer);
+    expect(result.stdout).toContain("Answer publication refused: citation validation unavailable");
+    expect(result.stdout).not.toContain("Tip: use --save");
+  } finally {
+    await allowRead(unreadable);
+  }
   expect(await citationWorkspaceBytes(root)).toEqual(before);
   expect(handle.mock.getRequests()).toHaveLength(2);
 });

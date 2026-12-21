@@ -14,7 +14,8 @@
  */
 
 import { describe, it, beforeEach, afterEach, expect, vi } from "bun:test";
-import { mkdir, symlink, readFile, writeFile, readdir, chmod } from "fs/promises";
+import { mkdir, symlink, readFile, writeFile, readdir } from "fs/promises";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import { existsSync } from "fs";
 import path from "path";
 import {
@@ -208,15 +209,15 @@ describe("durability: genuine I/O write failure surfaces a warning", () => {
   // false confidence.
   it.skipIf(process.getuid?.() === 0)("warns (not silent) when the .llmwiki dir is read-only so the write fails", async () => {
     await mkdir(path.join(root, LLMWIKI_DIR), { recursive: true });
-    await chmod(path.join(root, LLMWIKI_DIR), 0o500); // read+execute, no write → EACCES on temp create
     const warnSpy = vi.spyOn(output, "status").mockImplementation(() => {});
     try {
+      await denyCreate(path.join(root, LLMWIKI_DIR)); // a real refusal to create the temp file (EACCES/EPERM), proven
       await expect(writePendingEmbeddings(root, fresh("concepts/a"))).resolves.toBeUndefined();
       const warned = warnSpy.mock.calls.some(([, msg]) => /could not persist/i.test(String(msg)));
       expect(warned).toBe(true); // a genuine write failure is SURFACED, not swallowed
     } finally {
       warnSpy.mockRestore();
-      await chmod(path.join(root, LLMWIKI_DIR), 0o700); // restore so afterEach can clean up
+      await allowCreate(path.join(root, LLMWIKI_DIR)); // restore so afterEach can clean up
     }
   });
 });

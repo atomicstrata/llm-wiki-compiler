@@ -10,6 +10,7 @@
 import { setImmediate } from "node:timers/promises";
 import type { LintPageSources } from "../../src/linter/rules-shared.js";
 import type { LocalEntry } from "../../src/storage/legacy-local-reads.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 /** A project as facts: directory entries in listing order, file texts, and reads that fail. */
 export interface ReadFacts {
@@ -39,23 +40,25 @@ export function addEntry(facts: ReadFacts, dir: string, entry: LocalEntry, text?
 /** The measuring sources over `facts`. */
 export function measuringSources(facts: ReadFacts): { sources: LintPageSources; work: ReadWork } {
   const work: ReadWork = { active: 0, peak: 0, reads: 0 };
+  // The collection joins its paths natively (backslashes on Windows); the facts are keyed with slashes.
+  const keyed = portableMemoryPath;
   const sources: LintPageSources = {
-    exists: async (relPath) => facts.directories.has(relPath) || facts.files.has(relPath),
-    listNames: async (relDir) => (facts.directories.get(relDir) ?? []).map((entry) => entry.name),
+    exists: async (relPath) => facts.directories.has(keyed(relPath)) || facts.files.has(keyed(relPath)),
+    listNames: async (relDir) => (facts.directories.get(keyed(relDir)) ?? []).map((entry) => entry.name),
     listEntries: async (relDir) => {
-      if (facts.unlistable.has(relDir)) throw new Error(`cannot list ${relDir}`);
-      return facts.directories.get(relDir) ?? [];
+      if (facts.unlistable.has(keyed(relDir))) throw new Error(`cannot list ${keyed(relDir)}`);
+      return facts.directories.get(keyed(relDir)) ?? [];
     },
-    locate: (relPath) => `/project/${relPath}`,
+    locate: (relPath) => `/project/${keyed(relPath)}`,
     readText: async (relPath) => {
       work.active += 1;
       work.reads += 1;
       work.peak = Math.max(work.peak, work.active);
       try {
         await setImmediate();
-        const failure = facts.failing.get(relPath);
+        const failure = facts.failing.get(keyed(relPath));
         if (failure) throw failure;
-        return facts.files.get(relPath) ?? "";
+        return facts.files.get(keyed(relPath)) ?? "";
       } finally {
         work.active -= 1;
       }

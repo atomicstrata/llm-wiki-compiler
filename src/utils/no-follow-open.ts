@@ -9,7 +9,8 @@
  * native Windows filesystem behavior.
  */
 import { constants, type BigIntStats, type Stats } from "node:fs";
-import { open } from "fs/promises";
+import { randomBytes } from "node:crypto";
+import { link, open, unlink } from "fs/promises";
 import { lstat } from "./fs-metadata.js";
 import type { FileHandle } from "node:fs/promises";
 
@@ -73,18 +74,63 @@ async function bindHandle(file: string, handle: FileHandle, before: BigIntStats 
 /** Bound a portable open, retrying one exclusive-create collision without clobbering. */
 async function openPortable(file: string, flags: number, mode: number | undefined, canRetry: boolean): Promise<FileHandle> {
   const before = await inspectLeaf(file);
-  const creates = before === null && Boolean(flags & constants.O_CREAT);
-  const safeFlags = creates ? flags | constants.O_EXCL : flags & ~(constants.O_CREAT | constants.O_EXCL);
+  if (before === null && flags & constants.O_CREAT) return createPortableLeaf(file, flags, mode, canRetry);
   let handle: FileHandle;
   try {
-    handle = await open(file, safeFlags, mode);
+    handle = await open(file, flags & ~(constants.O_CREAT | constants.O_EXCL), mode);
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (creates && code === "EEXIST" && canRetry) return openPortable(file, flags, mode, false);
-    if (before !== null && code === "ENOENT") throw new NoFollowOpenError("identity");
+    if (before !== null && (err as NodeJS.ErrnoException).code === "ENOENT") throw new NoFollowOpenError("identity");
     throw err;
   }
   return bindHandle(file, handle, before);
+}
+
+/** The reserved random suffix of the sibling a portable creation is first published from. */
+const SIBLING_SUFFIX = ".new";
+const SIBLING_NAME_BYTES = 8;
+
+/**
+ * Create a missing leaf WITHOUT ever opening the requested pathname for creation.
+ *
+ * On Windows an exclusive create of a name that a racing actor has just turned into a dangling junction follows
+ * it and creates the junction's target, outside the directory. So the leaf is never created by name: a fresh
+ * regular file is created exclusively under a random sibling name, published at the requested name by a
+ * no-overwrite hard link (`link` never follows or replaces what is at the destination: a link, junction or file
+ * there makes it fail EEXIST), the sibling name is removed, and the leaf is then reopened WITHOUT create and
+ * bound by identity to the exact file that was created. Mode and ownership are those of the sibling's inode.
+ * A volume without hard links fails closed rather than falling back to creating by name.
+ */
+async function createPortableLeaf(file: string, flags: number, mode: number | undefined, canRetry: boolean): Promise<FileHandle> {
+  const sibling = `${file}.${randomBytes(SIBLING_NAME_BYTES).toString("hex")}${SIBLING_SUFFIX}`;
+  const created = await open(sibling, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, mode);
+  let identityOfCreated: BigIntStats;
+  try {
+    identityOfCreated = await created.stat({ bigint: true });
+    requireRegular(identityOfCreated);
+    requireIdentity(identityOfCreated, await requireLeaf(sibling));
+    await link(sibling, file);
+  } catch (err) {
+    await created.close().catch(() => {});
+    await unlink(sibling).catch(() => {});
+    if ((err as NodeJS.ErrnoException).code === "EEXIST" && canRetry) return openPortable(file, flags, mode, false);
+    throw err;
+  }
+  // The leaf now exists under the requested name. A failure to remove the sibling or close the creation handle is
+  // a real fault and surfaces; the handle is closed in every case.
+  try {
+    await unlink(sibling);
+  } finally {
+    await created.close();
+  }
+  const handle = await open(file, flags & ~(constants.O_CREAT | constants.O_EXCL), mode);
+  return bindHandle(file, handle, identityOfCreated);
+}
+
+/** The regular leaf now at `file`, or an identity refusal when it is gone. */
+async function requireLeaf(file: string): Promise<BigIntStats> {
+  const leaf = await inspectLeaf(file);
+  if (leaf === null) throw new NoFollowOpenError("identity");
+  return leaf;
 }
 
 /**

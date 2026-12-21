@@ -16,7 +16,8 @@
  */
 
 import { describe, it, beforeEach, afterEach, expect } from "bun:test";
-import { mkdtemp, rm, readFile, chmod } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import os from "node:os";
 import type { EntityId } from "../src/profile/types.js";
@@ -122,12 +123,13 @@ describe("G1 endpoint validity — write-side enforcement", () => {
     if (process.getuid?.() === 0) return; // chmod 000 does not block root; skip
     await writeIdea(validIdea("validated"));
     await linkTests();
-    await chmod(path.join(root, "wiki/ideas", `${IDEA}.md`), 0o000);
+    const page = path.join(root, "wiki/ideas", `${IDEA}.md`);
     try {
+      await denyRead(page);
       await expect(complete()).rejects.toBeInstanceOf(RelationPreconditionUnverifiableError);
       expect(await readExp()).toContain("stage: running"); // healthy run parked, page UNCHANGED
     } finally {
-      await chmod(path.join(root, "wiki/ideas", `${IDEA}.md`), 0o644);
+      await allowRead(page);
     }
   });
 

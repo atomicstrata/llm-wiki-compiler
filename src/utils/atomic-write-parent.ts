@@ -12,7 +12,7 @@
 
 import { mkdir } from "fs/promises";
 import path from "path";
-import type { ParentBinding } from "./atomic-write-durability.js";
+import { captureExactIdentity, type ParentBinding } from "./atomic-write-durability.js";
 import { lstat, realpath } from "./fs-metadata.js";
 import { confineUnderRoot, isInsideDir, safeRealpath } from "./path-confine.js";
 
@@ -21,6 +21,11 @@ export interface ParentPrepareOptions {
   confineRoot?: string;
   exactParent?: boolean;
   afterParentCheckForTest?: () => Promise<void>;
+  /**
+   * Strict writes only: runs after confinement has accepted the destination and BEFORE anything is created, with
+   * the destination's parent directory, so a capability probe can never touch a path confinement refused.
+   */
+  preflightParent?: (dir: string) => Promise<void>;
 }
 
 /** Create and bind the exact parent of `filePath`, shared by every atomic writer. */
@@ -31,6 +36,7 @@ export async function prepareParent(
   const dir = path.dirname(filePath);
   const realRoot = opts?.confineRoot === undefined
     ? undefined : await assertAncestorInRoot(filePath, opts.confineRoot, opts.exactParent === true);
+  await opts?.preflightParent?.(dir);
   await mkdir(dir, { recursive: true });
   const binding = await assertParentNotSymlink(dir, opts?.confineRoot, opts?.exactParent === true, realRoot);
   await opts?.afterParentCheckForTest?.();
@@ -94,5 +100,6 @@ export async function assertParentNotSymlink(
   }
   const expected = path.join(realRoot, path.relative(path.resolve(confineRoot), path.resolve(dir)));
   if (exactParent && realDir !== expected) throw new Error(`write directory redirects from its canonical project path: ${dir}`);
-  return { dir, lexicalRoot: path.resolve(confineRoot), realRoot, realDir, dev: dirStat.dev, ino: dirStat.ino };
+  const exact = await captureExactIdentity(dir);
+  return { dir, lexicalRoot: path.resolve(confineRoot), realRoot, realDir, dev: dirStat.dev, ino: dirStat.ino, ...(exact === undefined ? {} : { exact }) };
 }

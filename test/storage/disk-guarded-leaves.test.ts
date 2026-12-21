@@ -126,7 +126,7 @@ describe("directoryStillBound and probeDirectory", () => {
     expect(mocked(opendir)).not.toHaveBeenCalled();
   });
 
-  it("probes for list as access, re-bind, open, close, re-bind again", async () => {
+  it("probes for list as access, re-bind, open, one bounded read, close, re-bind again", async () => {
     expect(await probeDirectory(root, binding, "list")).toBe(true);
     expect(mocked(access).mock.calls).toEqual([[binding.realDir, 4 | 1]]);
     expect(mocked(opendir).mock.calls).toEqual([[binding.realDir]]);

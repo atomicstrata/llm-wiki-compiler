@@ -4,7 +4,8 @@
  */
 import { expect, it, vi } from "bun:test";
 import { mocked } from "./mocked.js";
-import { chmod, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import { maybeSaveQueryPage } from "../src/commands/query-publication.js";
 import { generateAnswer } from "../src/commands/query.js";
@@ -68,11 +69,16 @@ it("stages in a profile-enabled project without publishing or refreshing", async
   await expectNoQueryPageNorRefresh();
 });
 it.each(["broken", "unavailable"])("refuses %s staging without adding candidates", async (code) => {
-  if (code === "unavailable") await chmod(path.join(root.dir, "wiki/concepts/alpha.md"), 0o000);
-  const before = await readdir(path.join(root.dir, ".llmwiki/candidates"));
-  const result = await maybeSaveQueryPage({ root: root.dir, question: "Answer", answer: "[[gone]]", save: true, review: true });
-  expect(result.publicationRefusal?.code).toBe(code);
-  expect(result.candidateId).toBeUndefined();
-  expect(await readdir(path.join(root.dir, ".llmwiki/candidates"))).toEqual(before);
-  await expectNoQueryPageNorRefresh();
+  const alpha = path.join(root.dir, "wiki/concepts/alpha.md");
+  if (code === "unavailable") await denyRead(alpha);
+  try {
+    const before = await readdir(path.join(root.dir, ".llmwiki/candidates"));
+    const result = await maybeSaveQueryPage({ root: root.dir, question: "Answer", answer: "[[gone]]", save: true, review: true });
+    expect(result.publicationRefusal?.code).toBe(code);
+    expect(result.candidateId).toBeUndefined();
+    expect(await readdir(path.join(root.dir, ".llmwiki/candidates"))).toEqual(before);
+    await expectNoQueryPageNorRefresh();
+  } finally {
+    if (code === "unavailable") await allowRead(alpha);
+  }
 });

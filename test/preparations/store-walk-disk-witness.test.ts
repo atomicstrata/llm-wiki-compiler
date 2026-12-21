@@ -122,10 +122,13 @@ async function fullTree(): Promise<string> {
 async function expectedLeaf(
   root: string, relativePath: string, fields: Partial<PreparationLeafObservation>,
 ): Promise<PreparationLeafObservation> {
-  const stats = await lstat(path.join(root, ".llmwiki", relativePath));
+  const leaf = path.join(root, ".llmwiki", relativePath);
+  const stats = await lstat(leaf);
+  // The scanner records the open handle's exact identity; this independent bigint lstat spells the same `<dev>:<ino>`.
+  const exact = await lstat(leaf, { bigint: true });
   return {
     relativePath, logicalRelativePath: relativePath, kind: "unknown",
-    bytes: stats.size, dev: stats.dev, ino: stats.ino, ...fields,
+    bytes: stats.size, dev: stats.dev, ino: stats.ino, physicalId: `${exact.dev}:${exact.ino}`, ...fields,
   };
 }
 

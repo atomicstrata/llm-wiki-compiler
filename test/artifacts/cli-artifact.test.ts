@@ -14,7 +14,7 @@ import path from "node:path";
 import { runCLI, expectCLIExit, expectCLIFailure } from "../fixtures/run-cli.js";
 import { makeResearchLikeRoot } from "../fixtures/artifact-root.js";
 import { makeTempRoot } from "../fixtures/temp-root.js";
-import { makeFifo } from "../fixtures/fifo.js";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { hashArtifactBody, artifactPaths } from "../../src/artifacts/store.js";
 
 const GRANT = { LLMWIKI_TRUSTED_WRITE: "*" };
@@ -46,9 +46,9 @@ describe("artifact write", () => {
     expect(result.stdout.trim()).toBe(`experiment-result/probe@sha256:${hashArtifactBody(BODY)}`);
   });
 
-  it("fails closed on a --body-file pointing at a FIFO (no hang)", async () => {
+  it(`fails closed on a --body-file pointing at a ${NON_REGULAR_LEAF} (no hang)`, async () => {
     const fifoPath = path.join(root, "body.fifo");
-    await makeFifo(fifoPath);
+    await makeNonRegularLeaf(fifoPath);
     const result = await runCLI([...WRITE_ARGS, "--body-file", fifoPath], root, GRANT);
     expectCLIFailure(result);
   });

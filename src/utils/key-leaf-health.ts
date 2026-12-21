@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { AtomicWriteCollisionError, atomicWriteNoReplaceDurable } from "./atomic-write.js";
-import type { ConfirmedLeafOpen } from "./confined-read.js";
+import { sameFileIdentity, type ConfirmedLeafOpen } from "./confined-read.js";
 
 /** The read outcomes every key epoch distinguishes before recovery. */
 type EpochKeyRecoveryRead =
@@ -33,8 +33,9 @@ export async function healthyKeyLinks(opened: ConfirmedLeafOpen, reservedAlias: 
   if (opened.nlink === 1) return true;
   if (opened.nlink !== 2 || reservedAlias === undefined) return false;
   const alias = await lstat(reservedAlias).catch(() => null);
-  return alias !== null && alias.isFile() && !alias.isSymbolicLink()
-    && alias.dev === opened.dev && alias.ino === opened.ino;
+  if (alias === null || !alias.isFile() || alias.isSymbolicLink()) return false;
+  // Exact identity (a Number id can round on NTFS and let a foreign file pass as the companion); a faulting look is "not proven".
+  return sameFileIdentity(alias, opened, () => lstat(reservedAlias, { bigint: true })).catch(() => false);
 }
 
 /** Reuse a synced ready-only crash key; an absent one is minted fresh. */

@@ -4,13 +4,14 @@
  * materialization, and multi-surface secret-reflection tests.
  */
 import path from "node:path";
-import { lstat, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, rm, writeFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   assertNoCredentialReflection, createCredentialRegistry, readCredentialRegistryState,
   resolveCredentialHandle, takeCredentialBytesForBroker, writeOperatorCredentialRegistry,
 } from "../../src/capability-providers/authority/credentials.js";
 import { parseBrokerId } from "../../src/capability-providers/ids.js";
+import { plantUnreadableLeaf } from "../fixtures/provider-authority-support.js";
 import type {
   CredentialHandleV1, ProviderVisibleCredentialSurfacesV1,
 } from "../../src/capability-providers/authority/types.js";
@@ -145,7 +146,7 @@ describe("provider credential isolation", () => {
     await expect(readCredentialRegistryState(fixture.paths)).resolves.toEqual({ kind: "absent" });
     await writeFile(file, Buffer.concat([Buffer.from('{"schemaVersion":1,"handles":{"credential-one":{"schemaVersion":1,"handleId":"credential-one","slotId":"api-token","source":{"kind":"os-keychain","service":"'), Buffer.from([0xff]), Buffer.from('","account":"a"},"allowedBrokerIds":["https-broker"]}}}')]));
     await expect(readCredentialRegistryState(fixture.paths)).resolves.toEqual({ kind: "invalid" });
-    await rm(file); await symlink(path.join(fixture.root, "missing"), file);
+    await rm(file); await plantUnreadableLeaf(file, path.join(fixture.root, "missing"), fixture.root);
     await expect(readCredentialRegistryState(fixture.paths)).resolves.toEqual({ kind: "unreadable" });
   });
 });

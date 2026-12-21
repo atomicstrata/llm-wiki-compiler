@@ -7,10 +7,10 @@
  * untrusted rather than slurped.
  */
 
-import { execFileSync } from "node:child_process";
 import { link, mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { preparationPaths } from "../../src/preparations/paths.js";
 import { readPreparationManifest } from "../../src/preparations/manifest-store.js";
@@ -51,15 +51,20 @@ describe("preparation store path enforcement", () => {
       .resolves.toEqual({ status: "unavailable" });
   });
 
-  it("refuses a foreign hard link and a FIFO on an evidence read", async () => {
+  it("refuses a foreign hard link on an evidence read", async () => {
     const paths = preparationPaths(root.dir, WS);
     await mkdir(paths.evidenceRoot(PREP), { recursive: true });
     await writeFile(path.join(root.dir, "foreign"), "planted", "utf8");
     await link(path.join(root.dir, "foreign"), paths.evidenceFile(PREP, EVIDENCE_NAME));
     await expect(readPreparationEvidence(root.dir, { workspaceId: WS, preparationId: PREP }, EVIDENCE_NAME))
       .resolves.toEqual({ status: "unavailable" });
+  });
+
+  it(`refuses a ${NON_REGULAR_LEAF} on an evidence read`, async () => {
+    const paths = preparationPaths(root.dir, WS);
+    await mkdir(paths.evidenceRoot(PREP), { recursive: true });
     const fifoName = "c".repeat(64);
-    execFileSync("mkfifo", [paths.evidenceFile(PREP, fifoName)]);
+    await makeNonRegularLeaf(paths.evidenceFile(PREP, fifoName));
     await expect(readPreparationEvidence(root.dir, { workspaceId: WS, preparationId: PREP }, fifoName))
       .resolves.toEqual({ status: "unavailable" });
   });

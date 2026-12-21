@@ -40,6 +40,7 @@
  */
 
 import { createHash } from "node:crypto";
+import path from "node:path";
 import { vi, afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { mocked } from "../mocked.js";
 import { restoreEnv, stubEnv } from "../stubs.js";
@@ -48,7 +49,7 @@ import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 vi.mock("../../src/utils/llm.js", () => ({ callClaude: vi.fn() }));
 
 import { evaluateCandidates, evaluateCandidatesFrom, type CandidateEvalSources } from "../../src/eval/candidates.js";
-import { heldText, mintCopied, mintOnceThenRemove, enoent, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { heldText, mintCopied, mintOnceThenRemove, enoent, slashed, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import type { CandidateAssessment, CandidateEvalReport } from "../../src/eval/candidate-types.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { callClaude } from "../../src/utils/llm.js";
@@ -58,7 +59,8 @@ const QUEUE = ".llmwiki/candidates";
 const REPORT = ".llmwiki/eval/candidates-latest.json";
 const CACHE = ".llmwiki/eval/citation-cache.jsonl";
 const AT = "2026-03-04T05:06:07.000Z";
-const MEMORY_ROOT = "/memory-project";
+// A fully native absolute root: the evaluator checks containment on resolved paths, which a drive-less slash literal is not on Windows.
+const MEMORY_ROOT = path.resolve("/memory-project");
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 const REF = "Evidence first line.\nEvidence second line.\n";
 const GOOD_BODY = "Supported claim. ^[ref.md:1-1]\n\nSecond claim. ^[ref.md:2-2]\n\nUncited prose.";
@@ -139,25 +141,26 @@ mintOnceThenRemove(tracker, async () => {
 
 /** The evaluator's four sources over a copy: the queue and sources from the copy, the cache and report in `texts`. Each write is logged. */
 function sourcesOver(copy: Copy, texts: Map<string, string>): CandidateEvalSources {
-  const held = (location: string): string => location.slice(MEMORY_ROOT.length + 1);
+  // The copy and `texts` are keyed with slashes; production hands this source natively joined paths.
+  const held = (location: string): string => slashed(location.slice(MEMORY_ROOT.length + 1));
   const resolves = (location: string): boolean => copy.files.has(held(location)) || copy.listings.has(held(location));
-  const written = (kind: string, rel: string, text: string): void => { log.push(`${kind} ${rel}`); texts.set(rel, text); };
+  const written = (kind: string, rel: string, text: string): void => { log.push(`${kind} ${slashed(rel)}`); texts.set(slashed(rel), text); };
   return {
     candidates: {
       leaf: async (relDir, fileName) => ({ location: `memory:${fileName}`, readText: async () => heldText(copy, `${relDir}/${fileName}`) }),
       directory: async (relDir) => {
-        const entries = copy.listings.get(relDir);
+        const entries = copy.listings.get(slashed(relDir));
         return entries === undefined ? null : { listEntries: async () => entries, exists: async () => true };
       },
     },
     sources: {
       readText: async (location) => heldText(copy, held(location)),
-      locations: { sourcesDir: `${MEMORY_ROOT}/sources`, realPath: async (location) => (resolves(location) ? location : Promise.reject(enoent())) },
+      locations: { sourcesDir: path.join(MEMORY_ROOT, "sources"), realPath: async (location) => (resolves(location) ? location : Promise.reject(enoent())) },
     },
     judgeCache: {
-      reads: { existsSync: (rel) => texts.has(rel), readText: async (rel) => texts.get(rel) ?? Promise.reject(enoent()) },
+      reads: { existsSync: (rel) => texts.has(slashed(rel)), readText: async (rel) => texts.get(slashed(rel)) ?? Promise.reject(enoent()) },
       writes: {
-        appendText: async (rel, text) => written("append", rel, `${texts.get(rel) ?? ""}${text}`),
+        appendText: async (rel, text) => written("append", rel, `${texts.get(slashed(rel)) ?? ""}${text}`),
         makeDirectoryTree: async () => {},
         removeFile: () => Promise.reject(new Error("the evaluator never removes a file")),
       },
@@ -289,7 +292,7 @@ describe("the evaluator's failures, in memory", () => {
     const sources = sourcesOver(project.copy, new Map());
     const reads: string[] = [];
     const readText = sources.sources.readText;
-    sources.sources.readText = async (location) => { reads.push(location.slice(MEMORY_ROOT.length + 1)); return readText(location); };
+    sources.sources.readText = async (location) => { reads.push(slashed(location.slice(MEMORY_ROOT.length + 1))); return readText(location); };
     await evaluateCandidatesFrom(sources, "fast", 20);
     expect(reads.sort()).toEqual(["sources/changed.md", "sources/ref.md"]);
   });

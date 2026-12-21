@@ -18,7 +18,8 @@
  * here protects against a non-cooperating writer after the final observation.
  */
 
-import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import { describe, expect, it } from "bun:test";
 import type { PublishFaultStage } from "../../src/portable/store/store.js";
 import { ledgerPath } from "./disk-format-helpers.js";
@@ -99,14 +100,17 @@ describe("a parked target that cannot be read within the bounded confined read",
   it("refuses accept-external-bytes while unreadable, stays parked, and abandons once readable again", async () => {
     await crashedPair("after-writes");
     await writeFile(sourceFile(world, "kept.md"), FIRST_EDIT);
-    await chmod(sourceFile(world, "kept.md"), 0o000);
-    const before = await durableState();
-    const refused = await world.session.project.resolve({ operationId: "op", decision: "accept-external-bytes", reason: "keep the edit" });
-    expect(refused).toEqual({ kind: "refused", code: "decision_not_allowed" });
-    expect(await world.session.project.status("op")).toEqual({ kind: "unknown", operationId: "op" });
-    expect(await durableState()).toEqual(before);
-    // Operator recovery: make the target a readable regular file again, then resolve.
-    await chmod(sourceFile(world, "kept.md"), 0o644);
+    try {
+      await denyRead(sourceFile(world, "kept.md"));
+      const before = await durableState();
+      const refused = await world.session.project.resolve({ operationId: "op", decision: "accept-external-bytes", reason: "keep the edit" });
+      expect(refused).toEqual({ kind: "refused", code: "decision_not_allowed" });
+      expect(await world.session.project.status("op")).toEqual({ kind: "unknown", operationId: "op" });
+      expect(await durableState()).toEqual(before);
+    } finally {
+      // Operator recovery, and cleanup even when an assertion above fails: the target is readable again.
+      await allowRead(sourceFile(world, "kept.md"));
+    }
     const resolved = await world.session.project.resolve({ operationId: "op", decision: "accept-external-bytes", reason: "keep the edit" });
     expect(resolved).toMatchObject({ kind: "resolved", status: { kind: "abandoned" } });
     expect([await source("kept.md"), await source("added.md")]).toEqual([FIRST_EDIT, ADDED]);
@@ -117,10 +121,10 @@ describe("a parked target that cannot be read within the bounded confined read",
     await writeFile(sourceFile(world, "kept.md"), FIRST_EDIT);
     const before = await durableState();
     try {
-      const outcome = await resolveWithChange("accept-external-bytes", () => chmod(sourceFile(world, "kept.md"), 0o000));
+      const outcome = await resolveWithChange("accept-external-bytes", () => denyRead(sourceFile(world, "kept.md")));
       expect(outcome).toEqual({ kind: "refused", code: "targets_changed" });
     } finally {
-      await chmod(sourceFile(world, "kept.md"), 0o644);
+      await allowRead(sourceFile(world, "kept.md"));
     }
     expect(await source("kept.md")).toBe(FIRST_EDIT);
     expect(await intentPresent(world, "op")).toBe(true);

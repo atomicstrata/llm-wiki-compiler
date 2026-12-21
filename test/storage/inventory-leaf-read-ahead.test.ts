@@ -11,10 +11,11 @@
  * production functions.
  */
 
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { attemptRefusableChange } from "../fixtures/os-refused-change.js";
 import { openConfinedLeaf } from "../../src/utils/confined-read.js";
 import { leafReadAhead, type LeafReadAhead } from "../../src/utils/inventory-leaf-read-ahead.js";
 
@@ -73,8 +74,17 @@ describe("leaf read-ahead", () => {
   it("refuses a leaf whose canonical name stopped naming the opened inode", async () => {
     await openAll(dir);
     await writeFile(path.join(dir, "next"), "replacement");
-    await rename(path.join(dir, "next"), path.join(dir, "a"));
-    expect(await claimKinds(dir, ["a", "b"])).toEqual(["unavailable", "confirmed"]);
+    // POSIX renames over the opened file. Windows refuses to rename over a file that has open handles (Microsoft,
+    // FILE_RENAME_INFORMATION), so there the same change is attempted for real and, if refused, the proof is that
+    // nothing changed: the canonical name still names the opened inode, so both leaves still claim as confirmed.
+    const refusal = await attemptRefusableChange(() => rename(path.join(dir, "next"), path.join(dir, "a")));
+    if (refusal === null) {
+      expect(await claimKinds(dir, ["a", "b"])).toEqual(["unavailable", "confirmed"]);
+      return;
+    }
+    expect(refusal).toMatchObject({ syscall: "rename" });
+    expect([await readFile(path.join(dir, "a"), "utf8"), await readFile(path.join(dir, "next"), "utf8")]).toEqual(["alpha", "replacement"]);
+    expect(await claimKinds(dir, ["a", "b"])).toEqual(["confirmed", "confirmed"]);
   });
 
   it("opens nothing ahead for a run of one leaf, or for a different parent", async () => {

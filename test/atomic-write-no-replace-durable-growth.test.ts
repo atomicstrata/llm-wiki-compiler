@@ -15,7 +15,7 @@ import {
 } from "../src/utils/atomic-write.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 
-let growAfterStat: (() => Promise<void>) | undefined;
+let growBeforeFirstRead: (() => Promise<void>) | undefined;
 let readRequests: number[] = [];
 let unboundedReadCalls = 0;
 let positionalReadLimit: number | undefined;
@@ -36,11 +36,12 @@ vi.mock("node:fs/promises", async () => {
       const stat = handle.stat.bind(handle);
       const read = handle.read.bind(handle);
       handle.stat = (async (...statArgs: unknown[]) => {
-        const result = await (stat as (...values: unknown[]) => Promise<unknown>)(...statArgs);
-        await growAfterStat?.();
-        return result;
+        return (stat as (...values: unknown[]) => Promise<unknown>)(...statArgs);
       }) as typeof handle.stat;
       handle.read = (async (...readArgs: unknown[]) => {
+        const grow = growBeforeFirstRead;
+        growBeforeFirstRead = undefined; // once: after every stat of the leaf, before the first byte is read
+        await grow?.();
         readRequests.push(Number(readArgs[2]));
         const limitedArgs = [...readArgs];
         limitedArgs[2] = Math.min(Number(readArgs[2]), positionalReadLimit ?? Number(readArgs[2]));
@@ -64,7 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   instrumentHandles = false;
-  growAfterStat = undefined;
+  growBeforeFirstRead = undefined;
   readRequests = [];
   unboundedReadCalls = 0;
   positionalReadLimit = undefined;
@@ -74,7 +75,7 @@ afterEach(() => {
 describe("durable no-replace growing inode reads", () => {
   it("bounds an existing collision read and refuses the grown inode", async () => {
     const target = await writeGrowingTarget("collision");
-    growAfterStat = appendOnce(target);
+    growBeforeFirstRead = appendOnce(target);
 
     await expect(atomicWriteNoReplaceDurable(target, CONTENT, {
       confineRoot: root.dir,
@@ -90,7 +91,7 @@ describe("durable no-replace growing inode reads", () => {
     const temporary = `${target}.tmp`;
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(temporary, CONTENT);
-    growAfterStat = appendOnce(temporary);
+    growBeforeFirstRead = appendOnce(temporary);
 
     const failure = await atomicWriteNoReplaceDurable(target, CONTENT, {
       confineRoot: root.dir,
@@ -145,7 +146,11 @@ async function writeGrowingTarget(name: string): Promise<string> {
   return target;
 }
 
-/** Return a one-shot hook that grows the exact regular inode after fstat returns. */
+/**
+ * Return a one-shot hook that grows the exact regular inode after the production code has finished statting it
+ * (Windows takes an extra identity stat on the same leaf before the metadata check) and before its first byte is
+ * read, so the read lengths and the exact-bytes assertions are about the grown inode in every platform.
+ */
 function appendOnce(filePath: string): () => Promise<void> {
   let appended = false;
   return async () => {
