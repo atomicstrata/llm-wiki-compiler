@@ -5,12 +5,18 @@
 [![docs](https://img.shields.io/badge/docs-llmwiki.atomicstrata.ai-blue)](https://llmwiki.atomicstrata.ai)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<!-- Maintainers: keep this LLMWiki Cloud status banner in this slot, between the badges and the release section, on every release. It is not tied to a version or date. -->
+<!-- Maintainers: keep this LLMWiki Cloud status banner in this slot, between the badges and the intro, on every release. It is not tied to a version or date. -->
 <p align="center"><a href="https://wiki.atomicstrata.ai/#beta-access"><img src="docs/images/llmwiki-cloud-banner.png" alt="LLMWiki Cloud — Invite-only beta. Join the free beta." width="100%"></a></p>
 
-## Run llmwiki natively on Windows. No WSL required.
+## What llmwiki does
 
-llmwiki `1.7.0` runs on native Windows with Node.js 24 on NTFS, qualified by a full hosted-CI test suite and packing checks on that configuration. That is not a blanket Windows support claim: other Windows versions, filesystems and Node.js versions are untested, some operations refuse when the filesystem cannot supply a nonzero file ID or a syncable directory, and untrusted projects should still run on Linux. See [Windows notes](docs/installation.mdx#platform-limitations).
+llmwiki turns your notes, PDFs, transcripts, and web pages into a local Markdown wiki. It links related topics and cites the original sources so you and your AI agents can check where an answer came from.
+
+Run it on macOS, Linux, or Windows. [Quick start](#quick-start)
+
+## New in 1.7.0 — Native Windows support
+
+You can now run llmwiki on Windows without WSL. We tested Node.js 24 on NTFS with the full test suite and package checks. For filesystem requirements and limitations, see [Windows notes](docs/installation.mdx#platform-limitations). Use Linux for untrusted projects.
 
 Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The supporting packages are pinned to the same version.
 
@@ -89,7 +95,7 @@ Create signed template distributions, discover them through explicitly trusted c
 
 ---
 
-## What llmwiki does
+## How llmwiki works
 
 Compile raw sources into an interlinked, citation-traceable markdown wiki that agents and humans can browse, query, lint, export, and reuse. The default profile preserves the classic concepts-and-queries layout; optional profiles add domain-specific types and workflows without adding domain branches to the compiler.
 
