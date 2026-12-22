@@ -6,11 +6,11 @@
 import os from "node:os";
 import path from "node:path";
 import {
-  appendFile, link, mkdir, mkdtemp, realpath, writeFile,
+  appendFile, link, mkdir, mkdtemp, readdir, realpath, rename, symlink, writeFile,
 } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "bun:test";
 import { installLocalProvider } from "../../src/capability-providers/packages/local-install.js";
-import type { LocalProviderSnapshotOptions } from "../../src/capability-providers/packages/local-snapshot.js";
+import { snapshotLocalProviderTree, type LocalProviderSnapshotOptions } from "../../src/capability-providers/packages/local-snapshot.js";
 import { authorizeProviderPathsForTest } from "../../src/capability-providers/packages/paths.js";
 import { readProviderInstallState } from "../../src/capability-providers/packages/state-store.js";
 import {
@@ -66,6 +66,80 @@ describe("provider local snapshot link defenses", () => {
     await expectNoInstalls(fixture.paths);
   });
 });
+
+describe("provider local snapshot directory binding", () => {
+  it("refuses a source root that is a directory link before reading anything", async () => {
+    const { root, sourceRoot } = await localFixture();
+    const alias = path.join(root, "alias");
+    await linkDirectory(sourceRoot, alias);
+    let reads = 0;
+    await expect(snapshotLocalProviderTree(alias, { beforeFileReadForTest: async () => { reads += 1; } }))
+      .rejects.toThrow("local provider source must be an exact regular directory");
+    expect(reads).toBe(0);
+  });
+
+  it("refuses a subdirectory swapped for a link to outside bytes before it is opened", async () => {
+    const { root, sourceRoot, outside } = await outsideFixture();
+    let swapped = 0;
+    let reads = 0;
+    await expect(snapshotLocalProviderTree(sourceRoot, {
+      afterDirectoryStreamOpenForTest: async (_directory, relative) => {
+        if (relative !== "") return;
+        await rename(path.join(sourceRoot, "bin"), path.join(root, "bin-moved"));
+        await linkDirectory(outside, path.join(sourceRoot, "bin")); swapped += 1;
+      },
+      beforeFileReadForTest: async () => { reads += 1; },
+    })).rejects.toThrow("local provider source contains an unsupported leaf");
+    expect(swapped).toBe(1);
+    expect(reads).toBe(0);
+    expect(await readdir(outside)).toEqual(["provider"]);
+  });
+
+  it("refuses a leaf parent replaced after binding, or proves the OS refused the replacement", async () => {
+    const { root, sourceRoot, outside } = await outsideFixture();
+    const parent = path.join(sourceRoot, "bin");
+    // A holder object: a plain `let` assigned inside the hook would be typed as never-assigned afterwards.
+    const hook: { attempt?: { swapped: true } | { refused: NodeJS.ErrnoException } } = {};
+    let reads = 0;
+    const outcome = await snapshotLocalProviderTree(sourceRoot, {
+      beforeFileOpenForTest: async () => {
+        try {
+          await rename(parent, path.join(root, "bin-moved")); await linkDirectory(outside, parent);
+          hook.attempt = { swapped: true };
+        } catch (error) { hook.attempt = { refused: error as NodeJS.ErrnoException }; }
+      },
+      beforeFileReadForTest: async () => { reads += 1; },
+    }).then((entries) => ({ entries }), (failure: Error) => ({ failure }));
+    const attempt = hook.attempt;
+    if (attempt === undefined) throw new Error("the replacement hook never ran");
+    if ("swapped" in attempt) {
+      expect(reads).toBe(0);
+      expect((outcome as { failure: Error }).failure.message).toBe("local provider source changed while snapshotting");
+    } else {
+      // NTFS cannot rename a directory that is held open: not a substitution, so the original bytes are read once.
+      expect(process.platform).toBe("win32");
+      expect(attempt.refused).toMatchObject({ code: "EPERM", syscall: "rename", path: parent, dest: path.join(root, "bin-moved") });
+      expect(reads).toBe(1);
+      const entries = (outcome as { entries: readonly { relative: string; body: Buffer }[] }).entries;
+      expect(entries.map((entry) => [entry.relative, entry.body.toString()])).toEqual([["bin/provider", "provider-bytes"]]);
+    }
+    expect(await readdir(outside)).toEqual(["provider"]);
+  });
+});
+
+/** The local fixture plus an outside directory holding bytes that must never be read. */
+async function outsideFixture() {
+  const fixture = await localFixture();
+  const outside = path.join(fixture.root, "outside");
+  await mkdir(outside);
+  await writeFile(path.join(outside, "provider"), "OUTSIDE-BYTES");
+  return { ...fixture, outside };
+}
+
+/** A real directory link: a junction on Windows (no privilege needed), a symlink elsewhere. */
+async function linkDirectory(target: string, link: string): Promise<void> {
+  await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+}
 
 async function localFixture() {
   const fixture = providerDistribution();

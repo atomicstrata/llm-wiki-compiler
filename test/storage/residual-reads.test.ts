@@ -21,6 +21,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "bun:test";
 import { fsMetadataThroughPromises } from "../fixtures/fs-metadata-through-promises.js";
+import { codeBeneathFile } from "../fixtures/platform-file-errors.js";
 import { mocked } from "../mocked.js";
 import * as fs from "fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -120,7 +121,8 @@ describe("the location helpers", () => {
     expect(await locationIsRegularFile(at("wiki"))).toBe(false);
     expect(await locationIsRegularFile(at("dir-link"))).toBe(false);
     expect(await settled(locationIsRegularFile(at("dangling")))).toMatchObject({ code: "ENOENT" });
-    expect(await settled(locationIsRegularFile(at("wiki/concepts/alpha.md/child")))).toMatchObject({ code: "ENOTDIR" });
+    // A name beneath a regular file: the host's own code (ENOTDIR on POSIX, ENOENT on Windows).
+    expect(await settled(locationIsRegularFile(at("wiki/concepts/alpha.md/child")))).toMatchObject({ code: codeBeneathFile(at("wiki/concepts/alpha.md")) });
   });
 
   it("reads text through a link and rejects raw for a directory and for nothing", async () => {

@@ -28,9 +28,9 @@ const io = {
   afterListing: null as null | ((dir: string) => Promise<void>),
   createOnlyDone: 0,
   failSyncAfterWrites: null as null | { leaves: number; dir: string; error: Error },
-  /** A short, run-independent name for a path: its last segment, with random and digest names replaced. */
+  /** A short, run-independent name for a path: its last segment (either separator on Windows), with random and digest names replaced. */
   label: (file: unknown): string => {
-    const name = String(file).slice(String(file).lastIndexOf("/") + 1);
+    const name = path.basename(String(file));
     if (/^[0-9a-f]{32}$/u.test(name)) return "<token>";
     if (/^[0-9a-f]{64}(\.json)?$/u.test(name)) return name.endsWith(".json") ? "<digest>.json" : "<digest>";
     return name.startsWith("llmwiki-product-") && name.length > "llmwiki-product-".length ? "llmwiki-product-*" : name;
@@ -99,7 +99,9 @@ const MEMBERS = PRODUCT.manifest.members.length;
 const root = useTempRoot();
 let scratch = "";
 let source = "";
-let systemTemp: string | undefined;
+/** `os.tmpdir()` reads TMPDIR on POSIX but TEMP and TMP on Windows; the test points every one of them at its scratch. */
+const TEMP_VARIABLES = ["TMPDIR", "TEMP", "TMP"] as const;
+let systemTemp: Array<string | undefined> = [];
 const withCode = (code: string): Error => Object.assign(new Error(`${code}: sabotaged`), { code });
 const store = () => productStorePaths(root.dir);
 const install = () => installLocalProductPackage(root.dir, source);
@@ -109,15 +111,18 @@ const leftovers = async (): Promise<string[]> => [...await fs.readdir(scratch), 
 beforeEach(async () => {
   scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "llmwiki-install-io-")));
   source = await writeSourcePackage(path.join(`${scratch}-src`, "pkg-src"), PRODUCT);
-  systemTemp = process.env.TMPDIR;
-  process.env.TMPDIR = scratch;
+  systemTemp = TEMP_VARIABLES.map((name) => process.env[name]);
+  for (const name of TEMP_VARIABLES) process.env[name] = scratch;
   Object.assign(io, { calls: [], writes: [], afterListing: null, createOnlyDone: 0, failSyncAfterWrites: null });
   io.fail.clear();
 });
 afterEach(async () => {
-  // Assigning `undefined` to an environment key stores the string "undefined"; an absent TMPDIR must be restored by deleting it.
-  if (systemTemp === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = systemTemp;
+  // Assigning `undefined` to an environment key stores the string "undefined"; an absent variable must be restored by deleting it.
+  TEMP_VARIABLES.forEach((name, index) => {
+    const saved = systemTemp[index];
+    if (saved === undefined) delete process.env[name];
+    else process.env[name] = saved;
+  });
   await fs.rm(scratch, { recursive: true, force: true });
   await fs.rm(`${scratch}-src`, { recursive: true, force: true });
 });
@@ -196,14 +201,19 @@ describe("store capacity: sizes are read without following a link", () => {
     const large = path.join(scratch, "large.bin");
     await fs.writeFile(large, Buffer.alloc(8192));
     const victimBytes = (await fs.stat(victim)).size;
+    // The store lists with a mix of separators on Windows, so directories are compared normalized; the swap must really run.
+    let linkBytes: number | undefined;
     io.afterListing = async (dir) => {
-      if (dir !== path.dirname(victim)) return;
+      if (path.normalize(dir) !== path.normalize(path.dirname(victim))) return;
       io.afterListing = null;
       await fs.rm(victim);
       await fs.symlink(large, victim);
+      linkBytes = (await fs.lstat(victim)).size; // the link's own size as this platform reports it, not a POSIX path-length guess
     };
     const swapped = (await measureProductPackageStore(root.dir)).totalBytes;
-    expect(swapped).toBe(measured - victimBytes + Buffer.byteLength(large));
+    expect(linkBytes).toBeDefined();
+    expect((await fs.lstat(victim)).isSymbolicLink()).toBe(true);
+    expect(swapped).toBe(measured - victimBytes + linkBytes!);
   });
 
   it("skips an entry that is already a link when it is listed (the directory-entry test, not the size read)", async () => {

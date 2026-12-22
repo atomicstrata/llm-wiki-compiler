@@ -10,14 +10,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
-import { execFile } from "child_process";
-import { promisify } from "util";
+import { execFileSync } from "child_process";
 import os from "os";
 import path from "path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { connectMcpClient, parseToolPayload } from "./fixtures/mcp-test-env.js";
+import { pathWith, posixShell } from "./fixtures/posix-shell.js";
 import { CLI_RUNTIME_FLAGS, CLI, expectCLIExit, expectCLIFailure, runCLI } from "./fixtures/run-cli.js";
 import proofCommand, { findProofEvidence } from "../src/commands/proof.js";
 import { SAMPLE_FACT_LINE, SAMPLE_PROMPT, SAMPLE_SOURCE_FILE } from "../src/commands/proof-sample.js";
@@ -112,11 +112,13 @@ async function installShim(dir: string): Promise<string> {
 
 /** A minimal child environment: the shim first on PATH, no provider keys, HOME inside the test tree. */
 function shimEnv(shimBin: string): Record<string, string> {
-  return { PATH: `${shimBin}${path.delimiter}${process.env.PATH ?? ""}`, HOME: cleanDir };
+  // Windows processes need SystemRoot and a temp directory to start; nothing else (no provider keys) is inherited.
+  const system = Object.fromEntries(["SystemRoot", "TEMP", "TMP"].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])));
+  return { ...system, PATH: pathWith([shimBin, ...posixShell("sh").toolDirs], process.env.PATH), HOME: cleanDir };
 }
 
 describe("`llmwiki proof` printed reuse commands", () => {
-  it("run under /bin/sh when the path holds a dollar sign and an apostrophe", async () => {
+  it("run under a real POSIX sh when the path holds a dollar sign and an apostrophe", async () => {
     const target = path.join(cleanDir, HOSTILE_COMPONENT, "sample");
     const shimBin = await installShim(cleanDir);
     const printed = await runCLI(["proof", "--dir", target], cleanDir, NO_CREDENTIALS);
@@ -124,17 +126,18 @@ describe("`llmwiki proof` printed reuse commands", () => {
     const contextLine = printed.stdout.split("\n").find((l) => l.includes("llmwiki context"));
     expect(contextLine).toBeDefined();
     const env = shimEnv(shimBin);
-    const ran = await promisify(execFile)("/bin/sh", ["-c", contextLine!.trim()], { env });
+    // Synchronous spawn: Bun's async execFile puts the parent's PATH directories ahead of the given PATH, which could run another `llmwiki` before the shim.
+    const ran = { stdout: execFileSync(posixShell("sh").shell, ["-c", contextLine!.trim()], { env, encoding: "utf8" }) };
     expect(ran.stdout).toContain(SAMPLE_FACT_LINE);
     expect(ran.stdout).toContain(`${SAMPLE_SOURCE_FILE}:4-4`);
   });
 
-  it("serve command in the JSON output starts the wiki over stdio under /bin/sh", async () => {
+  it("serve command in the JSON output starts the wiki over stdio under a real POSIX sh", async () => {
     const target = path.join(cleanDir, HOSTILE_COMPONENT, "sample");
     const shimBin = await installShim(cleanDir);
     const proof = await runProof(["--dir", target]);
     const env = shimEnv(shimBin);
-    const transport = new StdioClientTransport({ command: "/bin/sh", args: ["-c", proof.commands.serve], env, stderr: "ignore" });
+    const transport = new StdioClientTransport({ command: posixShell("sh").shell, args: ["-c", proof.commands.serve], env, stderr: "ignore" });
     const client = new Client({ name: "proof-reuse", version: "0.0.0" });
     await client.connect(transport);
     try {

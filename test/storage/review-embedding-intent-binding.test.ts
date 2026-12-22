@@ -42,6 +42,7 @@ import {
 } from "../../src/commands/review-embedding-intent.js";
 import { LLMWIKI_DIR } from "../../src/utils/constants.js";
 import type { ReviewCandidate } from "../../src/utils/types.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
 import { mintSeededScenarios, settleInOrder } from "./scenario-mint.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
@@ -135,7 +136,7 @@ interface Faults { replaceThrows?: boolean }
 
 /** Storage mechanisms over `stored`; every call is recorded to `log` first. */
 function memoryStorageOf(stored: Stored, log: string[], faults: Faults = {}): ReviewEmbeddingIntentStorage {
-  const leaf = (directory: string, file: string): string => path.posix.relative(directory, file);
+  const leaf = (directory: string, file: string): string => relativeToMemoryDirectory(directory, file);
   return {
     privateDirectory: async () => { log.push("dir"); stored.privateDir = true; return MEM_DIR; },
     readLeafText: async (directory, file, maxBytes) => {

@@ -82,6 +82,8 @@ function bindSysctl(): SysctlCall | null {
  * @param pid - A signalable pid (see `isSignalablePid`).
  */
 export function readKernelStartSeconds(pid: number): number | null | undefined {
+  // Windows has no native source here, and the `ps` the caller would defer to is not consulted there either.
+  if (process.platform === "win32") return undefined;
   if (process.platform === "linux") return readProcStartSeconds(pid);
   if (boundSysctl === undefined) boundSysctl = bindSysctl();
   if (boundSysctl === null) return undefined;

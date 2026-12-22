@@ -7,10 +7,12 @@
  */
 
 import { access, chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { CodexAgentProvider } from "../src/providers/codex-agent.js";
 import type { LLMTool } from "../src/utils/provider.js";
+import { distinctPids, expectGone, killSurvivors, pollUntil, withinDeadline } from "./fixtures/bounded-wait.js";
 import { installFakeCodex, type FakeCodex } from "./fixtures/fake-codex.js";
 
 const originalEnv = { ...process.env };
@@ -95,8 +97,53 @@ async function expectCappedCompletion(expected: string): Promise<void> {
     .resolves.toBe(expected);
 }
 
+/** Timeout and grace for the Windows witness: real timers, with room for a cold `codex.exe` start before the timeout. */
+const WINDOWS_TIMEOUT_MS = 5_000;
+const WINDOWS_GRACE_MS = 200;
+/** Every bounded wait of the Windows witness (ready, timeout, gone, kill, gone, settle) plus slack, so cleanup fits under bare `bun test`. */
+const TIMEOUT_CASE_TIMEOUT_MS = 120_000;
+
+/** Pids this case's fake journalled: the fake itself and, when it forked one, its descendant. */
+async function journalledPids(fake: FakeCodex): Promise<number[]> {
+  const [call] = await fake.calls();
+  const descendant = Number(await readFile(fake.descendantPidPath, "utf8").catch(() => ""));
+  return [call?.pid, descendant].filter((pid) => pid !== undefined && pid !== 0 && !Number.isNaN(pid));
+}
+
+/**
+ * Windows cannot deliver SIGTERM to a Node child (the provider's graceful stage is `taskkill /T`, which a console
+ * process ignores), so there is no signal log to wait on, and a fake clock cannot hold a native process tree's start
+ * up. This witness uses the real timeout and the real forced `taskkill /T /F`, and checks what the contract promises:
+ * a bounded "timed out" failure, the throwaway cwd removed, and every process the case started gone. All waits have
+ * deadlines, the wait for readiness gives up if the provider settles first, and the case's own pids are force-killed
+ * and confirmed gone whether it passes or fails.
+ */
+async function expectBoundedWindowsTimeout(fake: FakeCodex, expectedPids: number): Promise<void> {
+  const provider = new CodexAgentProvider(undefined, { timeoutMs: WINDOWS_TIMEOUT_MS, terminateGraceMs: WINDOWS_GRACE_MS });
+  const observedGone = new Set<number>();
+  const settledEarly = new AbortController();
+  const outcome = provider.complete("system", [{ role: "user", content: "x" }], 1)
+    .then((value) => ({ value }), (error: Error) => ({ error }));
+  void outcome.then(() => settledEarly.abort(new Error("the provider settled before the fake reported ready")));
+  try {
+    const isReady = () => readFile(fake.readyPath, "utf8").then((text) => text === "ready\n", () => false);
+    await pollUntil(isReady, "the fake to report ready", settledEarly.signal);
+    const result = await withinDeadline(outcome, "the provider timeout to settle");
+    expect(result).toEqual({ error: expect.objectContaining({ message: expect.stringMatching(/timed out/i) }) });
+    const [call] = await fake.calls();
+    await expect(access(call.cwd)).rejects.toThrow();
+    // The production timeout is now proven; only then do the processes' own lifetimes matter, and only ESRCH counts.
+    await expectGone(distinctPids(await journalledPids(fake), expectedPids), observedGone);
+  } finally {
+    // Reached with survivors only when an assertion above already failed; pids seen gone are never signalled again.
+    await killSurvivors(await journalledPids(fake), observedGone);
+    await withinDeadline(outcome, "the provider call to settle");
+  }
+}
+
 /** Release timeout stages only after the fake can observe the complete signal sequence. */
-async function expectBoundedTimeout(fake: FakeCodex): Promise<void> {
+async function expectBoundedTimeout(fake: FakeCodex, expectedPids: number): Promise<void> {
+  if (process.platform === "win32") return expectBoundedWindowsTimeout(fake, expectedPids);
   const provider = new CodexAgentProvider(undefined, {
     timeoutMs: 400,
     terminateGraceMs: 100,
@@ -153,8 +200,9 @@ describe("CodexAgentProvider process boundary", () => {
     expect(call.env.OPENAI_API_KEY).toBeUndefined();
     expect(call.env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(call.env.UNRELATED_PARENT_VALUE).toBeUndefined();
+    // Windows has no HOME; the profile is USERPROFILE (the runtime also injects the keys listed below).
     expect(Object.keys(call.env).sort()).toEqual(
-      expect.arrayContaining(["HOME", "NO_COLOR", "PATH"]),
+      expect.arrayContaining([process.platform === "win32" ? "USERPROFILE" : "HOME", "NO_COLOR", "PATH"]),
     );
     const allowed = new Set([
       "PATH", "HOME", "USERPROFILE", "CODEX_HOME", "TMPDIR", "TMP", "TEMP",
@@ -162,6 +210,11 @@ describe("CodexAgentProvider process boundary", () => {
       "PATHEXT", "NO_COLOR",
       // macOS injects this after spawn even when it is absent from the supplied env object.
       "__CF_USER_TEXT_ENCODING",
+      // Node on Windows adds these to every child's environment, even from an env that omits them (probed natively
+      // with only NO_COLOR supplied); they carry no parent secret, and everything else stays an allowlist.
+      ...(process.platform === "win32"
+        ? ["HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "SYSTEMDRIVE", "USERDOMAIN", "USERNAME", "WINDIR"]
+        : []),
     ]);
     expect(Object.keys(call.env).filter((name) => !allowed.has(name))).toEqual([]);
     await expect(access(call.cwd)).rejects.toThrow();
@@ -302,11 +355,12 @@ describe("CodexAgentProvider process boundary", () => {
   });
 
   it("cleans its throwaway directory when the codex binary is absent", async () => {
-    const root = await mkdtemp(path.join(process.env.TMPDIR ?? "/tmp", "llmwiki-codex-missing-"));
+    const root = await mkdtemp(path.join(tmpdir(), "llmwiki-codex-missing-"));
     tempRoots.push(root);
     const emptyBin = path.join(root, "bin");
     await mkdir(emptyBin);
-    process.env.TMPDIR = root;
+    // os.tmpdir() reads TMPDIR on POSIX but TEMP/TMP on Windows; point every one of them at the probe root.
+    process.env.TMPDIR = process.env.TMP = process.env.TEMP = root;
     process.env.PATH = emptyBin;
     await expect(new CodexAgentProvider(undefined, { timeoutMs: RESPONSE_TIMEOUT_MS })
       .complete("system", [{ role: "user", content: "x" }], 1))
@@ -330,11 +384,11 @@ describe("CodexAgentProvider process boundary", () => {
 
   it("bounds lifetime with graceful SIGTERM followed by forced termination", async () => {
     const fake = await useFake({ hang: true, ignoreTerm: true });
-    await expectBoundedTimeout(fake);
-  });
+    await expectBoundedTimeout(fake, 1);
+  }, TIMEOUT_CASE_TIMEOUT_MS);
 
   it("bounds timeout lifetime when Codex leaves a descendant holding its pipes", async () => {
     const fake = await useFake({ hang: true, ignoreTerm: true, forkDescendant: true });
-    await expectBoundedTimeout(fake);
-  });
+    await expectBoundedTimeout(fake, 2);
+  }, TIMEOUT_CASE_TIMEOUT_MS);
 });

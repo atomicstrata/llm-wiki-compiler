@@ -267,7 +267,7 @@ describe("the bound artifact write's order, its unknown outcomes, the member dis
     const [result] = await applyApprovedMutationsLockedFrom({ ...memoryPortsOf(side) }, MEM_ROOT, [{ kind: "artifact", artifactType: "bundle", slug: "probe", body: "", memberFiles, origin: "sdk" }]);
     const write = side.memory.members[0] as { root: string; paths: { relativeDir: string }; binding?: unknown; mutation: { memberFiles: Array<{ bytes: Uint8Array }> } };
     expect([result?.kind, side.memory.members.length, write.root, write.paths.relativeDir, write.binding, Buffer.from(write.mutation.memberFiles[0]!.bytes).equals(memberFiles[0]!.bytes), write.mutation.memberFiles[0]!.bytes === memberFiles[0]!.bytes])
-      .toEqual(["artifact", 1, MEM_ROOT, "artifacts/bundle/probe", undefined, true, false]);
+      .toEqual(["artifact", 1, MEM_ROOT, path.join("artifacts", "bundle", "probe"), undefined, true, false]); // relativeDir: store.ts joins it natively
     expect(side.memory.log.filter((entry) => /^(guard|write-files|replace|append|seal)/u.test(entry))).toEqual([]);
   });
 

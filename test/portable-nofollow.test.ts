@@ -1,6 +1,6 @@
 /** Missing native no-follow support must not permit symlink reads or appends. */
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
-import { mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readCappedNoFollow } from "../src/utils/confined-read.js";
@@ -64,21 +64,98 @@ async function append(file: string): Promise<void> {
   try { await handle.writeFile("entry\n"); } finally { await handle.close(); }
 }
 
-it("refuses a symlinked read leaf when the native flag is unavailable", async () => {
-  const target = path.join(root, "target");
+/** What was really planted at a leaf, so a rejection is only counted against a link that exists. */
+interface PlantedLink {
+  kind: "file-symlink" | "junction";
+  /** A file whose bytes must stay unchanged (the link's target, or a sentinel inside the junction's directory). */
+  protectedFile: string;
+  protectedBytes: string;
+}
+
+/** Whether this host may create file symlinks (always true off Windows; Windows needs a privilege). */
+let probes = 0;
+async function canCreateFileSymlinks(): Promise<boolean> {
+  const probe = path.join(root, `probe-target-${probes}`);
+  await writeFile(probe, "probe");
+  try {
+    await symlink(probe, path.join(root, `probe-link-${probes++}`), "file");
+    return true;
+  } catch (error) {
+    if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return false;
+    throw error;
+  }
+}
+
+/**
+ * Plant a real link at `link`: a file symlink wherever the host permits it (a hosted runner must exercise
+ * these), and a real directory junction holding a sentinel file where Windows lacks the privilege. The planted
+ * object is asserted to be a link before the caller counts any rejection against it.
+ */
+async function plantLink(link: string, targetBytes: string): Promise<PlantedLink> {
+  const sentinelDirectory = `${link}-directory`;
+  const fileTarget = `${link}-target`;
+  const fileLinks = await canCreateFileSymlinks();
+  if (fileLinks) {
+    await writeFile(fileTarget, targetBytes);
+    await symlink(fileTarget, link, "file");
+  } else {
+    await mkdir(sentinelDirectory);
+    await writeFile(path.join(sentinelDirectory, "sentinel"), targetBytes);
+    await symlink(sentinelDirectory, link, "junction");
+  }
+  expect((await lstat(link)).isSymbolicLink()).toBe(true);
+  return fileLinks
+    ? { kind: "file-symlink", protectedFile: fileTarget, protectedBytes: targetBytes }
+    : { kind: "junction", protectedFile: path.join(sentinelDirectory, "sentinel"), protectedBytes: targetBytes };
+}
+
+/** Plant a link to something that does not exist (a dangling link): a file symlink, or a junction to a missing directory. */
+async function plantDanglingLink(link: string, missing: string): Promise<PlantedLink["kind"]> {
+  const fileLinks = await canCreateFileSymlinks();
+  await expect(lstat(missing)).rejects.toMatchObject({ code: "ENOENT" });
+  await symlink(missing, link, fileLinks ? "file" : "junction");
+  expect((await lstat(link)).isSymbolicLink()).toBe(true);
+  await expect(lstat(missing)).rejects.toMatchObject({ code: "ENOENT" }); // dangling for real: nothing exists at the target
+  return fileLinks ? "file-symlink" : "junction";
+}
+
+/**
+ * Arm one race hook so that a FAILED setup is never mistaken for the protection under test: the hook swallows
+ * its own failure (recorded here) and lets the production code carry on, and every test asserts the hook ran.
+ */
+function armRace(slot: "beforeOpen" | "afterOpen", action: () => Promise<unknown>): { ran: boolean; failure?: unknown } {
+  const state: { ran: boolean; failure?: unknown } = { ran: false };
+  race[slot] = async () => {
+    try { await action(); state.ran = true; } catch (error) { state.failure = error; }
+  };
+  return state;
+}
+
+/** Append at `file` while a race hook acts, requiring the hook to have really run and the append to be refused. */
+async function expectRefusedAfterRace(file: string, hook: { ran: boolean; failure?: unknown }): Promise<void> {
+  const failure = await append(file).then(() => null, (error: Error) => error);
+  expectRaceRan(hook);
+  expect(failure).toBeInstanceOf(Error);
+}
+
+/** The hook completed and the setup it performed really happened. */
+function expectRaceRan(state: { ran: boolean; failure?: unknown }): void {
+  expect(state.failure).toBeUndefined();
+  expect(state.ran).toBe(true);
+}
+
+it("refuses a link read leaf when the native flag is unavailable, leaving its target untouched", async () => {
   const link = path.join(root, "link");
-  await writeFile(target, "must not read");
-  await symlink(target, link, "file");
+  const planted = await plantLink(link, "must not read");
   expect(await readCappedNoFollow(link, 1024)).toEqual({ kind: "unavailable" });
+  expect(await readFile(planted.protectedFile, "utf8")).toBe(planted.protectedBytes);
 });
 
-it("refuses append through a symlink without changing its target", async () => {
-  const target = path.join(root, "target");
+it("refuses append through a link without changing its target", async () => {
   const link = path.join(root, "link");
-  await writeFile(target, "original");
-  await symlink(target, link, "file");
+  const planted = await plantLink(link, "original");
   await expect(append(link)).rejects.toThrow();
-  expect(await readFile(target, "utf8")).toBe("original");
+  expect(await readFile(planted.protectedFile, "utf8")).toBe(planted.protectedBytes);
 });
 
 it("still creates, appends, and reads ordinary files without native no-follow", async () => {
@@ -86,6 +163,8 @@ it("still creates, appends, and reads ordinary files without native no-follow", 
   await append(file);
   await append(file);
   expect(await readCappedNoFollow(file, 1024)).toEqual({ kind: "ok", body: "entry\nentry\n" });
+  expect(await readdir(root)).toEqual(["ordinary"]); // created by publishing a sibling, which is gone again
+  if (process.platform !== "win32") expect((await lstat(file)).mode & 0o600).toBe(0o600); // owner read-write, as the store creates it
   expect(await readCappedNoFollow(path.join(root, "absent"), 1024)).toEqual({ kind: "absent" });
 });
 
@@ -94,25 +173,41 @@ it("rejects a different regular file substituted between precheck and open", asy
   const replacement = path.join(root, "replacement");
   await writeFile(file, "original");
   await writeFile(replacement, "untrusted replacement");
-  race.beforeOpen = async () => { await rename(replacement, file); };
-  expect(await readCappedNoFollow(file, 1024)).toEqual({ kind: "unavailable" });
+  const hook = armRace("beforeOpen", () => rename(replacement, file));
+  const result = await readCappedNoFollow(file, 1024);
+  expectRaceRan(hook);
+  expect(result).toEqual({ kind: "unavailable" });
 });
 
-it("never creates an absent append target through a raced-in symlink", async () => {
-  const target = path.join(root, "target");
+it("never creates an absent append target through a raced-in link", async () => {
   const file = path.join(root, "new-store");
-  await writeFile(target, "original");
-  race.beforeOpen = async () => { await symlink(target, file, "file"); };
-  await expect(append(file)).rejects.toThrow();
-  expect(await readFile(target, "utf8")).toBe("original");
+  let planted: PlantedLink | undefined;
+  const hook = armRace("beforeOpen", async () => { planted = await plantLink(file, "original"); });
+  await expectRefusedAfterRace(file, hook);
+  expect(planted).toBeDefined();
+  expect(await readFile(planted!.protectedFile, "utf8")).toBe(planted!.protectedBytes);
 });
 
-it("does not create an outside file through a raced-in dangling symlink", async () => {
+it("does not create an outside file through a raced-in dangling link", async () => {
   const outside = path.join(root, "must-not-exist");
   const file = path.join(root, "new-store");
-  race.beforeOpen = async () => { await symlink(outside, file, "file"); };
-  await expect(append(file)).rejects.toThrow();
-  await expect(readFile(outside)).rejects.toMatchObject({ code: "ENOENT" });
+  let kind: PlantedLink["kind"] | undefined;
+  const hook = armRace("beforeOpen", async () => { kind = await plantDanglingLink(file, outside); });
+  await expectRefusedAfterRace(file, hook);
+  expect(kind).toBeDefined();
+  await expect(lstat(outside)).rejects.toMatchObject({ code: "ENOENT" }); // nothing created at the dangling target
+  expect((await readdir(root)).filter((name) => name.endsWith(".new"))).toEqual([]); // and no sibling left behind
+});
+
+it("requires real file symlinks on hosted runners and reports the link kind exercised locally", async () => {
+  const fileLinks = await canCreateFileSymlinks();
+  // A hosted runner (CI is set) must exercise real file symlinks, Windows included. A local Windows host without
+  // the privilege exercises directory junctions instead: that proves non-link and race rejection for a junction
+  // ONLY and says nothing about dangling file-symlink safety, so it is allowed only there and only off CI.
+  if (process.env.CI) expect(fileLinks).toBe(true);
+  else if (!fileLinks) expect(process.platform).toBe("win32");
+  const planted = await plantLink(path.join(root, "kind"), "x");
+  expect(planted.kind).toBe(fileLinks ? "file-symlink" : "junction");
 });
 
 it("rejects a path replaced after the handle opens", async () => {
@@ -120,13 +215,21 @@ it("rejects a path replaced after the handle opens", async () => {
   const replacement = path.join(root, "replacement");
   await writeFile(file, "original");
   await writeFile(replacement, "replacement");
-  race.afterOpen = async () => { await rename(replacement, file); };
-  expect(await readCappedNoFollow(file, 1024)).toEqual({ kind: "unavailable" });
+  // Windows cannot rename over a file that is open, but can rename it aside and then put the replacement there.
+  const hook = armRace("afterOpen", async () => {
+    await rename(file, `${file}.aside`);
+    await rename(replacement, file);
+  });
+  const result = await readCappedNoFollow(file, 1024);
+  expectRaceRan(hook);
+  expect(result).toEqual({ kind: "unavailable" });
 });
 
 it("retries an exclusive-create collision with an ordinary file safely", async () => {
   const file = path.join(root, "new-store");
-  race.beforeOpen = async () => { await writeFile(file, "other writer\n"); };
+  const hook = armRace("beforeOpen", () => writeFile(file, "other writer\n"));
   await append(file);
+  expectRaceRan(hook);
   expect(await readFile(file, "utf8")).toBe("other writer\nentry\n");
+  expect(await readdir(root)).toEqual(["new-store"]); // the losing creation left no sibling behind
 });

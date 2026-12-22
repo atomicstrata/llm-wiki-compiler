@@ -12,31 +12,9 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { afterEach, beforeAll } from "../config/storage-profile-hooks.js";
-import { resolveStorageTestProfile } from "../config/storage-test-profile.js";
 import { childEnd, startChild } from "../helpers-child-process.js";
-import { activated, backedUp, child, cleanup, firstSegment, markerPresent, owned, restoreChild } from "./restore-helpers.js";
+import { recoveryChainTimeoutMs, activated, backedUp, child, cleanup, firstSegment, markerPresent, owned, restoreChild } from "./restore-helpers.js";
 import { waitFor } from "./gc-helpers.js";
-
-/**
- * These tests chain several real child processes (activate, backup, restore,
- * verify, list), each with durable writes; on the EJ8T USB disk one such chain
- * measured 27-31 s serially, so each gets an explicit, measured limit.
- */
-const CHILD_CHAIN_TIMEOUT_MS = 120_000;
-
-/**
- * Activation and one backup took about 40 s and 68 s on slow external storage,
- * leaving about 12 s of the original limit before either recovery scenario's
- * restore work. The interruption case also makes a second backup. Give both
- * full chains bounded headroom only under the explicit slow-storage profile;
- * normal storage keeps the original 120 s limit and every assertion remains.
- */
-const RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS = 600_000;
-
-/** The recovery cases' limit for the explicitly selected storage profile. */
-const recoveryChainTimeoutMs = resolveStorageTestProfile(process.env.LLMWIKI_TEST_STORAGE_PROFILE).profile === "slow-durable-storage"
-  ? RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS
-  : CHILD_CHAIN_TIMEOUT_MS;
 
 beforeAll(async () => { await restoreChild(); });
 afterEach(cleanup);

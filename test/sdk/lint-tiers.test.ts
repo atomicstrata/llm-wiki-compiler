@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "bun:test";
 import { readFile, realpath } from "node:fs/promises";
+import path from "node:path";
 import { createWiki } from "../../src/sdk/wiki.js";
 import type { LintSummary, LintTierV1, TieredLintReportV1 } from "../../src/index.js";
 import * as providers from "../../src/utils/provider.js";
@@ -14,6 +15,7 @@ import { useLintTempRoot } from "../fixtures/lint-temp-root.js";
 import { writeMarkdownPage, writeProfileFile } from "../fixtures/profile-fixtures.js";
 import { buildParityCorpus } from "../fixtures/parity-corpus.js";
 import { assertNoOutput } from "../fixtures/no-output.js";
+import { tokenizeRoot } from "../parity/root-tokens.js";
 
 const env = useLintTempRoot("sdk-lint-tiers");
 const LEGACY_KEYS = ["errors", "info", "results", "warnings"];
@@ -65,7 +67,7 @@ it("exposes the tiered report quietly and files declared confidence as a judgeme
   expect(report.deterministicErrors).toBe(0);
   expect(report.providerJudgement).toEqual([{
     rule: "low-confidence", severity: "warning", entityType: "notes",
-    file: `${await realpath(env.dir)}/wiki/notes/sample.md`,
+    file: path.join(await realpath(env.dir), "wiki", "notes", "sample.md"),
     message: "Page confidence 0.30 is below 0.5",
   }]);
   expect(report.providerJudgement).toEqual((await wiki.lint()).results);
@@ -77,7 +79,7 @@ it("regroups actual default parity findings without changing their golden object
   const expected = JSON.parse(await readFile(new URL("../parity/__golden__/sdk.lint.json", import.meta.url), "utf8"));
   const report = await createWiki({ root }).lintByTier();
   const regrouped = [...report.deterministic, ...report.providerJudgement, ...report.derivedView];
-  const normalized = JSON.parse(JSON.stringify(regrouped).replaceAll(root, "<ROOT>"));
+  const normalized = JSON.parse(tokenizeRoot(JSON.stringify(regrouped), [root], path.sep === "\\"));
   const byIdentity = (r: { rule: string; file: string }) => `${r.rule}\u0000${r.file}`;
   expect(normalized.map(byIdentity).sort()).toEqual(expected.results.map(byIdentity).sort());
   expect(report.providerJudgement).toEqual([]);

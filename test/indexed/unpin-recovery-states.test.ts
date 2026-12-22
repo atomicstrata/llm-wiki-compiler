@@ -61,7 +61,11 @@ describe("an interrupted pin publication is removed by the explicit unpin only",
         expect(await dataState(root)).toEqual(before);
         expect(await codeOf(catalogUnpin(root, SUBJECT))).toBe("accepted");
         const after = await dataState(root);
+        // Non-vacuous: the label really had entries to remove and the bystander really has entries to keep.
+        expect(Object.keys(labelEntries(before, SUBJECT)).length).toBeGreaterThan(0);
+        expect(Object.keys(labelEntries(before, BYSTANDER)).length).toBeGreaterThan(0);
         expect(labelEntries(after, SUBJECT)).toEqual({});
+        expect(labelEntries(after, BYSTANDER)).toEqual(labelEntries(before, BYSTANDER));
         expect(after).toEqual(outsideLabel(before, SUBJECT));
         expect(await subjectBlocked(root)).toEqual({ pins: false, gc: false });
       }), CASE_TIMEOUT_MS);

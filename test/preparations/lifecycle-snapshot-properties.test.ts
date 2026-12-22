@@ -249,23 +249,34 @@ describe("preparation lifecycle snapshot adversarial properties", () => {
     expectOnlyUnitUnavailable(await scanPreparationLifecycle(fixture.namespace));
   });
 
-  it("rejects nonportable planned object paths on every host", async () => {
+  it("rejects nonportable planned object paths on every host, for the path and not for a missing file", async () => {
     const fixture = await lifecycleSnapshotFixture(root.dir);
     const body = Buffer.from("portable-only");
-    const logicalPath = "C:\\authority.bin";
-    await mkdir(path.join(fixture.namespace.root.realPath, ".llmwiki"), { recursive: true });
-    await writeFile(path.join(fixture.namespace.root.realPath, ".llmwiki", logicalPath), body);
-    await writeQuarantineReceipts({
+    const hostile = "C:\\authority.bin";
+    const store = path.join(fixture.namespace.root.realPath, ".llmwiki");
+    await mkdir(store, { recursive: true });
+    // The bytes are physically present where a reader that dropped the drive would look, on every host. A POSIX
+    // host can also hold the literal hostile name; Windows cannot (a colon is not a file name character there,
+    // Microsoft Naming Files, Paths, and Namespaces), so the independent placement is what keeps "missing file" out.
+    await writeFile(path.join(store, "authority.bin"), body);
+    if (process.platform !== "win32") await writeFile(path.join(store, hostile), body);
+    const planned = (logicalPath: string, unitId: string) => writeQuarantineReceipts({
       ...fixture,
-      unitId: "qtn-windows-path",
-      objects: [{
-        logicalPath,
-        objectName: "obj-000000",
-        byteCount: body.byteLength,
-        digest: createHash("sha256").update(body).digest("hex"),
-      }],
+      unitId,
+      objects: [{ logicalPath, objectName: "obj-000000", byteCount: body.byteLength, digest: createHash("sha256").update(body).digest("hex") }],
     });
-    expectOnlyUnitUnavailable(await scanPreparationLifecycle(fixture.namespace));
+    await planned(hostile, "qtn-windows-path");
+    const snapshot = await scanPreparationLifecycle(fixture.namespace);
+    expectOnlyUnitUnavailable(snapshot);
+    expect(snapshot.problems[0]?.detail).toMatch(/invalid closed shape/);
+
+    // Control, in the same namespace: the same bytes and digest under a portable path are not refused for their shape.
+    await mkdir(path.join(store, "workspaces", "ws"), { recursive: true });
+    await writeFile(path.join(store, "workspaces", "ws", "control.bin"), body);
+    await planned(path.join("workspaces", "ws", "control.bin"), "qtn-portable-path");
+    const both = await scanPreparationLifecycle(fixture.namespace);
+    const shapeRefusals = both.problems.filter((problem) => /invalid closed shape/.test(problem.detail ?? "")).map((problem) => problem.unitId);
+    expect(shapeRefusals).toEqual(["qtn-windows-path"]);
   });
 
   it("rejects a signed receipt carrying an unknown field", async () => {

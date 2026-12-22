@@ -48,7 +48,7 @@ import * as markdown from "../../src/utils/markdown.js";
 import * as stateRecords from "../../src/utils/state.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { copiedSourceReadsOf } from "./copied-local-reads.js";
-import { enoent, heldText, mintCopied, recordsOf, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, recordsOf, slashed, writeFiles, type Copy, type Minted } from "./copied-project.js";
 
 const PREFIX = "mcp-resources-binding-";
 /** The eval history file, as the eval reads name it. */
@@ -115,8 +115,8 @@ const payloadOf = (result: unknown): unknown => JSON.parse((result as { contents
 
 /** The eval history reads over the copy: a path is there when the copy holds it as a file. */
 const copiedEvalReads = (copy: Copy): EvalFileReads => ({
-  existsSync: (rel) => copy.files.has(rel),
-  readText: async (rel) => heldText(copy, rel),
+  existsSync: (rel) => copy.files.has(slashed(rel)), // the eval joins HISTORY_FILE natively; the copy is slash-keyed
+  readText: async (rel) => heldText(copy, slashed(rel)),
 });
 
 /** The resource reads over the copy, each call logged; nothing here decides confinement. */
@@ -126,12 +126,13 @@ function copiedResourceReads(copy: Copy, log: string[]): WikiResourceReads {
     sourceFiles: () => { log.push("sources"); return sourceScan.listSelectedSourceFilesFrom(copiedSourceReadsOf(copy, () => {})); },
     sourceText: async (file) => { log.push(`source ${file}`); return copy.files.get(`${SOURCES_DIR}/${file}`) ?? ""; },
     pageFileNames: async (dir) => {
-      log.push(`list ${dir}`);
-      const held = copy.listings.get(dir);
+      // Production hands a natively joined directory; the copy is keyed with slashes.
+      log.push(`list ${slashed(dir)}`);
+      const held = copy.listings.get(slashed(dir));
       if (held === undefined) throw enoent();
       return held.map((entry) => entry.name);
     },
-    pageText: async (dir, slug) => { log.push(`page ${dir}/${slug}`); return copy.files.get(`${dir}/${slug}.md`) ?? null; },
+    pageText: async (dir, slug) => { log.push(`page ${slashed(dir)}/${slug}`); return copy.files.get(`${slashed(dir)}/${slug}.md`) ?? null; },
     state: () => { log.push("state"); return stateRecords.readStateClassifiedFrom(recordsOf(copy, () => {})); },
     previousEvalReport: () => { log.push("eval report"); return evalStats.loadPreviousReportFrom(copiedEvalReads(copy)); },
     evalHistory: () => { log.push("eval history"); return evalStats.loadHistoryFrom(copiedEvalReads(copy)); },

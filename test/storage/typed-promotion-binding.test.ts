@@ -19,6 +19,7 @@
  */
 
 import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { formatArtifactRef } from "../../src/artifacts/ref.js";
 import { diskArtifactStoreReads } from "../../src/artifacts/resolve.js";
@@ -191,7 +192,7 @@ describe("typed-page validation: one body over the previous-state looks and the 
     await expect(validateLiveTypedPage({ root, profile: PROFILE, entityType: "experiments", slug: "exp", body: page("complete"), def: EXP }))
       .rejects.toBeInstanceOf(RelationPreconditionUnmetError); // no relation store: the gate ran on disk and denied
     expect(resolve.mock.calls).toEqual([[root, EXP, "exp"]]);
-    expect(read.mock.calls.map(([file]) => String(file).endsWith("wiki/experiments/exp.md"))).toEqual([true]);
+    expect(read.mock.calls.map(([file]) => String(file).endsWith(path.join("wiki", "experiments", "exp.md")))).toEqual([true]);
   });
 });
 

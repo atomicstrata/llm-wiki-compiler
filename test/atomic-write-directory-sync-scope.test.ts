@@ -24,7 +24,7 @@ let root = "";
 beforeEach(async () => { root = await realpath(await mkdtemp(path.join(os.tmpdir(), "dir-sync-scope-"))); });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-/** Root-relative names of the directories synced, in order. */
+/** Root-relative, slash-separated names of the directories synced, in order (the same on every platform). */
 let synced: string[] = [];
 /** Fail the sync of this root-relative directory once, when set. */
 let failOnce: string | null = null;
@@ -34,7 +34,7 @@ async function publish(rel: string, scope?: DirectorySyncScope): Promise<void> {
   await atomicWriteNoReplaceDurable(path.join(root, rel), `body of ${rel}`, {
     confineRoot: root, exactParent: true, directorySyncScope: scope,
     beforeDirectorySyncForTest: async (dir) => {
-      const name = path.relative(root, dir) || ".";
+      const name = (path.relative(root, dir) || ".").split(path.sep).join("/");
       if (name === failOnce) { failOnce = null; throw new Error(`injected sync failure: ${name}`); }
       synced.push(name);
     },

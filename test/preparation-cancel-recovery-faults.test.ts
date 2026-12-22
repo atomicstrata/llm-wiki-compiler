@@ -22,7 +22,7 @@
  * than wedged.
  */
 
-import { chmod } from "node:fs/promises";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import { afterEach, describe, expect, it } from "bun:test";
 import { readPreparationCancel } from "../src/preparations/cancellation.js";
 import { preparationPaths } from "../src/preparations/paths.js";
@@ -44,7 +44,8 @@ afterEach(async () => {
 /** Make the directory both durable boundaries publish into unwritable, or not. */
 async function writable(target: RunningRunFixture, allowed: boolean): Promise<void> {
   const { runsRoot } = preparationPaths(target.root, target.binding.workspaceId);
-  await chmod(runsRoot, allowed ? 0o700 : 0o500);
+  if (allowed) await allowCreate(runsRoot);
+  else await denyCreate(runsRoot);
 }
 
 /** The service both suites drive, on the surface where grants have content. */
@@ -62,8 +63,14 @@ function service(target: RunningRunFixture) {
  */
 async function underWriteFault(target: RunningRunFixture, run: () => Promise<unknown>): Promise<void> {
   await writable(target, false);
-  await expect(run()).rejects.toThrow();
-  await writable(target, true);
+  try {
+    const outcome = await run().then((resolved) => ({ resolved }), (rejected: unknown) => ({ rejected }));
+    // Show WHAT came back, so a host where the fault did not bite is diagnosable rather than a bare assertion.
+    if ("resolved" in outcome) throw new Error(`expected a write fault but the operation resolved: ${JSON.stringify(outcome.resolved)}`);
+    expect(outcome.rejected).toBeInstanceOf(Error);
+  } finally {
+    await writable(target, true);
+  }
 }
 
 describe("a fault at cancel's durable boundary", () => {

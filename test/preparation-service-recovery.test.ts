@@ -16,7 +16,8 @@
  */
 
 import { readFile, writeFile } from "node:fs/promises";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { startIdleChild } from "./fixtures/idle-child.js";
 import { preparationKeyFile } from "../src/preparations/paths.js";
 import type { RecoveryResultV1 } from "../src/preparations/service.js";
 import { acquireLock, releaseLock } from "../src/utils/lock.js";
@@ -42,13 +43,35 @@ function recover(fixture: RunningRunFixture, id = "host-2"): Promise<RecoveryRes
  * that varies, which is what makes the pair discriminating.
  */
 async function expectLeftAlone(
-  fixture: RunningRunFixture, owner: "live" | "unsignalable", pid: RegExp,
+  fixture: RunningRunFixture, owner: "live" | "unsignalable", pid: RegExp, ownerPid?: number,
 ): Promise<void> {
-  await driveRunning(fixture, owner);
+  await driveRunning(fixture, owner, ownerPid);
   const result = await recover(fixture);
   expect(result.status).toBe("refused");
   if (result.status === "refused") expect(result.reason).toMatch(pid);
   await expectStillRunningWithOwner(fixture);
+}
+
+/**
+ * Windows has no foreign-uid process to point at (pid 1 does not exist there), so the unsignalable owner is a live
+ * child of this test whose signal-0 probe alone is answered EPERM, scoped to that pid and restored in `finally`.
+ * The owner records no identity (none exists on Windows), so only the signal probe decides: alive, so left alone.
+ */
+async function expectUnsignalableChildLeftAlone(fixture: RunningRunFixture): Promise<void> {
+  const child = await startIdleChild();
+  const pid = child.pid!;
+  const kill = process.kill.bind(process);
+  const probe = spyOn(process, "kill").mockImplementation((target, signal) => {
+    if (target === pid && signal === 0) throw Object.assign(new Error("signal denied"), { code: "EPERM" });
+    return kill(target, signal);
+  });
+  try {
+    expect(() => process.kill(pid, 0)).toThrow(/signal denied/u);
+    await expectLeftAlone(fixture, "live", new RegExp(`live executor \\(pid ${pid}\\)`, "u"), pid);
+  } finally {
+    probe.mockRestore();
+    child.kill("SIGKILL");
+  }
 }
 
 describe("recovery parks a stranded run", () => {
@@ -115,7 +138,8 @@ describe("recovery leaves a BUSY run alone", () => {
     try {
       // The pid is pinned EXACTLY here — a generic `\d+` would also match this
       // test process, which is the case the sibling above already covers.
-      await expectLeftAlone(fixture, "unsignalable", /live executor \(pid 1\)/u);
+      if (process.platform === "win32") await expectUnsignalableChildLeftAlone(fixture);
+      else await expectLeftAlone(fixture, "unsignalable", /live executor \(pid 1\)/u);
     } finally { await fixture.cleanup(); }
   });
 

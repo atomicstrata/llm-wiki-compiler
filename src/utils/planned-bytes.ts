@@ -21,7 +21,7 @@ import { link, lstat, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { FileHandle } from "node:fs/promises";
 import { fsyncDirectoryChain } from "./atomic-write-durability.js";
-import { openConfinedLeaf, resolveExpectedReal } from "./confined-read.js";
+import { openConfinedLeaf, resolveExpectedReal, sameFileIdentity } from "./confined-read.js";
 import { lstatLeaf } from "./fs-presence.js";
 import { streamConfinedDigest } from "./stream-digest.js";
 
@@ -35,13 +35,15 @@ type VerifiedMutationInput = {
   maxBytes: number;
 };
 
-type LeafIdentity = { dev: number; ino: number };
-type DirectoryBinding = { dir: string; realDir: string; dev: number; ino: number };
+/** A verified leaf: Number ids for display plus the handle's exact `<dev>:<ino>` that every re-check compares. */
+type LeafIdentity = { dev: number; ino: number; physicalId: string };
+/** A bound directory, by EXACT bigint identity (a Number id can round on NTFS). */
+type DirectoryBinding = { dir: string; realDir: string; dev: bigint; ino: bigint };
 
 /** Capture one non-symlink directory's identity so it can be rebound before a commit. */
 async function bindDirectory(dir: string): Promise<DirectoryBinding | null> {
   const resolved = path.resolve(dir);
-  const stat = await lstat(resolved).catch(() => null);
+  const stat = await lstat(resolved, { bigint: true }).catch(() => null);
   if (stat === null || !stat.isDirectory() || stat.isSymbolicLink()) return null;
   const realDir = await realpath(resolved).catch(() => null);
   return realDir === null ? null : { dir: resolved, realDir, dev: stat.dev, ino: stat.ino };
@@ -49,7 +51,7 @@ async function bindDirectory(dir: string): Promise<DirectoryBinding | null> {
 
 /** Whether a bound directory is still the exact inode and realpath first captured. */
 async function stillBound(binding: DirectoryBinding): Promise<boolean> {
-  const stat = await lstat(binding.dir).catch(() => null);
+  const stat = await lstat(binding.dir, { bigint: true }).catch(() => null);
   if (stat === null || !stat.isDirectory() || stat.isSymbolicLink()) return false;
   if (stat.dev !== binding.dev || stat.ino !== binding.ino) return false;
   return (await realpath(binding.dir).catch(() => null)) === binding.realDir;
@@ -58,7 +60,9 @@ async function stillBound(binding: DirectoryBinding): Promise<boolean> {
 /** Whether the object now at `file` is exactly the one that was verified. */
 async function holdsIdentity(file: string, identity: LeafIdentity): Promise<boolean> {
   const leaf = await lstatLeaf(file);
-  return leaf.kind === "present" && leaf.stats.dev === identity.dev && leaf.stats.ino === identity.ino;
+  if (leaf.kind !== "present") return false;
+  // A fault in the exact look is "not proven the same object": the caller refuses.
+  return sameFileIdentity(leaf.stats, identity, () => lstat(file, { bigint: true })).catch(() => false);
 }
 
 /** Open the planned leaf, prove its bytes, and return it STILL OPEN with its identity. */
@@ -76,7 +80,7 @@ async function openVerified(
     if (opened.size !== plan.byteCount || streamed.digest !== plan.digest) {
       throw new Error(`${label} changed since the plan was signed: ${plan.logicalPath}`);
     }
-    return { handle: opened.handle, identity: { dev: opened.dev, ino: opened.ino } };
+    return { handle: opened.handle, identity: { dev: opened.dev, ino: opened.ino, physicalId: opened.physicalId } };
   } catch (error) {
     await opened.handle.close().catch(() => {});
     throw error;

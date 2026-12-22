@@ -4,7 +4,7 @@
  * ephemeral-read plans (provider and host-handler executors) from the shared plan
  * fixture, ephemeral read requests over the same fake host-owned authority
  * resolver the durable attempt suites use, and a SANDBOX that redirects `TMPDIR`,
- * the XDG operator/cache roots, and `HOME` into one private directory — so a
+ * the XDG operator/cache roots (plus `APPDATA`, `LOCALAPPDATA`, `USERPROFILE`, `TEMP` and `TMP` on Windows), and `HOME` into one private directory — so a
  * single `residue` assertion proves the read left no temporary custody, operator,
  * cache, or home byte anywhere outside the project it never touches.
  */
@@ -38,7 +38,15 @@ export function ephemeralBrokerRequest(broker: "https" | "model") {
 }
 
 /** The env names the sandbox redirects so every out-of-project write is visible. */
-const SANDBOXED_ENV = ["TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"] as const;
+const SANDBOXED_ENV: readonly string[] = [
+  "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME",
+  // Windows ignores TMPDIR and HOME for these purposes (`os.tmpdir()` reads TEMP/TMP, the operator roots prefer
+  // APPDATA/LOCALAPPDATA over XDG, the home directory is USERPROFILE), so without them a write there would escape
+  // the residue proof into the real user profile.
+  ...(process.platform === "win32" ? ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP"] : []),
+];
+/** Names that point AT the private directory (the temporary-directory variables); every other name gets its own subpath. */
+const TEMPORARY_DIRECTORY_ENV: ReadonlySet<string> = new Set(["TMPDIR", "TEMP", "TMP"]);
 
 /** A strictly increasing ISO clock so each minted timestamp is distinct. */
 function ephemeralClock(): { now(): string } {
@@ -121,7 +129,7 @@ function redirectEnv(dir: string): Map<string, string | undefined> {
   const saved = new Map<string, string | undefined>();
   for (const name of SANDBOXED_ENV) {
     saved.set(name, process.env[name]);
-    process.env[name] = name === "TMPDIR" ? dir : path.join(dir, name.toLowerCase());
+    process.env[name] = TEMPORARY_DIRECTORY_ENV.has(name) ? dir : path.join(dir, name.toLowerCase());
   }
   return saved;
 }

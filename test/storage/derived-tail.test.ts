@@ -58,8 +58,10 @@ describe("the derived tail on storage functions", () => {
     await symlink(path.join(base, "nowhere.md"), path.join(dir, "dangling.md"));
     const warned = async (name: string): Promise<boolean> => {
       lines.length = 0;
-      await warnDroppedWikiReadIfPresent(path.join(dir, name), path.join("wiki/concepts", name), "escapes-dir");
-      return lines.some((line) => line.includes(`Dropped wiki read (escapes-dir): wiki/concepts/${name}`));
+      const shown = path.join("wiki/concepts", name);
+      await warnDroppedWikiReadIfPresent(path.join(dir, name), shown, "escapes-dir");
+      // The warning names the page as given, with the platform's separators.
+      return lines.some((line) => line.includes(`Dropped wiki read (escapes-dir): ${shown}`));
     };
     expect(await warned("present.md")).toBe(true);
     expect(await warned("absent.md")).toBe(false);

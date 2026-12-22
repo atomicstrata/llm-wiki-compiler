@@ -34,7 +34,7 @@ import { checkThresholds, checkThresholdsFrom } from "../../src/eval/thresholds.
 import type { EvalReport } from "../../src/eval/types.js";
 import { makeEvalReport } from "../fixtures/eval-report.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { expectRemovedDefaultCopies, heldText, holdsFile, listingOf, mintCopied, slashed, mintOnceThenRemove, writeFiles, type Copy, type Minted } from "./copied-project.js";
 
 const PREFIX = "eval-history-thresholds-";
 const HISTORY = ".llmwiki/eval/history.jsonl";
@@ -95,8 +95,8 @@ mintOnceThenRemove(tracker, async () => {
 /** The two raw reads over a copy: whether the path is held, and a held file's text. Each call is logged. */
 function readsOver(copy: Copy, events: string[]): EvalFileReads {
   return {
-    existsSync: (rel) => { events.push(`exists ${rel}`); return copy.files.has(rel) || copy.listings.has(rel); },
-    readText: async (rel) => { events.push(`read ${rel}`); return heldText(copy, rel); },
+    existsSync: (rel) => { events.push(`exists ${slashed(rel)}`); return holdsFile(copy, rel) || listingOf(copy, rel) !== undefined; },
+    readText: async (rel) => { events.push(`read ${slashed(rel)}`); return heldText(copy, rel); },
   };
 }
 

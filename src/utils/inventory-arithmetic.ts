@@ -14,12 +14,20 @@ export function capacityViolation<T>(
   return undefined;
 }
 
-/** Count physical bytes once even when a durable hard-link alias remains. */
-export function uniqueInventoryBytes(leaves: readonly { dev: number; ino: number; bytes: number }[]): number {
+/**
+ * The physical identity of an inventoried leaf: the exact bigint-derived `physicalId` its open handle reported, else
+ * the Number `dev:ino` (leaves observed without a handle, such as in-memory doubles, carry only that).
+ */
+export function inventoryIdentity(leaf: { dev: number; ino: number; physicalId?: string }): string {
+  return leaf.physicalId ?? `${leaf.dev}:${leaf.ino}`;
+}
+
+/** Count physical bytes once even when a durable hard-link alias remains (distinct files never merge, aliases always do). */
+export function uniqueInventoryBytes(leaves: readonly { dev: number; ino: number; bytes: number; physicalId?: string }[]): number {
   const seen = new Set<string>();
   let bytes = 0;
   for (const leaf of leaves) {
-    const identity = `${leaf.dev}:${leaf.ino}`;
+    const identity = inventoryIdentity(leaf);
     if (seen.has(identity)) continue;
     seen.add(identity);
     bytes += leaf.bytes;

@@ -30,7 +30,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { useTempRoot } from "../fixtures/temp-root.js";
@@ -57,7 +58,7 @@ async function plantQuarantineUnits(root: string): Promise<string> {
   const unit = path.join(registry, "qtn-blocked");
   await mkdir(unit, { recursive: true });
   await writeFile(path.join(unit, "marker"), "quarantined bytes");
-  await chmod(unit, 0o000);
+  await denyDirectoryAccess(unit); // POSIX 0o000; a real list-directory ACL deny on Windows, proven by a readdir
   return unit;
 }
 
@@ -101,7 +102,7 @@ describe("a destructive plan's object set never reaches the quarantine registry"
       // above would hold against a planner that enumerated nothing at all.
       expect(measured.projectScope.length).toBeGreaterThan(0);
     } finally {
-      await chmod(unit, 0o700);
+      await allowListing(unit);
     }
   });
 });

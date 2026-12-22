@@ -43,6 +43,7 @@ import {
 import { LLMWIKI_DIR, MAX_PENDING_EMBEDDING_IDS, PENDING_EMBEDDINGS_FILE, QUARANTINED_EMBEDDINGS_FILE } from "../../src/utils/constants.js";
 import { enoent } from "./copied-project.js";
 import { expectMarkerParity, markersOnDisk, observeStatus, type Observed, type StoredMarkers as Stored } from "./embedding-binding-doubles.js";
+import { portableMemoryPath, relativeToMemoryDirectory } from "./logged-paths.js";
 import { mintSeededScenarios } from "./scenario-mint.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
@@ -99,17 +100,17 @@ interface Faults { create?: Error; existing?: Error; replace?: Error; remove?: E
 
 /** Writer mechanisms over `stored`; every call, with its exact arguments, is recorded to `log` first. */
 function memoryWritesOf(stored: Stored, log: string[], faults: Faults = {}): EmbeddingMarkerWrites {
-  const relOf = (leaf: string): string => path.posix.join(LLMWIKI_DIR, path.posix.relative(MEM_DIR, leaf));
+  const relOf = (leaf: string): string => path.posix.join(LLMWIKI_DIR, relativeToMemoryDirectory(MEM_DIR, leaf));
   return {
     createPrivateDir: async () => { log.push("create"); if (faults.create) throw faults.create; stored.privateDir = true; return MEM_DIR; },
     existingPrivateDir: async () => { log.push("existing"); if (faults.existing) throw faults.existing; return stored.privateDir ? MEM_DIR : null; },
     replaceLeaf: async (confineRoot, leaf, body) => {
-      log.push(`replace ${confineRoot} ${leaf}`);
+      log.push(`replace ${portableMemoryPath(confineRoot)} ${portableMemoryPath(leaf)}`);
       if (faults.replace) throw faults.replace;
       stored.files[relOf(leaf)] = body;
     },
     removeLeaf: async (leaf) => {
-      log.push(`remove ${leaf}`);
+      log.push(`remove ${portableMemoryPath(leaf)}`);
       if (faults.remove) throw faults.remove;
       if (!(relOf(leaf) in stored.files)) throw enoent();
       delete stored.files[relOf(leaf)];

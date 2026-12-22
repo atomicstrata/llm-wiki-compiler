@@ -43,7 +43,7 @@ import { buildDefaultSchema } from "../../src/schema/index.js";
 import type { LocalEntry } from "../../src/storage/legacy-local-reads.js";
 import { CANDIDATES_DIR, CONCEPTS_DIR, QUERIES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, heldText, listingOf, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "lint-rules-";
@@ -131,20 +131,20 @@ interface Failing { read?: Error; candidates?: Error }
  */
 function sourcesOver(log: string[] = [], failing: Failing = {}): LintLinkSources {
   const { copy, dir } = wiki;
-  const listed = (relDir: string): LocalEntry[] => copy.listings.get(relDir) ?? (() => { throw enoent(); })();
+  const listed = (relDir: string): LocalEntry[] => listingOf(copy, relDir) ?? (() => { throw enoent(); })();
   return {
     pages: {
-      exists: async (rel) => copy.listings.has(rel),
+      exists: async (rel) => listingOf(copy, rel) !== undefined,
       listNames: async (relDir) => listed(relDir).map(({ name }) => name),
       listEntries: async (relDir) => listed(relDir),
-      readText: async (rel) => { log.push(`read ${rel}`); if (failing.read) throw failing.read; return heldText(copy, rel); },
+      readText: async (rel) => { log.push(`read ${slashed(rel)}`); if (failing.read) throw failing.read; return heldText(copy, rel); },
       locate: (rel) => path.join(dir, rel),
     },
     candidates: {
       directory: async (relDir) => {
-        log.push(`candidates ${relDir}`);
+        log.push(`candidates ${slashed(relDir)}`);
         if (failing.candidates) throw failing.candidates;
-        return copy.listings.has(relDir) ? { exists: async () => true, listEntries: async () => listed(relDir) } : null;
+        return listingOf(copy, relDir) !== undefined ? { exists: async () => true, listEntries: async () => listed(relDir) } : null;
       },
       leaf: async (relDir, fileName) => ({ location: `memory:${fileName}`, readText: async () => heldText(copy, `${relDir}/${fileName}`) }),
     },
@@ -153,7 +153,7 @@ function sourcesOver(log: string[] = [], failing: Failing = {}): LintLinkSources
 
 /** What an answer flags, as sorted `<rule>:<file>` for findings and `<kind>:<file>` for plans, files project-relative. */
 function flagged(answer: unknown): string[] {
-  const relative = (file: string): string => path.relative(wiki.dir, file);
+  const relative = (file: string): string => slashed(path.relative(wiki.dir, file));
   return (answer as Array<LintResult | LintFixPlanV1>).map((one) => {
     if (!("kind" in one)) return `${one.rule}:${relative(one.file)}`;
     return `${one.kind}:${relative(one.kind === "fix" ? one.edit.file : one.file)}`;

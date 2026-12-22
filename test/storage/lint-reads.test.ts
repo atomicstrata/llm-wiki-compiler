@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, setSystemTime } from "
 import * as fs from "fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { slashed } from "./copied-project.js";
 
 interface PlannedFault { call: string; nth: number; error: Error }
 /** What the mock saw, and what it was asked to disturb. */
@@ -39,7 +40,11 @@ vi.mock("fs/promises", () => {
   type Forwarded = (...args: unknown[]) => Promise<unknown>;
   const watch = (name: string): Forwarded => (...args) => {
     const call = `${name} ${String(args[0])}`;
-    tape.calls.push(args[1] === undefined ? call : `${call} ${JSON.stringify(args[1])}`);
+    // A string argument (a rename target, an encoding) is recorded as written, quoted: JSON.stringify would double
+    // every backslash of a Windows path, and the project root could then no longer be cut off it. Options objects
+    // are recorded as JSON. Fault matching uses the first argument only, so it is unaffected.
+    const second = typeof args[1] === "string" ? `"${args[1]}"` : JSON.stringify(args[1]);
+    tape.calls.push(args[1] === undefined ? call : `${call} ${second}`);
     const seen = tape.calls.filter((entry) => entry.startsWith(call)).length;
     if (tape.fault?.call === call && tape.fault.nth === seen) return Promise.reject(tape.fault.error);
     return (actual[name as keyof typeof actual] as Forwarded)(...args);
@@ -75,12 +80,12 @@ async function plant(relativePath: string, text = "body\n"): Promise<string> {
 
 /** The pages' paths, relative to the project, in the order returned. */
 function relativePaths(pages: ReadonlyArray<{ filePath: string }>): string[] {
-  return pages.map((page) => path.relative(root, page.filePath));
+  return pages.map((page) => slashed(path.relative(root, page.filePath)));
 }
 
 /** The recorded calls of one kind, with the project root cut off. */
 function recorded(kind: string): string[] {
-  return tape.calls.filter((call) => call.startsWith(`${kind} `)).map((call) => call.split(`${root}/`).join(""));
+  return tape.calls.filter((call) => call.startsWith(`${kind} `)).map((call) => slashed(call.split(`${root}${path.sep}`).join("")));
 }
 
 /** An error no filesystem raises, so seeing it again proves it was passed on. */
@@ -234,6 +239,8 @@ describe("the lint cache: exact bytes out, strict read back", () => {
   it("writes the same bytes at a fixed clock, through the writer's own calls in order", async () => {
     setSystemTime(new Date("2026-01-02T03:04:05.678Z"));
     await writeLintCache(root, summary());
+    // The persisted topFile is the project-relative path in SLASH form on every host (src/linter/cache.ts toSlashForm),
+    // the form the viewer's page-link pattern reads; the findings above are joined natively and still persist this way.
     const rule = { rule: "broken-wikilink", severity: "error", count: 2, fileCount: 1, topFile: "wiki/concepts/a.md", topFileCount: 2 };
     const expected = { warnings: 0, errors: 2, at: "2026-01-02T03:04:05.678Z", freshness: { stalePages: 0, orphanedPages: 0 }, rules: [rule] };
     expect(await fs.readFile(path.join(root, CACHE), "utf8")).toBe(`${JSON.stringify(expected, null, 2)}\n`);

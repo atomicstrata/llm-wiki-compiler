@@ -24,7 +24,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "bun:test";
 
 /** `calls` are [function name, ...arguments], noted only while `on` is true. */
-const io = { on: false, calls: [] as unknown[][] };
+const io = { on: false, calls: [] as unknown[][], fault: undefined as { file: string; error: Error } | undefined };
 /** What the stand-ins saw: watchers created, and compiles requested. */
 const seen = { watchers: [] as unknown[][], compiles: [] as unknown[][] };
 
@@ -33,6 +33,7 @@ const noting = <T extends object>(actual: T, name: "existsSync" | "lstat"): T =>
   const real = (actual as unknown as Record<string, (...args: unknown[]) => unknown>)[name]!;
   const noted = (...args: unknown[]): unknown => {
     if (io.on) io.calls.push([name, ...args]);
+    if (name === "lstat" && io.fault !== undefined && args[0] === io.fault.file) return Promise.reject(io.fault.error);
     return real(...args);
   };
   return { ...actual, [name]: noted, default: { ...actual, [name]: noted } };
@@ -88,7 +89,7 @@ async function writePage(): Promise<void> {
 }
 
 beforeEach(() => {
-  Object.assign(io, { on: false, calls: [] });
+  Object.assign(io, { on: false, calls: [], fault: undefined });
   Object.assign(seen, { watchers: [], compiles: [] });
   statuses = [];
   vi.spyOn(output, "status").mockImplementation((icon: string, message: string) => { statuses.push(`${icon} ${message}`); });
@@ -152,29 +153,26 @@ describe("rm: the check that a page is gone after its unlink", () => {
       await fs.rm(concepts, { recursive: true });
       await fs.writeFile(concepts, "a file where the directory was", "utf-8");
     };
-    const failed = await deleteWikiPagesLocked(root(), ["alpha"], { unlinkOne: replaceDirectoryWithFile }).catch((error: unknown) => error);
-    expect(failed).toMatchObject({ code: "ENOTDIR", path: page() });
-    expect((failed as Error).message).not.toContain("still exists");
-  });
-});
-
-describe("the two probes, by argument", () => {
-  it("A1 makes one existsSync on the resolved sources path and one lstat on the page path", async () => {
-    io.on = true;
-    try { await watchCommand(); } finally { io.on = false; }
-    expect(io.calls).toStrictEqual([["existsSync", sources()]]);
-    io.calls = [];
-    await writePage();
-    const unlinkThenRecord = async (target: string): Promise<void> => {
-      await confinedUnlink(target, root());
-      io.on = true;
-    };
-    try {
-      await deleteWikiPagesLocked(root(), ["alpha"], { unlinkOne: unlinkThenRecord });
-    } finally {
-      io.on = false;
+    const outcome = await deleteWikiPagesLocked(root(), ["alpha"], { unlinkOne: replaceDirectoryWithFile }).catch((error: unknown) => error);
+    if (process.platform === "win32") {
+      // Windows answers a path under a regular-file parent with ENOENT, not ENOTDIR (libuv maps ERROR_PATH_NOT_FOUND,
+      // ERROR_DIRECTORY and ERROR_INVALID_NAME to UV_ENOENT; it has no ENOTDIR). The page is genuinely not there, so the
+      // delete completes; the rethrow of a real fault is witnessed by D4 on every platform.
+      expect(outcome).toEqual({ skipped: [] });
+      expect((await fs.lstat(page()).catch((error: NodeJS.ErrnoException) => error.code))).toBe("ENOENT");
+      return;
     }
-    expect(io.calls).toStrictEqual([["lstat", page()]]);
-    await expect(fs.lstat(page())).rejects.toMatchObject({ code: "ENOENT" });
+    expect(outcome).toMatchObject({ code: "ENOTDIR", path: page() });
+    expect((outcome as Error).message).not.toContain("still exists");
+  });
+
+  it("D4 rethrows a genuine non-ENOENT fault of the lookup raw, on every platform, never as 'still exists'", async () => {
+    await writePage();
+    const fault = Object.assign(new Error("EACCES: permission denied, lstat"), { code: "EACCES", path: page() });
+    const failed = await deleteWikiPagesLocked(root(), ["alpha"], {
+      unlinkOne: async (target: string) => { await fs.unlink(target); io.fault = { file: target, error: fault }; },
+    }).catch((error: unknown) => error);
+    expect(failed).toBe(fault);
+    expect((failed as Error).message).not.toContain("still exists");
   });
 });

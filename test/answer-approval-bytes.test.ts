@@ -11,6 +11,7 @@ import approve from "../src/commands/review-approve.js";
 import reject from "../src/commands/review-reject.js";
 import { maybeSaveQueryPage } from "../src/commands/query-publication.js";
 import { updateEmbeddingsLockedCoreFrom } from "../src/utils/embeddings.js";
+import { expectRenameOverDirectoryRefused } from "./fixtures/platform-file-errors.js";
 import { usePublicationRoot, propose, candidateBytes, retained, expectApprovalRefused, approvePage } from "./fixtures/publication-review.js";
 import * as planner from "../src/trust/planner.js";
 import { EmbeddingAttemptRecorder } from "../src/utils/embedding-attempts.js";
@@ -99,7 +100,7 @@ it("propagates a real index refresh failure after the page write and retains the
   const candidate = await propose(root.dir);
   await unlink(path.join(root.dir, "wiki/index.md"));
   await mkdir(path.join(root.dir, "wiki/index.md"));
-  await expect(approve(candidate.id)).rejects.toMatchObject({ code: "EISDIR" });
+  await expectRenameOverDirectoryRefused(approve(candidate.id), path.join(root.dir, "wiki/index.md"));
   expect(await readFile(path.join(root.dir, "wiki/queries/answer.md"), "utf8")).toBe(candidate.body);
   expect(await candidateBytes(root.dir, candidate.id)).toContain(candidate.id);
 });

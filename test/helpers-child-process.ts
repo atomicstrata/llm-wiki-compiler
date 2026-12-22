@@ -8,11 +8,13 @@
  * exact source under test in its own Node process: separate memory, separate
  * file handles, and a real SIGKILL when a witness needs one. Children print
  * one JSON line; {@link runChild} returns it with the exit code and signal.
+ * {@link expectAbruptKillAt} is the one assertion for a child that kills itself (batch and scale witnesses).
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
+import { expect } from "bun:test";
 import { build } from "esbuild";
 
 /** One child's end. */
@@ -69,4 +71,20 @@ export function childEnd(child: ChildProcess): Promise<ChildEnd> {
 /** Run `script` to completion. */
 export function runChild(script: string, args: readonly string[]): Promise<ChildEnd> {
   return childEnd(startChild(script, args));
+}
+
+/**
+ * Require that `end` is an abrupt self-kill at exactly `stage`: the child reported (synchronously, just before the
+ * kill) that it reached that checkpoint, never finished, wrote nothing to stderr and did not fail to spawn.
+ * POSIX shows the kill as signal SIGKILL with no exit code. Windows terminates a process with exit code 1 and no
+ * signal (libuv's uv__kill calls TerminateProcess(handle, 1); TerminateProcess stops every thread without
+ * unwinding), which an uncaught exception also reports, so there the checkpoint line and an empty stderr are what
+ * tell a kill from a crash.
+ */
+export function expectAbruptKillAt(end: ChildEnd, stage: string, platform: NodeJS.Platform = process.platform): void {
+  expect(end.error).toBeUndefined();
+  expect(end.json).toEqual({ checkpoint: stage });
+  expect(end.stdout.includes("finished")).toBe(false);
+  expect(end.stderr.trim()).toBe("");
+  expect([end.code, end.signal]).toEqual(platform === "win32" ? [1, null] : [null, "SIGKILL"]);
 }

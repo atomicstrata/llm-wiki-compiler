@@ -11,14 +11,20 @@
  */
 
 import { describe, it, beforeEach, afterEach, expect } from "bun:test";
-import { mkdir, writeFile, readFile, rm } from "fs/promises";
+import { readFile } from "fs/promises";
 import path from "path";
 import { acquireLock, acquireLockBlocking, releaseLock, LockBusyError } from "../src/utils/lock.js";
 import { parseOwner, readProcessStartTime } from "../src/utils/lock-owner.js";
 import { LLMWIKI_DIR } from "../src/utils/constants.js";
+import { plantLockLeaf, startIdleChild } from "./fixtures/idle-child.js";
 import { makeRootWithOutside, cleanupRootWithOutside, existsUnder } from "./trust/fixture.js";
 
 const LOCK_REL = `${LLMWIKI_DIR}/lock`;
+/**
+ * Windows records no start identity and has no foreign-uid EPERM or process-group semantics: liveness there is
+ * PID-only and conservative (see lock-owner-win32.test.ts). Cases that depend on those assert that instead.
+ */
+const WINDOWS = process.platform === "win32";
 let root = "";
 let outsideDir = "";
 
@@ -26,10 +32,8 @@ beforeEach(async () => { ({ root, outsideDir } = await makeRootWithOutside("lock
 afterEach(async () => { await cleanupRootWithOutside({ root, outsideDir }); });
 
 /** Plant `.llmwiki/lock` with raw `content` as the leaf. */
-async function plant(content: string): Promise<void> {
-  const lockPath = path.join(root, LOCK_REL);
-  await mkdir(path.dirname(lockPath), { recursive: true });
-  await writeFile(lockPath, content, "utf-8");
+function plant(content: string): Promise<void> {
+  return plantLockLeaf(root, content);
 }
 
 /** The leaf content as currently on disk. */
@@ -53,6 +57,19 @@ async function leaf(): Promise<string> {
  */
 const FOREIGN_LIVE_PID = 1;
 
+/** A live holder the test spawned (the portable stand-in for a foreign holder): never reclaimed on Windows. */
+async function expectLiveChildNotReclaimed(recordedIdentity: string | undefined): Promise<void> {
+  const child = await startIdleChild();
+  try {
+    const record = { pid: child.pid, ...(recordedIdentity === undefined ? {} : { startTime: recordedIdentity }) };
+    await plant(JSON.stringify(record));
+    expect(await acquireLock(root)).toBe(false);
+    expect(JSON.parse(await leaf())).toEqual(record);
+  } finally {
+    child.kill("SIGKILL");
+  }
+}
+
 /** What a signal-0 probe of `pid` actually reports — the errno, or success. */
 function killProbe(pid: number): string {
   try {
@@ -75,6 +92,12 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     // so planting one here would assert the very behaviour that reclaimed live
     // locks from readers in another zone.
     await plant(JSON.stringify({ pid: process.pid, startTime: "unix:1" }));
+    if (WINDOWS) {
+      // No readable current identity: reuse cannot be proven, so the live holder is respected.
+      expect(await acquireLock(root)).toBe(false);
+      expect(JSON.parse(await leaf())).toEqual({ pid: process.pid, startTime: "unix:1" });
+      return;
+    }
     expect(await acquireLock(root)).toBe(true);
     expect(await leaf()).toContain(String(process.pid));
   });
@@ -84,14 +107,19 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     // this process; restoring that comparison avoids stranding old lock files.
     const planted = JSON.stringify({ pid: process.pid, startTime: "Thu Jan  1 00:00:00 1970" });
     await plant(planted);
+    if (WINDOWS) {
+      expect(await acquireLock(root)).toBe(false);
+      expect(await leaf()).toBe(planted);
+      return;
+    }
     expect(await acquireLock(root)).toBe(true);
     expect(await leaf()).not.toBe(planted);
   });
 
   it("respects a lock with a MATCHING live PID + startTime (not reclaimed)", async () => {
     const startTime = readProcessStartTime(process.pid);
-    expect(startTime).not.toBeNull();
-    await plant(JSON.stringify({ pid: process.pid, startTime }));
+    expect(startTime === null).toBe(WINDOWS);
+    await plant(JSON.stringify({ pid: process.pid, ...(startTime === null ? {} : { startTime }) }));
     expect(await acquireLock(root)).toBe(false);
   });
 
@@ -113,6 +141,7 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     // existence. Reading both as "dead" reclaims a lock a live foreign-uid holder
     // is still using: a service-account or daemon executor, a sudo-launched
     // compile, a CI runner's own project directory.
+    if (WINDOWS) return expectLiveChildNotReclaimed("unix:1");
     expect(killProbe(FOREIGN_LIVE_PID)).toBe("EPERM");
     const startTime = readProcessStartTime(FOREIGN_LIVE_PID);
     expect(startTime).not.toBeNull();
@@ -129,6 +158,7 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     // UNRECOGNISED rather than mismatched, so planting one here would assert
     // that an identity this build cannot read proves the process is gone — the
     // reading the migration guard exists to refuse.
+    if (WINDOWS) return expectLiveChildNotReclaimed(undefined);
     await plant(JSON.stringify({ pid: FOREIGN_LIVE_PID, startTime: "unix:1" }));
     expect(await acquireLock(root)).toBe(true);
   });
@@ -143,7 +173,8 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     for (const pid of [0, -1]) {
       // The probe really does succeed, so the case is about the bound rather
       // than about a pid that happens not to exist.
-      expect(killProbe(pid)).toBe("signalable");
+      // Process-group semantics are POSIX only; the bound under test is on the parse, so Windows needs no probe.
+      if (!WINDOWS) expect(killProbe(pid)).toBe("signalable");
       await plant(JSON.stringify({ pid }));
       expect(await acquireLock(root)).toBe(true);
       await releaseLock(root);
@@ -198,7 +229,7 @@ describe("lock liveness — PID-reuse safety (M8b)", () => {
     expect(await acquireLock(root)).toBe(true);
     const parsed = JSON.parse(await leaf()) as { pid: number; startTime?: string };
     expect(parsed.pid).toBe(process.pid);
-    expect(typeof parsed.startTime).toBe("string");
+    expect(typeof parsed.startTime).toBe(WINDOWS ? "undefined" : "string");
     await releaseLock(root);
     expect(await existsUnder(root, LOCK_REL)).toBe(false);
   });

@@ -29,7 +29,7 @@
  * by it after each case. No path is ever handed to it for removal.
  */
 
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import { preparationKeyFile } from "../../src/preparations/paths.js";
@@ -38,6 +38,7 @@ import {
   resolvePreparationReadReadiness,
 } from "../../src/preparations/service-readiness.js";
 import { LLMWIKI_DIR, PROFILE_FILE } from "../../src/utils/constants.js";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import { tempRootTracker } from "../temp-roots.js";
 
 const OWN_PREFIX = "preparation-readiness-witness-";
@@ -122,24 +123,51 @@ describe("readiness on the local disk: a store that is here and cannot be acted 
   it("R6 a key the reader refuses stops everything except a reset, which passes its preflight", async () => {
     const root = await rootWithStore();
     await writeKeyLeaf(root, GROUP_READABLE);
-    expect(await allForms(root)).toEqual({
-      host: { ready: false, reason: KEY_UNREADABLE }, read: { status: "unreadable", detail: KEY_UNREADABLE },
-      reset: null, preflight: KEY_UNREADABLE,
-    });
+    // Windows has no group-readable mode and the key health check ignores POSIX modes there, so the same refusal is
+    // produced by a key the owner cannot read: a proven ACL read deny, put back in `finally`.
+    const key = preparationKeyFile(root);
+    if (process.platform === "win32") await denyRead(key);
+    try {
+      expect(await allForms(root)).toEqual({
+        host: { ready: false, reason: KEY_UNREADABLE }, read: { status: "unreadable", detail: KEY_UNREADABLE },
+        reset: null, preflight: KEY_UNREADABLE,
+      });
+    } finally {
+      if (process.platform === "win32") await allowRead(key, OWNER_ONLY);
+    }
   });
 });
 
+/** A relative name past the 32767-character extended path limit: Windows answers ENAMETOOLONG, not ENOENT (a 300-character one is only missing). */
+const WINDOWS_NAME_BEYOND_EXTENDED_LIMIT = 33_000;
+
+/**
+ * A project root whose `.llmwiki` store cannot be looked at with a real non-ENOENT error. POSIX: a root with no search
+ * permission (`chmod 000`, EACCES). Windows cannot withhold traversal (a directory's ACL does not govern its children,
+ * and traverse checking is bypassed by default), so there the root is a name past the extended path limit, whose look
+ * fails ENAMETOOLONG; that precondition is asserted, so an OS answering ENOENT fails loudly.
+ */
+async function unsearchableRoot(): Promise<{ root: string; code: string; restore: () => Promise<void> }> {
+  if (process.platform === "win32") {
+    const root = "x".repeat(WINDOWS_NAME_BEYOND_EXTENDED_LIMIT);
+    await expect(lstat(path.join(root, LLMWIKI_DIR))).rejects.toMatchObject({ code: "ENAMETOOLONG" });
+    return { root, code: "ENAMETOOLONG", restore: async () => {} };
+  }
+  const root = await rootWithStore();
+  await chmod(root, NO_ACCESS);
+  return { root, code: "EACCES", restore: () => chmod(root, OWNER_ALL) };
+}
+
 describe("readiness on the local disk: a store this process cannot look at", () => {
   it.skipIf(runsAsSuperuser)("R7 an unsearchable project root is could-not-tell to a read, naming the code, and one collapsed refusal to a write", async () => {
-    const root = await rootWithStore();
-    await chmod(root, NO_ACCESS);
+    const { root, code, restore } = await unsearchableRoot();
     try {
       expect(await resolvePreparationReadReadiness(root))
-        .toEqual({ status: "unreadable", detail: "the .llmwiki store could not be read (EACCES)" });
+        .toEqual({ status: "unreadable", detail: `the .llmwiki store could not be read (${code})` });
       expect(await preparationPreflightRefusal(root)).toBe(SECOND_STORE);
       expect(await preparationResetPreflightRefusal(root)).toBe(SECOND_STORE);
     } finally {
-      await chmod(root, OWNER_ALL);
+      await restore();
     }
   });
 });

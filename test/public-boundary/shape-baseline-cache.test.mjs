@@ -5,15 +5,21 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkShapes } from "../../scripts/public-boundary/shapes.mjs";
+import { checkShapes, isCompletedByCompetitor } from "../../scripts/public-boundary/shapes.mjs";
 
 const { test } = process.versions.bun ? await import("bun:test") : await import("node:test");
 // These cases use Node's live builtin binding synchronization to inject at publication.
 const nodeTest = process.versions.bun ? test.skip : test;
+
+/**
+ * What a rename onto an existing cache directory reports: EEXIST or ENOTEMPTY on POSIX; on Windows EPERM, because libuv
+ * renames with MoveFileExW(MOVEFILE_REPLACE_EXISTING), which refuses a directory destination (ERROR_ACCESS_DENIED).
+ */
+const COLLISION_CODES = process.platform === "win32" ? /^(EEXIST|ENOTEMPTY|EPERM)$/u : /^(EEXIST|ENOTEMPTY)$/u;
 
 const historicalManifest = '{ "name": "shape-cache-fixture", "version": "1.0.0" }\n';
 const candidateManifest = '{"name":"shape-cache-fixture","version":"2.0.0"}\n';
@@ -57,6 +63,11 @@ function withFixture(run) {
     write(root, "src/index.ts", facade);
     write(root, "src/version.ts", versionSource);
     git(root, ["init", "--quiet", "--template="]);
+    // Pin LF in THIS repository only. `git archive` (run later by the shape checker with the machine's own configuration
+    // in scope) converts blobs to the working-tree form (archive.c: convert_to_working_tree), so a system or global
+    // `core.autocrlf=true` (Git for Windows' default) would add a CR to every archived line; local config outranks both
+    // (git-config: system, global, then local, last wins). No user or global setting is touched.
+    git(root, ["config", "--local", "core.autocrlf", "false"]);
     git(root, ["add", "--", "package.json", "src"]);
     git(root, ["commit", "--quiet", "--no-gpg-sign", "-m", "baseline"]);
     const commit = git(root, ["rev-parse", "HEAD"]).trim();
@@ -185,7 +196,7 @@ nodeTest("keeps the complete cache published by a competing checker", () => {
       assert.equal(result.passed, true);
       assert.equal(existsSync(path.join(observed.target, "winner.txt")), true, "competing baseline directory was replaced");
       assert.equal(observed.operation, "rename");
-      assert.match(observed.renameError.code, /^(EEXIST|ENOTEMPTY)$/u);
+      assert.match(observed.renameError.code, COLLISION_CODES);
       assert.equal(lstatSync(observed.target).ino, inode);
       assert.equal(readFileSync(path.join(observed.target, "winner.txt"), "utf8"), "competing process\n");
     });
@@ -202,7 +213,7 @@ nodeTest("reports a rename collision with an incomplete competing destination", 
       inode = lstatSync(destination).ino;
     }, (observed) => {
       assert.throws(() => checkShapes(root, manifest, baseline), (error) => error === observed.renameError);
-      assert.match(observed.renameError.code, /^(EEXIST|ENOTEMPTY)$/u);
+      assert.match(observed.renameError.code, COLLISION_CODES);
       assert.equal(lstatSync(observed.target).ino, inode);
       assert.equal(readFileSync(path.join(observed.target, "incomplete.txt"), "utf8"), "unfinished\n");
     });
@@ -236,4 +247,37 @@ test("preserves and reports a preexisting empty cache directory", () => {
     assert.equal(lstatSync(cache).ino, inode);
     assertNoTemporarySiblings(root, baseline);
   });
+});
+
+/** A directory shaped like a complete cache (src and package.json), or a variant of it. */
+function cacheLike(parts) {
+  const directory = mkdtempSync(path.join(tmpdir(), "shape-cache-like-"));
+  if (parts.src) mkdirSync(path.join(directory, "src"));
+  if (parts.manifest) writeFileSync(path.join(directory, "package.json"), "{}");
+  return directory;
+}
+
+test("accepts Windows EPERM from rename only onto a complete real cache directory", () => {
+  const complete = cacheLike({ src: true, manifest: true });
+  const incomplete = cacheLike({ src: true, manifest: false });
+  const link = path.join(path.dirname(complete), `${path.basename(complete)}-link`);
+  const eperm = Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM", syscall: "rename" });
+  try {
+    // A real link to a complete cache. A Windows directory SYMLINK needs a privilege (EPERM without it), a junction does not
+    // (Node fs.symlink: type "junction", target absolute, directories only); lstat reports both as links, which is what
+    // the destination check must refuse. Symlink coverage that needs the privilege stays in the CI-run suites.
+    symlinkSync(complete, link, process.platform === "win32" ? "junction" : "dir");
+    assert.equal(lstatSync(link).isSymbolicLink(), true, "the fixture link is a link by lstat");
+    assert.equal(isCompletedByCompetitor(eperm, complete, "win32"), true);
+    assert.equal(isCompletedByCompetitor(eperm, complete, "linux"), false, "EPERM is not a collision outside Windows");
+    assert.equal(isCompletedByCompetitor({ ...eperm, syscall: "mkdir" }, complete, "win32"), false, "only the rename syscall");
+    assert.equal(isCompletedByCompetitor(Object.assign(new Error("denied"), { code: "EACCES", syscall: "rename" }), complete, "win32"), false);
+    assert.equal(isCompletedByCompetitor(eperm, incomplete, "win32"), false, "an incomplete destination keeps the error");
+    assert.equal(isCompletedByCompetitor(eperm, path.join(complete, "absent"), "win32"), false, "a missing destination keeps the error");
+    assert.equal(isCompletedByCompetitor(eperm, link, "win32"), false, "a symlink to a complete cache is not accepted");
+    for (const code of ["EEXIST", "ENOTEMPTY"]) assert.equal(isCompletedByCompetitor(Object.assign(new Error(code), { code }), complete, "linux"), true);
+  } finally {
+    for (const directory of [complete, incomplete]) rmSync(directory, { recursive: true, force: true });
+    rmSync(link, { force: true });
+  }
 });

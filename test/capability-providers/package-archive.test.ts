@@ -6,7 +6,7 @@
 import os from "node:os";
 import path from "node:path";
 import {
-  appendFile, chmod, lstat, mkdir, mkdtemp, readFile, rename, symlink,
+  appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, stat, symlink, writeFile,
 } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import {
@@ -146,30 +146,73 @@ describe("provider archive portable paths", () => {
     const destination = await temporaryRoot();
     const moved = `${destination}-moved`; roots.push(moved);
     const outside = await temporaryRoot();
+    let swapped = 0;
     await expect(extractProviderArchive(fixture.archive, fixture.artifact as never, destination, {
       afterParentCheckForTest: async () => {
-        await rename(destination, moved); await symlink(outside, destination);
+        await rename(destination, moved); await linkDirectory(outside, destination); swapped += 1;
       },
-    })).rejects.toThrow(/changed|unavailable/);
+    })).rejects.toThrow(/provider directory changed during package access/);
+    expect(swapped).toBe(1);
+    expect(await readdir(outside)).toEqual([]);
+    expect(await readdir(moved)).toEqual([]);
   });
 });
 
 describe("provider archive root binding", () => {
-  it("rejects a root symlink and a root swapped after a leaf opens", async () => {
+  it("rejects a root symlink", async () => {
     const fixture = providerDistribution();
     const outside = await temporaryRoot();
     await extractProviderArchive(fixture.archive, fixture.artifact as never, outside);
+    const alias = path.join(await temporaryRoot(), "alias");
+    await linkDirectory(outside, alias);
+    await expect(verifyProviderTree(alias, fixture.artifact as never)).rejects.toThrow(/root|link|changed|unavailable/);
+  });
+
+  it("rejects a root swapped after a leaf opens, or proves the OS refused the swap", async () => {
+    const fixture = providerDistribution();
     const parent = await temporaryRoot();
-    const alias = path.join(parent, "alias");
-    await symlink(outside, alias);
-    await expect(verifyProviderTree(alias, fixture.artifact as never)).rejects.toThrow(/root|link|changed/);
     const destination = await temporaryRoot();
     const moved = `${destination}-moved`; roots.push(moved);
-    await expect(extractProviderArchive(fixture.archive, fixture.artifact as never, destination, {
+    let attempt: { swapped: true } | { refused: NodeJS.ErrnoException } | undefined;
+    const extraction = extractProviderArchive(fixture.archive, fixture.artifact as never, destination, {
       afterLeafOpenForTest: async () => {
-        await rename(destination, moved); await symlink(parent, destination);
+        try {
+          await rename(destination, moved); await linkDirectory(parent, destination); attempt = { swapped: true };
+        } catch (error) { attempt = { refused: error as NodeJS.ErrnoException }; }
       },
-    } as never)).rejects.toThrow(/changed|unavailable/);
+    } as never);
+    const failure = await extraction.then(() => null, (error: Error) => error);
+    expect(attempt).toBeDefined();
+    expect(await readdir(parent)).toEqual([]);
+    if ("swapped" in attempt!) {
+      expect(failure?.message).toBe("provider directory changed during package access");
+      expect((await stat(path.join(moved, "bin", "provider"))).size).toBe(0);
+      return;
+    }
+    // NTFS cannot rename a directory that holds an open child: that is NOT a successful substitution,
+    // so the extraction must complete untouched in the original directory.
+    expect(process.platform).toBe("win32");
+    expect(attempt!.refused).toMatchObject({ code: "EPERM", syscall: "rename", path: destination, dest: moved });
+    expect(failure).toBeNull();
+    expect((await lstat(destination)).isDirectory()).toBe(true);
+    await expect(lstat(moved)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("rejects an open leaf renamed away and replaced at its path, writing no payload", async () => {
+    const fixture = providerDistribution();
+    const destination = await temporaryRoot();
+    let substituted = 0;
+    let leafPath = "";
+    await expect(extractProviderArchive(fixture.archive, fixture.artifact as never, destination, {
+      afterLeafOpenForTest: async (leaf: string) => {
+        if (substituted > 0) return;
+        leafPath = leaf;
+        await rename(leaf, `${leaf}.original`); await writeFile(leaf, "replacement"); substituted += 1;
+      },
+    } as never)).rejects.toThrow(/provider package leaf changed or escaped its parent/);
+    expect(substituted).toBe(1);
+    expect((await stat(`${leafPath}.original`)).size).toBe(0);
+    expect(await readFile(leafPath, "utf8")).toBe("replacement");
   });
 
   it("creates no outside directory through a planted nested-parent symlink", async () => {
@@ -179,16 +222,19 @@ describe("provider archive root binding", () => {
     });
     const destination = await temporaryRoot();
     const outside = await temporaryRoot();
+    let planted = 0;
     await expect(extractProviderArchive(
       fixture.archive,
       fixture.artifact as never,
       destination,
       {
         afterParentCheckForTest: async () => {
-          await symlink(outside, path.join(destination, "lib"), process.platform === "win32" ? "junction" : "dir");
+          await linkDirectory(outside, path.join(destination, "lib")); planted += 1;
         },
       },
     )).rejects.toThrow(/directory|root|link|unavailable/);
+    expect(planted).toBe(1);
+    expect(await readdir(outside)).toEqual([]);
     await expect(lstat(path.join(outside, "sub"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
@@ -298,6 +344,11 @@ describe("provider archive preflight budgets", () => {
     )).rejects.toThrow(/entry cap/);
   });
 });
+
+/** A real directory link: a junction on Windows (no privilege needed), a symlink elsewhere. */
+async function linkDirectory(target: string, link: string): Promise<void> {
+  await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+}
 
 async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "llmwiki-provider-archive-"));

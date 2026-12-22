@@ -12,6 +12,7 @@
  * (`rm-integration`, `visualize`, `schema`) show those.
  */
 
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { rmCommand, rmCommandWith, type RmSteps } from "../../src/commands/rm.js";
 import { schemaInitCommand, schemaInitCommandWith, type SchemaInitSteps } from "../../src/commands/schema.js";
@@ -26,6 +27,7 @@ import * as lock from "../../src/utils/lock.js";
 import * as output from "../../src/utils/output.js";
 import * as navigationWrite from "../../src/viewer/navigation-write.js";
 import * as snapshot from "../../src/viewer/snapshot.js";
+import { portableMemoryPath } from "./logged-paths.js";
 import { captureStatusLines } from "./project-tree.js";
 
 const PLAN = {
@@ -89,7 +91,7 @@ describe("visualize and schema init over their steps", () => {
   const steps = (log: string[], nodes: never[]): VisualizeSteps => ({
     snapshot: async () => { log.push("snapshot"); return { graph: { nodes, edges: [] } } as never; },
     loadProfile: async () => { log.push("profile"); return { profile: { entities: { papers: {} } }, loadedFrom: "/p" } as never; },
-    writeArtifact: async (relativePath) => { log.push(`write ${relativePath}`); return { file: relativePath, outcome: "created" }; },
+    writeArtifact: async (relativePath) => { log.push(`write ${portableMemoryPath(relativePath)}`); return { file: relativePath, outcome: "created" }; },
   });
 
   it("V1 refuses an unknown focus before reading the profile, and otherwise writes the graph config then the canvas", async () => {
@@ -137,7 +139,7 @@ describe("the root forms reach their incumbents", () => {
     const write = vi.spyOn(navigationWrite, "writeDerivedArtifact").mockResolvedValue({ file: "x", outcome: "created" });
     expect(await visualizeCommand("/root")).toBe(0);
     expect([snap.mock.calls, profile.mock.calls, write.mock.calls.map((call) => call.slice(0, 2))])
-      .toEqual([[["/root"]], [["/root"]], [["/root", "wiki/.obsidian/graph.json"], ["/root", "wiki/canvases/knowledge-map.canvas"]]]);
+      .toEqual([[["/root"]], [["/root"]], [["/root", path.join("wiki", ".obsidian", "graph.json")], ["/root", path.join("wiki", "canvases", "knowledge-map.canvas")]]]);
     const gate = vi.spyOn(registeredLock, "withCooperativeWriterLock").mockImplementation(async (_root, _operation, write) => write());
     const exists = vi.spyOn(diskLocations, "locationExistsSync").mockReturnValue(true);
     await schemaInitCommand();

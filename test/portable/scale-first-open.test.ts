@@ -5,7 +5,7 @@
  * uses a PID-only owner record to keep native identity probes outside the check.
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, spyOn } from "bun:test";
@@ -16,6 +16,8 @@ import { LocalHostControl } from "../../src/portable/host/local-control.js";
 import { ledgerFile, ledgerKey } from "../../src/portable/store/disk-layout.js";
 import { DiskProjectStore } from "../../src/portable/store/disk-store.js";
 import * as lockOwner from "../../src/utils/lock-owner.js";
+import { assertHostControlRootWithin, isolateOperatorRoots } from "../fixtures/host-control-isolation.js";
+import { restoreEnv } from "../stubs.js";
 
 const ID = "legacy";
 const PAGE = `wiki/concepts/${ID}.md`;
@@ -25,13 +27,14 @@ type Session = Awaited<ReturnType<typeof openPagedProject>>;
 
 /** Give one case its own registered directory, control files and uncontended lock. */
 async function withPage(action: (root: string, session: Session) => Promise<void>): Promise<void> {
-  const scratch = await mkdtemp(path.join(tmpdir(), "llmwiki-paged-first-open-"));
+  // Canonical: the provider operator root refuses a root with a symlinked ancestor (macOS /var -> /private/var).
+  const scratch = await realpath(await mkdtemp(path.join(tmpdir(), "llmwiki-paged-first-open-")));
   const root = path.join(scratch, "project");
-  const previousConfig = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = path.join(scratch, "config");
+  isolateOperatorRoots(path.join(scratch, "config"), path.join(scratch, "cache"));
   // Keep real lock publication, admission and release; this fixture has no other PID to distinguish.
   const owner = spyOn(lockOwner, "serializeOwner").mockImplementation((pid) => JSON.stringify({ pid }));
   try {
+    assertHostControlRootWithin(scratch); // BEFORE any registration
     await mkdir(path.join(root, "wiki", "concepts"), { recursive: true });
     await writeFile(path.join(root, PAGE), BODY);
     await registerProject(root);
@@ -42,9 +45,7 @@ async function withPage(action: (root: string, session: Session) => Promise<void
     expect(owner).toHaveBeenCalledWith(process.pid);
   } finally {
     owner.mockRestore();
-    if (previousConfig === undefined) delete process.env.XDG_CONFIG_HOME;
-    else process.env.XDG_CONFIG_HOME = previousConfig;
-    await rm(scratch, { recursive: true, force: true });
+    try { await rm(scratch, { recursive: true, force: true }); } finally { restoreEnv(); }
   }
 }
 

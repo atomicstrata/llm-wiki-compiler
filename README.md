@@ -502,7 +502,7 @@ See the [1.3.0 release summary](https://github.com/atomicstrata/llm-wiki-compile
 - Optional Sources sections and additive SDK system policies with prompt-change invalidation and per-page provenance.
 - Shared-page recovery after source removal, citation line-list fixes, and conservative abbreviated-wikilink repair.
 
-Windows path fixes are included, but native Windows validation and CI remain outstanding. Full filesystem-confinement guarantees on Windows remain unverified. Use a supported Linux environment for untrusted projects; see [#217](https://github.com/atomicstrata/llm-wiki-compiler/issues/217).
+Windows path fixes are included, and Windows support is still under validation. Use a supported Linux environment for untrusted projects; see [#217](https://github.com/atomicstrata/llm-wiki-compiler/issues/217).
 
 **Released `1.1.0`:**
 

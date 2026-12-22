@@ -30,6 +30,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { portableMemoryPath } from "../storage/logged-paths.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -151,7 +152,7 @@ async function sourceFiles(directory: string): Promise<string[]> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) out.push(...await sourceFiles(full));
-    else if (entry.name.endsWith(".ts")) out.push(path.relative(REPO_ROOT, full));
+    else if (entry.name.endsWith(".ts")) out.push(portableMemoryPath(path.relative(REPO_ROOT, full))); // the ledger names files with slashes
   }
   return out;
 }

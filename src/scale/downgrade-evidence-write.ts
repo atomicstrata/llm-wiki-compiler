@@ -18,14 +18,34 @@ import { lstat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { atomicWrite } from "../utils/atomic-write.js";
-import { assertCurrentParent, fsyncDirectoryChain, type ParentBinding } from "../utils/atomic-write-durability.js";
-import { durableTempPath, durableWritingPath, linkTempNoReplace, removeCommittedTemp } from "../utils/atomic-write-no-replace-durable.js";
+import { assertCurrentParent, fsyncDirectoryChain, openLeafForSync, type ParentBinding } from "../utils/atomic-write-durability.js";
+import { durableTempPath, durableWritingPath, hasPrivateFileMode, linkTempNoReplace, removeCommittedTemp } from "../utils/atomic-write-no-replace-durable.js";
 import { assertAncestorInRoot, assertParentNotSymlink } from "../utils/atomic-write-parent.js";
 import { openFileNoFollow } from "../utils/no-follow-open.js";
 import { ScaleDowngradeError } from "./downgrade-contracts.js";
 
 /** Permissions of every new publication in this protocol. */
 const EVIDENCE_MODE = 0o600;
+
+/**
+ * Whether a reserved evidence inode has the evidence mode. POSIX compares every permission, setuid and sticky bit
+ * exactly as before. Windows reports one fixed read-write mode, so only read/write is validated there (the same
+ * policy as every private durable leaf; no ACL is inspected and no privacy is implied).
+ */
+export function hasEvidenceMode(mode: bigint, platform: NodeJS.Platform = process.platform): boolean {
+  return hasPrivateFileMode(mode, EVIDENCE_MODE, platform);
+}
+
+/**
+ * Open an existing evidence leaf for syncing without following a link. POSIX keeps the read-only, non-blocking,
+ * regular-file-only no-follow open. Windows cannot sync a read-only handle (EPERM), so it opens through
+ * {@link openLeafForSync}: read-write, never creating or truncating, after proving a real regular file and that
+ * the handle names the same file.
+ */
+function openEvidenceLeaf(file: string): Promise<FileHandle> {
+  if (process.platform === "win32") return openLeafForSync(file);
+  return openFileNoFollow(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+}
 
 /** A bounded leaf and the project root that confines it. */
 interface EvidenceLeaf {
@@ -115,11 +135,11 @@ async function settleExisting(file: string, binding: ParentBinding, handle: File
 async function checkpointExisting(leaf: EvidenceLeaf, file: string, content: Buffer): Promise<void> {
   const binding = await assertParentNotSymlink(path.dirname(file), leaf.root, true);
   if (binding === undefined) throw new Error("no confined publication parent");
-  const handle = await openFileNoFollow(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openEvidenceLeaf(file);
   try {
     const expected = await handle.stat({ bigint: true });
     await assertNames(file, binding, expected);
-    if (expected.nlink === 2n && (expected.mode & 0o7777n) !== BigInt(EVIDENCE_MODE)) {
+    if (expected.nlink === 2n && !hasEvidenceMode(expected.mode)) {
       throw new Error("published alias does not have the required evidence mode");
     }
     const body = await readExactLength(handle, expected, leaf.maxBytes);
@@ -154,7 +174,7 @@ async function openReserved(leaf: EvidenceLeaf, file: string, reserved: string):
   const dir = path.dirname(file);
   const binding = await assertParentNotSymlink(dir, leaf.root, true);
   if (binding === undefined) throw new Error("no confined publication parent");
-  return { dir, binding, handle: await openFileNoFollow(reserved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) };
+  return { dir, binding, handle: await openEvidenceLeaf(reserved) };
 }
 
 /** Publish the known ready inode without giving the generic writer unvalidated scratch. */
@@ -164,7 +184,7 @@ async function replayReady(leaf: EvidenceLeaf, file: string, content: Buffer): P
   try {
     const ready = await handle.stat({ bigint: true });
     await assertReady(file, binding, ready);
-    if ((ready.mode & 0o7777n) !== BigInt(EVIDENCE_MODE) || !(await readExactLength(handle, ready, leaf.maxBytes)).equals(content)) {
+    if (!hasEvidenceMode(ready.mode) || !(await readExactLength(handle, ready, leaf.maxBytes)).equals(content)) {
       throw new Error("ready mode or bytes do not match this scale-down's publication");
     }
     await handle.sync();
@@ -203,7 +223,7 @@ async function discardWritingPrefix(leaf: EvidenceLeaf, file: string, content: B
   try {
     const scratch = await handle.stat({ bigint: true });
     await assertWritingOnly(file, binding, scratch);
-    if (scratch.nlink !== 1n || (scratch.mode & 0o7777n) !== BigInt(EVIDENCE_MODE)) {
+    if (scratch.nlink !== 1n || !hasEvidenceMode(scratch.mode)) {
       throw new Error("writing scratch links or mode do not match this scale-down's publication");
     }
     const body = await readExactLength(handle, scratch, content.length);

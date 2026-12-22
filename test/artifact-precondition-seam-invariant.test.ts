@@ -11,6 +11,7 @@ import { describe, it, expect } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { portableMemoryPath } from "./storage/logged-paths.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
 const SEAM = "trust/gated-state-entry.ts";
@@ -25,7 +26,7 @@ async function srcFiles(dir: string, base: string): Promise<string[]> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...(await srcFiles(abs, base)));
-    else if (entry.name.endsWith(".ts")) out.push(path.relative(base, abs));
+    else if (entry.name.endsWith(".ts")) out.push(portableMemoryPath(path.relative(base, abs))); // slash form: the definition set and SEAM are slash literals
   }
   return out;
 }
@@ -39,6 +40,6 @@ describe("precondition enforcers are called only through the shared seam", () =>
       const text = await readFile(path.join(SRC, rel), "utf8");
       if (ENFORCER_CALL.test(text)) callers.push(rel);
     }
-    expect(callers.map((p) => p.split(path.sep).join("/"))).toEqual([SEAM]);
+    expect(callers).toEqual([SEAM]);
   });
 });

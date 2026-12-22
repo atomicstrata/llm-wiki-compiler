@@ -85,11 +85,27 @@ let exitCodeBefore: typeof process.exitCode;
 async function ownedRoot(): Promise<string> {
   if (ctx.dir === "" || !path.basename(ctx.dir).startsWith("llmwiki-test-")) throw new Error(`not a fixture root: "${ctx.dir}"`);
   const real = await fs.realpath(ctx.dir);
-  if (process.cwd() !== real) throw new Error(`working directory ${process.cwd()} is not the fixture root ${real}`);
+  // Compare canonical forms: on Windows the working directory keeps the short (8.3) spelling of the temp path the
+  // fixture chdir'd into, while realpath answers the long one; both name the same directory.
+  const working = await fs.realpath(process.cwd());
+  if (working !== real) throw new Error(`working directory ${working} is not the fixture root ${real}`);
   return real;
 }
 
-const inRoot = (...parts: string[]): string => path.join(process.cwd(), ...parts);
+/**
+ * The canonical spelling of the project root, which is what the reset passes to every disk call it makes AFTER it
+ * has realpathed `.llmwiki` (and what the scope plan and execution use). On Windows `process.cwd()` keeps the 8.3
+ * short name (`RUNNER~1`) of the temporary directory the fixture chdir'd into, so fault targets and expected
+ * arguments built from it would never equal those calls; the calls made before that point use {@link inCwd}.
+ */
+let projectRoot = "";
+/**
+ * The root as `stateResetCommand` itself spells it: `process.cwd()` (on Windows still the 8.3 short name), which is what
+ * its dry-run look and the scale guard's four looks are built from. Only after the command realpaths `.llmwiki` does it
+ * name the canonical tree, so those calls are keyed on {@link inRoot} and these on this.
+ */
+const inCwd = (...parts: string[]): string => path.join(process.cwd(), ...parts);
+const inRoot = (...parts: string[]): string => path.join(projectRoot, ...parts);
 const statePath = (): string => inRoot(STATE_FILE);
 const bakPath = (): string => `${statePath()}.bak`;
 const present = (file: string): Promise<boolean> => fs.lstat(file).then(() => true, () => false);
@@ -130,7 +146,8 @@ async function recording<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  projectRoot = await fs.realpath(process.cwd());
   Object.assign(io, { on: false, calls: [], fault: null });
   statuses = [];
   lockEvents = [];
@@ -206,7 +223,9 @@ describe("state reset: planning and executing a scope", () => {
     await put("wiki/concepts/deep/b.md", "b");
     await fs.symlink(inRoot("wiki/top.md"), inRoot("wiki/concepts/link.md"));
     const plan = await planReset(await ownedRoot(), "wiki");
-    expect(plan).toEqual({ status: "planned", scope: "wiki", files: ["wiki/concepts/a.md", "wiki/concepts/deep/b.md", "wiki/top.md"] });
+    // The plan names files as the code joined them: with the platform's separators.
+    const native = ["wiki/concepts/a.md", "wiki/concepts/deep/b.md", "wiki/top.md"].map((file) => path.join(...file.split("/")));
+    expect(plan).toEqual({ status: "planned", scope: "wiki", files: native });
   });
 
   it("P2 plans a scope root that is a link as its real target's path (incumbent, kept)", async () => {
@@ -233,14 +252,14 @@ describe("state reset: planning and executing a scope", () => {
 describe("the reset's own disk calls, by argument", () => {
   it("A1 makes exactly these calls for the dry run, the backup, a directory plan and a one-file execution", async () => {
     await recording(() => stateResetCommand());
-    expect(io.calls).toStrictEqual([["existsSync", statePath()]]);
+    expect(io.calls).toStrictEqual([["existsSync", inCwd(STATE_FILE)]]);
 
     await put(STATE_FILE, STATE_BYTES);
     await recording(resetYes);
     // The scale guard looks first: a real `.llmwiki` holding neither `scale.json`, a scale-down intent nor `indexed` is the legacy layout this backup serves.
     expect(io.calls).toStrictEqual([
-      ["lstat", inRoot(".llmwiki")], ["lstat", inRoot(".llmwiki", "scale.json")],
-      ["lstat", inRoot(".llmwiki", "scale-downgrade.json")], ["lstat", inRoot(".llmwiki", "indexed")],
+      ["lstat", inCwd(".llmwiki")], ["lstat", inCwd(".llmwiki", "scale.json")],
+      ["lstat", inCwd(".llmwiki", "scale-downgrade.json")], ["lstat", inCwd(".llmwiki", "indexed")],
       ["existsSync", statePath()], ["lstat", bakPath()], ["rename", statePath(), bakPath()],
     ]);
 

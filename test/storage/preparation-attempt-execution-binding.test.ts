@@ -43,7 +43,8 @@ beforeAll(async () => {
   RUN = read.run;
   MANIFEST = await manifestStore.readPreparationManifest(STAGED.root, STAGED.binding.workspaceId, STAGED.binding.preparationId);
 });
-afterAll(() => STAGED.cleanup());
+// STAGED is unset when beforeAll failed: a guarded teardown keeps the original failure the only error.
+afterAll(() => STAGED?.cleanup());
 
 /** What the memory steps answer, beyond the held run and manifest. */
 interface World { busy?: number; absent?: boolean; settleFault?: boolean }

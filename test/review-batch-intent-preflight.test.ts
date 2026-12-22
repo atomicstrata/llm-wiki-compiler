@@ -4,12 +4,13 @@
  * state change; successful preparation is visible before the executor is entered.
  */
 import { expect, it, vi } from "bun:test";
-import { chmod, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import * as executor from "../src/trust/executor.js";
 import { readCandidate } from "../src/compiler/candidates.js";
 import { writeState } from "../src/utils/state.js";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { approveBatch, stageBatchCandidate, useQuietBatchTests } from "./fixtures/review-batch.js";
 
@@ -47,7 +48,9 @@ it.each(["directory", "symlink", "read-only"])("refuses %s intent storage before
     await writeFile(sentinel, "untouched");
     await symlink(sentinel, file);
   }
-  if (kind === "read-only") await chmod(directory, 0o555);
+  // A POSIX read-only directory mode, or on Windows (where chmod only toggles the read-only attribute, which never stops a create in a
+  // directory) a proven ACL deny of add-file and add-subdirectory; the fixture proves the denial with a real create.
+  if (kind === "read-only") await denyCreate(directory);
   try {
     const result = await approveBatch(root.dir, candidate.id);
     expect(result.status).toBe("failed");
@@ -55,7 +58,7 @@ it.each(["directory", "symlink", "read-only"])("refuses %s intent storage before
     expect(await readCandidate(root.dir, candidate.id)).not.toBeNull();
     if (kind === "symlink") expect(await readFile(path.join(root.dir, "sentinel.json"), "utf8")).toBe("untouched");
   } finally {
-    if (kind === "read-only") await chmod(directory, 0o755);
+    if (kind === "read-only") await allowCreate(directory);
   }
 });
 

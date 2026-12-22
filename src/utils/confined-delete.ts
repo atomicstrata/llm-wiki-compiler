@@ -12,7 +12,7 @@
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, realpath, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
-import { fsyncDirectoryChain } from "./atomic-write-durability.js";
+import { fsyncDirectoryChain, syncPortableDirectory, usesPortableDirectoryBinding } from "./atomic-write-durability.js";
 import { resolveExpectedReal } from "./confined-read.js";
 import { lstatLeaf } from "./fs-presence.js";
 
@@ -126,6 +126,10 @@ export async function fsyncConfinedDirectory(root: string, dir: string, expected
   const real = await realpath(dir).catch(() => null);
   if (canonicalDir === null || real !== canonicalDir) throw new Error("confined directory sync target is not the expected directory");
   if (expected === undefined) return fsyncDirectoryChain(real);
+  // Windows: FlushFileBuffers needs a write-capable handle, which an O_RDONLY open cannot give (EPERM). The portable
+  // sync proves the pathname, the opened read-write handle and the pathname again all name the EXACT bigint identity
+  // and the same canonical directory, before and after the sync, so a replaced directory is still never synced.
+  if (usesPortableDirectoryBinding()) return void await syncPortableDirectory(real, expected, real);
   const handle = await open(real, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
   try {
     const held = await handle.stat({ bigint: true });

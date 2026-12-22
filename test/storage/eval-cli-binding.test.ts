@@ -35,6 +35,7 @@
  */
 
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, setSystemTime } from "bun:test";
 import { mocked } from "../mocked.js";
 import { restoreEnv, stubEnv } from "../stubs.js";
@@ -46,7 +47,7 @@ import evalCommand, {
   evalCacheClearCommand, evalCacheClearCommandFrom, evalCacheShowCommand, evalCacheShowCommandFrom, evalCommandFrom, evalHistoryCommand,
   evalHistoryCommandFrom, evalJudgementsCommand, evalJudgementsCommandFrom, evalReportCommand, evalReportCommandFrom, type EvalCommandSources,
 } from "../../src/commands/eval.js";
-import { enoent, entityScansOf, heldText, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, entityScansOf, heldText, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import type { CitationJudgeCacheFiles } from "../../src/eval/citation-support.js";
 import { callClaude } from "../../src/utils/llm.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
@@ -167,20 +168,21 @@ mintOnceThenRemove(tracker, async () => {
 
 /** The evaluation files over a map of texts: the reads, the cache file's reads and writes, and the report replacement. */
 function evalFilesIn(texts: Map<string, string>) {
+  // `texts` is keyed with slashes; the evaluation joins its file names natively (`thresholds.ts` uses path.join).
   const reads: EvalFileReads = {
-    readText: (rel) => (texts.has(rel) ? Promise.resolve(heldTextIn(texts, rel)) : Promise.reject(enoent())),
-    existsSync: (rel) => texts.has(rel),
+    readText: (rel) => (texts.has(slashed(rel)) ? Promise.resolve(heldTextIn(texts, rel)) : Promise.reject(enoent())),
+    existsSync: (rel) => texts.has(slashed(rel)),
   };
   const cache: CitationJudgeCacheFiles = { reads, writes: {
     makeDirectoryTree: () => Promise.resolve(),
-    removeFile: (rel) => (texts.delete(rel) ? Promise.resolve() : Promise.reject(enoent())),
-    appendText: (rel, text) => { texts.set(rel, heldTextIn(texts, rel) + text); return Promise.resolve(); },
+    removeFile: (rel) => (texts.delete(slashed(rel)) ? Promise.resolve() : Promise.reject(enoent())),
+    appendText: (rel, text) => { texts.set(slashed(rel), heldTextIn(texts, rel) + text); return Promise.resolve(); },
   } };
-  return { reads, cache, report: { writeAtomic: (rel: string, text: string) => { texts.set(rel, text); return Promise.resolve(); } } };
+  return { reads, cache, report: { writeAtomic: (rel: string, text: string) => { texts.set(slashed(rel), text); return Promise.resolve(); } } };
 }
 /** A held text, or the empty text for a file not written yet. */
 function heldTextIn(texts: Map<string, string>, rel: string): string {
-  const text = texts.get(rel);
+  const text = texts.get(slashed(rel));
   return text === undefined ? "" : text;
 }
 
@@ -192,23 +194,23 @@ function queueOver(copy: Copy): Queue {
   const listing = (entries: LocalEntry[]) => ({ exists: () => Promise.resolve(true), listEntries: () => Promise.resolve(entries) });
   return {
     directory(relDir) {
-      const entries = copy.listings.get(relDir);
+      const entries = copy.listings.get(slashed(relDir));
       return Promise.resolve(entries === undefined ? null : listing(entries));
     },
     leaf(relDir, fileName) {
-      return Promise.resolve({ location: `queue:${relDir}/${fileName}`, readText: recordText(`${relDir}/${fileName}`) });
+      return Promise.resolve({ location: `queue:${slashed(relDir)}/${fileName}`, readText: recordText(`${slashed(relDir)}/${fileName}`) });
     },
   };
 }
 /** The source scan's two reads over a copy: the configuration text (absent, so the default selection) and the listings under a directory. */
 function scanOver(copy: Copy): Scan {
   const listingOf = async (rel: string) => {
-    const entries = copy.listings.get(rel);
+    const entries = copy.listings.get(slashed(rel));
     if (entries === undefined) throw enoent();
     return entries;
   };
   return {
-    realDirectory: async (relDir) => (copy.listings.has(relDir) ? { listEntries: (relative) => listingOf([relDir, relative].filter(Boolean).join("/")) } : null),
+    realDirectory: async (relDir) => (copy.listings.has(slashed(relDir)) ? { listEntries: (relative) => listingOf([relDir, relative].filter(Boolean).join("/")) } : null),
     readText: async (rel) => heldText(copy, rel),
     locate: unasked("scan.locate"), listNames: unasked("scan.listNames"), exists: unasked("scan.exists"), statNoFollow: unasked("scan.statNoFollow"),
     readConfinedFile: unasked("scan.readConfinedFile"), readConfinedPage: unasked("scan.readConfinedPage"),
@@ -219,13 +221,13 @@ function scanOver(copy: Copy): Scan {
 function inMemory(from: Minted<OnDisk>, texts: Map<string, string>): { handlers: Handlers; sources: EvalCommandSources } {
   const { copy, onDisk: { real } } = from;
   const { reads, cache, report } = evalFilesIn(texts);
-  const under = (location: string): string => location.slice(real.length + 1);
+  const under = (location: string): string => slashed(location.slice(real.length + 1)); // the copy is keyed with slashes
   const resolves = (location: string): boolean => copy.files.has(under(location)) || copy.listings.has(under(location));
   const queue = queueOver(copy);
   const scan = scanOver(copy);
   const lint = (): EvalCommandSources["live"]["health"] => lintSourcesOver(from, [], NO_ENTITIES, { candidates: queue });
   const cited = { readText: async (location: string) => heldText(copy, under(location)), locations: {
-    sourcesDir: `${real}/sources`, realPath: (location: string) => (resolves(location) ? Promise.resolve(location) : Promise.reject(enoent())),
+    sourcesDir: path.join(real, "sources"), realPath: (location: string) => (resolves(location) ? Promise.resolve(location) : Promise.reject(enoent())),
   } };
   const sources: EvalCommandSources = {
     candidates: { candidates: queue, sources: cited, judgeCache: cache, report },

@@ -14,17 +14,38 @@ import { lstat, readdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-/** Return an absent-path value only for ENOENT; keep measurement failures visible. */
-async function ifAbsent<T>(read: () => Promise<T>, absent: T): Promise<T> {
+/**
+ * Throw ENOTDIR when an existing ancestor of `target` (below `root`) is not a directory. POSIX reports that as ENOTDIR
+ * itself, but Windows answers ENOENT for a path under a regular file (libuv maps ERROR_PATH_NOT_FOUND, ERROR_DIRECTORY and
+ * ERROR_INVALID_NAME to UV_ENOENT and has no ENOTDIR), which would read as "genuinely absent". Walking down from `root`
+ * stops at the first missing ancestor, so a truly absent area stays absent.
+ */
+async function assertAncestorsAreDirectories(root: string, target: string): Promise<void> {
+  const segments = path.relative(root, target).split(path.sep).filter(Boolean).slice(0, -1);
+  let current = root;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (info === null) return;
+    if (!info.isDirectory() && !info.isSymbolicLink()) throw Object.assign(new Error(`ENOTDIR: not a directory, ${current}`), { code: "ENOTDIR", path: current });
+  }
+}
+
+/** Return an absent-path value only for a TRUE ENOENT (no ancestor is a regular file); keep measurement failures visible. */
+async function ifAbsent<T>(root: string, target: string, read: () => Promise<T>, absent: T): Promise<T> {
   try { return await read(); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return absent;
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    await assertAncestorsAreDirectories(root, target);
+    return absent;
   }
 }
 
 /** Total bytes of every regular file under `dir` (0 when absent). */
-async function bytesUnder(dir: string): Promise<{ files: number; bytes: number }> {
-  const entries = await ifAbsent(() => readdir(dir, { recursive: true }), [] as string[]);
+async function bytesUnder(root: string, dir: string): Promise<{ files: number; bytes: number }> {
+  const entries = await ifAbsent(root, dir, () => readdir(dir, { recursive: true }), [] as string[]);
   let files = 0;
   let bytes = 0;
   for (const name of entries) {
@@ -37,13 +58,15 @@ async function bytesUnder(dir: string): Promise<{ files: number; bytes: number }
 /** Actual on-disk bytes per indexed store, per incumbent file and per corpus area. */
 export async function diskBytes(root: string): Promise<Record<string, unknown>> {
   const disk: Record<string, unknown> = {};
-  for (const store of await ifAbsent(() => readdir(path.join(root, ".llmwiki", "indexed")), [] as string[])) {
-    disk[`indexed/${store}`] = await bytesUnder(path.join(root, ".llmwiki", "indexed", store));
+  const indexed = path.join(root, ".llmwiki", "indexed");
+  for (const store of await ifAbsent(root, indexed, () => readdir(indexed), [] as string[])) {
+    disk[`indexed/${store}`] = await bytesUnder(root, path.join(indexed, store));
   }
   for (const leaf of ["wiki/graph/events.jsonl", "wiki/graph/relations.jsonl", ".llmwiki/embeddings.json", ".llmwiki/embeddings.bin", ".llmwiki/state.json", "wiki/index.md"]) {
-    disk[leaf] = (await ifAbsent(() => lstat(path.join(root, leaf)), null))?.size ?? 0;
+    const file = path.join(root, leaf);
+    disk[leaf] = (await ifAbsent(root, file, () => lstat(file), null))?.size ?? 0;
   }
-  for (const area of ["sources", "wiki/concepts", ".llmwiki/workspaces"]) disk[area] = await bytesUnder(path.join(root, area));
+  for (const area of ["sources", "wiki/concepts", ".llmwiki/workspaces"]) disk[area] = await bytesUnder(root, path.join(root, area));
   return disk;
 }
 

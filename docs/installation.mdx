@@ -20,20 +20,14 @@ llmwiki is a Node.js CLI that you install once globally with npm. After installa
 
 ### Platform limitations
 
-Release CI runs on Linux only, and full Windows filesystem-confinement guarantees remain unverified. Use Linux for untrusted projects until [the Windows validation work](https://github.com/atomicstrata/llm-wiki-compiler/issues/217) is complete.
+Windows support is still under validation and is not full support. The CLI has been built and a selected set of tests has run on native Windows with Node 24 on NTFS; the full test suite has not been qualified there. Use Linux for untrusted projects until [the Windows validation work](https://github.com/atomicstrata/llm-wiki-compiler/issues/217) is complete.
 
-Where the operating system lacks native no-follow flags, private-file reads and
-append-only stores fall back to a portable check: a file must be regular and
-retain the same filesystem identity before and after opening, and missing stores
-are created exclusively. Filesystems that cannot supply a nonzero file identity
-are refused rather than read without that check.
+Windows does not provide the `O_NOFOLLOW`, `O_DIRECTORY` or `O_NONBLOCK` open flags, so llmwiki checks files and directories differently there:
 
-This fallback has been tested through capability simulations, **not on a native
-Windows runner**. It does not establish full Windows support. On POSIX systems,
-native no-follow and nonblocking opens are used. Directory-handle verification,
-including offline template verification and anchored tap-key reads, refuses
-operation where the required directory flags are unavailable. Continue using
-Linux for untrusted projects; the Windows CI work remains open.
+- **Files:** private-file reads and append-only stores use a portable check. The file must be regular and keep the same exact filesystem identity before and after opening, and missing stores are created exclusively. Filesystems that cannot supply a nonzero file ID are refused.
+- **Directories:** a directory must be a real directory (not a symbolic link or junction) before it is opened. Its exact device and nonzero file ID are compared and rechecked before each use, and a change detected on recheck is refused. This detects a swap; it does not guarantee that one cannot happen.
+
+On POSIX systems, native no-follow, directory and nonblocking opens are used. Directory anchoring is refused on a non-Windows platform that lacks those flags. These checks do not establish full Windows support or confinement guarantees.
 
 Install the `llm-wiki-compiler` package globally. The package registers the `llmwiki` binary on your `PATH`:
 

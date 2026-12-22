@@ -12,7 +12,7 @@
 
 import { mkdir } from "fs/promises";
 import path from "path";
-import type { ParentBinding } from "./atomic-write-durability.js";
+import { captureExactIdentity, type ParentBinding } from "./atomic-write-durability.js";
 import { lstat, realpath } from "./fs-metadata.js";
 import { confineUnderRoot, isInsideDir, safeRealpath } from "./path-confine.js";
 
@@ -23,14 +23,27 @@ export interface ParentPrepareOptions {
   afterParentCheckForTest?: () => Promise<void>;
 }
 
-/** Create and bind the exact parent of `filePath`, shared by every atomic writer. */
+/**
+ * Create and bind the exact parent of `filePath`, shared by every atomic writer.
+ *
+ * `preflightParent` (strict writes only) runs after confinement has accepted the destination and BEFORE anything is
+ * created, with the destination's parent directory, so a capability probe can never touch a path confinement refused.
+ * It is a separate argument, not a property merged into `opts`: copying the caller's options with a spread keeps only
+ * own enumerable properties and would silently drop an inherited or non-enumerable `confineRoot` / `exactParent`.
+ */
 export async function prepareParent(
   filePath: string,
   opts: ParentPrepareOptions | undefined,
+  preflightParent?: (dir: string) => Promise<void>,
 ): Promise<{ dir: string; binding: ParentBinding | undefined }> {
   const dir = path.dirname(filePath);
   const realRoot = opts?.confineRoot === undefined
     ? undefined : await assertAncestorInRoot(filePath, opts.confineRoot, opts.exactParent === true);
+  // Probe the spelling confinement already proved: the canonical root plus the destination's relative path. The
+  // lexical dir may start with a link to that root, which the probe (rightly) refuses as a redirect.
+  if (preflightParent !== undefined) {
+    await preflightParent(realRoot === undefined ? dir : path.join(realRoot, path.relative(opts!.confineRoot!, dir)));
+  }
   await mkdir(dir, { recursive: true });
   const binding = await assertParentNotSymlink(dir, opts?.confineRoot, opts?.exactParent === true, realRoot);
   await opts?.afterParentCheckForTest?.();
@@ -94,5 +107,6 @@ export async function assertParentNotSymlink(
   }
   const expected = path.join(realRoot, path.relative(path.resolve(confineRoot), path.resolve(dir)));
   if (exactParent && realDir !== expected) throw new Error(`write directory redirects from its canonical project path: ${dir}`);
-  return { dir, lexicalRoot: path.resolve(confineRoot), realRoot, realDir, dev: dirStat.dev, ino: dirStat.ino };
+  const exact = await captureExactIdentity(dir);
+  return { dir, lexicalRoot: path.resolve(confineRoot), realRoot, realDir, dev: dirStat.dev, ino: dirStat.ino, ...(exact === undefined ? {} : { exact }) };
 }

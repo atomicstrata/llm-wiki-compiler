@@ -35,10 +35,11 @@ import { describe, expect, it, afterAll, beforeAll } from "bun:test";
 import { readReport, report } from "../../src/compiler/batch/report.js";
 import { applyRunRetirement, previewRunRetirement } from "../../src/indexed/run-retire.js";
 import * as lockOwner from "../../src/utils/lock-owner.js";
+import { wrongPrivateMode } from "../fixtures/private-mode.js";
 import { newScratchBatchRun } from "../batch/scratch-run.js";
 import { copyProjectTemplate, ownPidOwnerSeamPerTest, ownPidSerializeOwnerSpy, privateRoots } from "../fixtures/scoped-test-roots.js";
 import {
-  activeIndexedProject, barrierBytes, barrierNameState, DENIED_OWNER, NO_BARRIER_NAMES, plantBarrier, STALE_OWNER, UNCERTAIN_OWNER, type PlantedState,
+  activeIndexedProject, barrierBytes, barrierNameState, DENIED_OWNER, NO_BARRIER_NAMES, plantBarrier, STALE_OWNER, UNCERTAIN_OWNER, withSignalZeroDenied, type PlantedState,
 } from "./barrier-publication-fixture.js";
 
 /** Durable commits on the test volume. */
@@ -105,7 +106,7 @@ describe("a fresh retirement apply clears exactly a stale interrupted barrier", 
 /** The refused layouts: [label, state, bytes, mode]. */
 const REFUSED: readonly (readonly [string, PlantedState, string, number])[] = [
   ["a truncated W", "W", barrierBytes(STALE_OWNER).slice(0, 40), 0o600],
-  ["a wrong-mode R", "R", barrierBytes(STALE_OWNER), 0o644],
+  ["a wrong-mode R", "R", barrierBytes(STALE_OWNER), wrongPrivateMode(0o644)], // Windows: a genuinely wrong mode is read-only
   ["a foreign-inode R+F", "RF-foreign-inode", barrierBytes(STALE_OWNER), 0o600],
   ["a third link on R+F", "RF-third-link", barrierBytes(STALE_OWNER), 0o600],
   ["F beside W", "FW", barrierBytes(STALE_OWNER), 0o600],
@@ -121,9 +122,13 @@ describe("anything else refuses before publication and keeps every name", () => 
       const root = await retirementProject();
       await plantBarrier(root, state, bytes, mode);
       const before = await barrierNameState(root);
-      const preview = await previewRunRetirement(root, { keepFinished: 0 });
-      expect(preview.admissible).toBe(false);
-      expect(await codeOf(applyRunRetirement(root, preview.plan, { readersOffline: true }))).toBe("indexed_runs_blocked");
+      // The EPERM owner needs signal 0 to pid 1 to answer EPERM, which only POSIX does by itself: scoped, restored seam.
+      const refuse = async () => {
+        const preview = await previewRunRetirement(root, { keepFinished: 0 });
+        expect(preview.admissible).toBe(false);
+        expect(await codeOf(applyRunRetirement(root, preview.plan, { readersOffline: true }))).toBe("indexed_runs_blocked");
+      };
+      await (label === "an EPERM-owner R" ? withSignalZeroDenied(DENIED_OWNER.pid, refuse) : refuse());
       expect(await barrierNameState(root)).toEqual(before);
     }, CASE_TIMEOUT_MS);
   }

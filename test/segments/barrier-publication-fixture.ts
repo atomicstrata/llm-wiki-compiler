@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { chmod, link, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { spyOn } from "bun:test";
 import { SCALE_RECORD_FILE } from "../../src/scale/contracts.js";
 import { SCALE_POLICY_V2, type ScaleRecordV2 } from "../../src/scale/contracts-v2.js";
 import { serializeAnyScaleRecord } from "../../src/scale/record-v2-schema.js";
@@ -30,6 +31,21 @@ export const STALE_OWNER = { pid: 999_999 };
 export const UNCERTAIN_OWNER = { pid: process.pid };
 /** Pid 1: signal 0 is denied (EPERM), which proves nothing about staleness. */
 export const DENIED_OWNER = { pid: 1 };
+
+/**
+ * Run `body` with signal 0 to exactly `pid` answering EPERM, as a live process owned by another user does on POSIX,
+ * and every other kill forwarded untouched; restored even when `body` throws. Windows has no such answer for pid 1
+ * (Node and Bun both report ESRCH there), so the denied owner is made deterministic on every host with this scoped
+ * seam instead of relying on what the host happens to say about one pid.
+ */
+export async function withSignalZeroDenied<T>(pid: number, body: () => Promise<T>): Promise<T> {
+  const realKill = process.kill.bind(process);
+  const seam = spyOn(process, "kill").mockImplementation(((target: number, signal?: string | number) => {
+    if (target === pid && signal === 0) throw Object.assign(new Error("kill EPERM"), { code: "EPERM", syscall: "kill" });
+    return realKill(target, signal);
+  }) as typeof process.kill);
+  try { return await body(); } finally { seam.mockRestore(); }
+}
 /** The state names the writer can leave, and the malformed layouts the tests also plant. */
 export type PlantedState = "W" | "WR" | "R" | "RF" | "FW" | "RF-foreign-inode" | "RF-third-link";
 

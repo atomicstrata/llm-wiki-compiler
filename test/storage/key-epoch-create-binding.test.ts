@@ -20,12 +20,14 @@
  */
 
 import { mkdir, stat } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import * as operationKey from "../../src/operation-bundles/key-epoch.js";
 import { operationKeyEpochId } from "../../src/operation-bundles/run-integrity.js";
 import * as preparationKey from "../../src/preparations/key-epoch.js";
 import { preparationKeyEpochId } from "../../src/preparations/run-integrity.js";
 import * as atomicWriteModule from "../../src/utils/atomic-write.js";
+import { isPrivateMode } from "../fixtures/private-mode.js";
 import { tempRootTracker } from "../temp-roots.js";
 
 const tracker = tempRootTracker();
@@ -114,12 +116,12 @@ describe.each(EPOCHS)("$name empty-epoch key creation over its steps", (epoch) =
 
   it("B2 the root form publishes a real 0600 key under its root through the incumbent no-replace write", async () => {
     const root = await tracker.create(`key-epoch-create-${epoch.name}-`, { real: true });
-    await mkdir(`${root}/.llmwiki`, { recursive: true });
+    await mkdir(path.join(root, ".llmwiki"), { recursive: true });
     const write = vi.spyOn(atomicWriteModule, "atomicWriteNoReplaceDurable");
     const id = await epoch.createAt(root);
     const [file, text, options] = write.mock.calls[0]!;
-    expect([String(file).startsWith(`${root}/.llmwiki/`), epoch.epochOf(Buffer.from(String(text), "base64")) === id, options]).toEqual([true, true, { confineRoot: root, exactParent: true, mode: 0o600 }]);
-    expect((await stat(String(file))).mode & 0o777).toBe(0o600);
+    expect([String(file).startsWith(path.join(root, ".llmwiki") + path.sep), epoch.epochOf(Buffer.from(String(text), "base64")) === id, options]).toEqual([true, true, { confineRoot: root, exactParent: true, mode: 0o600 }]);
+    expect(isPrivateMode((await stat(String(file))).mode)).toBe(true);
   });
 });
 

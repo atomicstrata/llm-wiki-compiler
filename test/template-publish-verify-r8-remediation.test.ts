@@ -3,7 +3,8 @@
  * @description Regression coverage for R8 root-binding, retained-directory,
  * and path-free tap-key failure remediation at production chokepoints.
  */
-import { chmod, cp, rename, writeFile } from "node:fs/promises";
+import { cp, rename, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
@@ -23,7 +24,6 @@ import {
 } from "./fixtures/template-publish-distribution.js";
 
 const fixtures: PublishDistribution[] = [];
-const permissionIt = it.skipIf(process.platform === "win32");
 const TERMINAL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
 afterEach(async () => Promise.all(fixtures.splice(0).map(removePublishDistribution)));
@@ -73,16 +73,22 @@ describe("template publish verify R8 remediation", () => {
     )).rejects.toThrow(/changed during enumeration|directory.*changed|concurrent/i);
   });
 
-  permissionIt.each([{ args: [] }, { args: ["--json"] }])(
+  it.each([{ args: [] }, { args: ["--json"] }])(
     "keeps an unreadable long tap-key path private in mode $args",
     async ({ args }) => {
       const tree = await fixture();
-      const secret = path.join(tree.root, `secret-\n\r\u001b-${"x".repeat(160)}`);
+      // Windows file names cannot contain control characters, so there the name is the same long name without them
+      // (the output must still never echo the path and must stay within the byte bound).
+      const controls = process.platform === "win32" ? "" : "\n\r\u001b";
+      const secret = path.join(tree.root, `secret-${controls}-${"x".repeat(160)}`);
       await rename(tree.keyFile, secret);
-      await chmod(secret, 0o000);
-
-      const result = await runPublishVerify(tree, args, TAP_KEY.keyId, secret);
-      assertPrivateTapKeyFailure(result, secret);
+      await denyRead(secret); // POSIX chmod 000; a real read-data ACL deny on Windows, proven by a read
+      try {
+        const result = await runPublishVerify(tree, args, TAP_KEY.keyId, secret);
+        assertPrivateTapKeyFailure(result, secret);
+      } finally {
+        await allowRead(secret, 0o600);
+      }
     },
   );
 });

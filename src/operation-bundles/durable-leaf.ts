@@ -9,14 +9,14 @@ import type { Stats } from "node:fs";
 import { lstat } from "../utils/fs-metadata.js";
 import type { HeldLeaf, ScannedLeafBytes } from "../utils/scanned-leaf-bytes.js";
 import {
-  openConfinedLeaf, passesPostOpenChecks, readConfirmedBufferOrElse,
+  openConfinedLeaf, passesPostOpenChecks, readConfirmedBufferOrElse, sameFileIdentity,
   type CappedLeafRead, type CappedLeafReadBuffer, type ConfirmedLeafOpen,
 } from "../utils/confined-read.js";
 import {
   durableTempPath, durableWritingPath,
 } from "../utils/atomic-write-no-replace-durable.js";
 
-type LinkedLeaf = Pick<ConfirmedLeafOpen, "leaf" | "dev" | "ino" | "nlink">;
+type LinkedLeaf = Pick<ConfirmedLeafOpen, "leaf" | "dev" | "ino" | "physicalId" | "nlink">;
 
 /** Preserve absence while distinguishing an unreadable alias lookup. */
 async function optionalStat(file: string): Promise<Stats | null | undefined> {
@@ -27,26 +27,28 @@ async function optionalStat(file: string): Promise<Stats | null | undefined> {
   }
 }
 
-/** Confirm a reserved companion names the same regular-file inode. */
-function aliasMatches(opened: LinkedLeaf, alias: Stats): boolean {
-  return alias.isFile() && !alias.isSymbolicLink() &&
-    alias.dev === opened.dev && alias.ino === opened.ino;
+/** A reserved companion that is present, with the path it was found at (an exact identity re-read needs it). */
+interface PresentAlias { file: string; stats: Stats }
+
+/** Confirm a reserved companion names the same regular-file inode, compared exactly when the ids round above 2^53. */
+async function aliasMatches(opened: LinkedLeaf, alias: PresentAlias): Promise<boolean> {
+  if (!alias.stats.isFile() || alias.stats.isSymbolicLink()) return false;
+  // A faulting exact look is "not proven the same file": the companion contract fails closed (unavailable).
+  return sameFileIdentity(alias.stats, opened, () => lstat(alias.file, { bigint: true })).catch(() => false);
 }
 
 /** Match the protocol's stable destination-only or one-companion states. */
-function companionLinksMatch(opened: LinkedLeaf, present: Stats[]): boolean {
+async function companionLinksMatch(opened: LinkedLeaf, present: PresentAlias[]): Promise<boolean> {
   if (opened.nlink === 1) return present.length === 0;
   if (opened.nlink !== 2 || present.length !== 1) return false;
   return aliasMatches(opened, present[0]!);
 }
 
 async function reservedLinksAreExact(opened: LinkedLeaf): Promise<boolean> {
-  const aliases = await Promise.all([
-    optionalStat(durableTempPath(opened.leaf)),
-    optionalStat(durableWritingPath(opened.leaf)),
-  ]);
+  const files = [durableTempPath(opened.leaf), durableWritingPath(opened.leaf)];
+  const aliases = await Promise.all(files.map(optionalStat));
   if (aliases.includes(null)) return false;
-  const present = aliases.filter((item): item is Stats => item !== undefined);
+  const present = aliases.flatMap((stats, index) => (stats === undefined || stats === null ? [] : [{ file: files[index]!, stats }]));
   return companionLinksMatch(opened, present);
 }
 

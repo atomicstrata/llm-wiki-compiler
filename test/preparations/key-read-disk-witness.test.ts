@@ -33,6 +33,7 @@ import { readPreparationKey, readPreparationKeyEpoch } from "../../src/preparati
 import { preparationKeyFile } from "../../src/preparations/paths.js";
 import { preparationKeyEpochId } from "../../src/preparations/run-integrity.js";
 import { durableTempPath } from "../../src/utils/atomic-write-no-replace-durable.js";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import { tempRootTracker } from "../temp-roots.js";
 
 const OWN_PREFIX = "preparation-key-read-witness-";
@@ -98,13 +99,29 @@ describe("preparation key read on the local disk: the healthy leaf and absence",
   });
 });
 
+/**
+ * Both root forms over a leaf with the wrong mode `mode`. A Windows file has no group or owner-only bits (Node
+ * reports only the write bit, and the health check ignores POSIX modes there), so the same fault there is a leaf the
+ * owner cannot read, made with a proven ACL read deny and put back in `finally`.
+ */
+async function bothFormsOverWrongModeLeaf(mode: number): Promise<{ key: unknown; epoch: unknown }> {
+  const root = await storeWithKeyLeaf(KEY_TEXT, mode);
+  const leaf = preparationKeyFile(root);
+  if (process.platform === "win32") await denyRead(leaf);
+  try {
+    return await bothForms(root);
+  } finally {
+    if (process.platform === "win32") await allowRead(leaf, OWNER_ONLY);
+  }
+}
+
 describe("preparation key read on the local disk: owner and mode", () => {
   it("W3 a leaf readable by the group is unavailable, with the same healthy text", async () => {
-    expect(await bothForms(await storeWithKeyLeaf(KEY_TEXT, GROUP_READABLE))).toEqual(UNAVAILABLE);
+    expect(await bothFormsOverWrongModeLeaf(GROUP_READABLE)).toEqual(UNAVAILABLE);
   });
 
   it("W3 a leaf that is not exactly owner read-write is unavailable", async () => {
-    expect(await bothForms(await storeWithKeyLeaf(KEY_TEXT, OWNER_READ_ONLY))).toEqual(UNAVAILABLE);
+    expect(await bothFormsOverWrongModeLeaf(OWNER_READ_ONLY)).toEqual(UNAVAILABLE);
   });
 });
 

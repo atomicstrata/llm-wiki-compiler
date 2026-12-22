@@ -78,12 +78,13 @@ it("deduplicates defensive internal-only overlap and keeps default shape", async
   // The workflow-run rule loads the profile through the sources form.
   vi.spyOn(profileLoader, "loadProfileFrom").mockResolvedValue(loaded);
   const { results } = await lint(await realpath(env.dir));
+  const SAME_PAGE = path.join("wiki", "concepts", "same.md");
   const confidence = results.filter((r) => r.rule === "low-confidence");
   expect(confidence).toHaveLength(2);
-  expect(confidence.map((r) => [r.file.endsWith("wiki/concepts/same.md"), r.entityType]))
+  expect(confidence.map((r) => [r.file.endsWith(SAME_PAGE), r.entityType]))
     .toEqual([[true, undefined], [false, "tasks"]]);
   expect(confidence[0]).not.toHaveProperty("entityType");
-  expect(results.filter((r) => r.rule === "empty-page" && r.file.endsWith("wiki/concepts/same.md"))).toHaveLength(2);
+  expect(results.filter((r) => r.rule === "empty-page" && r.file.endsWith(SAME_PAGE))).toHaveLength(2);
 });
 
 it("rejects overlap through the real profile loader", async () => {

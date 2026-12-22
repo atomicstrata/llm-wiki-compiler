@@ -21,7 +21,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { mkdir, mkdtemp, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -88,7 +89,13 @@ describe("createPrivateLeafExclusive", () => {
     closeFault.armed = true;
     expect(await settled(createPrivateLeafExclusive(at("leaf"), RECORD))).toBe("Error:close failed after closing");
     closeFault.armed = false;
-    expect(await readFile(at("leaf"), "utf-8")).toBe(RECORD);
+    if (fsConstants.O_NOFOLLOW) {
+      expect(await readFile(at("leaf"), "utf-8")).toBe(RECORD);
+      return;
+    }
+    // Without O_NOFOLLOW (Windows) the text goes to a sibling that is linked to the leaf only after a good close: a close
+    // failure publishes nothing and removes the sibling, so neither the leaf nor a `.new` file is left behind.
+    expect(await readdir(base)).toEqual([]);
   });
 });
 

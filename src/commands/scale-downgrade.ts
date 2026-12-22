@@ -24,9 +24,10 @@
  */
 
 import { constants } from "node:fs";
-import { open, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import type { CapabilityNameV3, DowngradeTarget } from "../scale/contracts-v2.js";
 import { ScaleRefusalError } from "../scale/contracts.js";
+import { NoFollowOpenError, openRegularNoFollow } from "../utils/no-follow-open.js";
 import { applyScaleDowngrade, type DowngradeApplyResultV1 } from "../scale/downgrade-apply.js";
 import { cancelScaleDowngrade, type DowngradeCancelResultV1 } from "../scale/downgrade-cancel.js";
 import { listScaleArchives, readArchivedReport } from "../scale/downgrade-archive-reader.js";
@@ -164,10 +165,12 @@ const planFileInvalid = (file: string, why: string): ScaleDowngradeError => new 
  * is refused as an invalid plan, and the handle is always closed.
  */
 async function readPlanText(file: string): Promise<string> {
-  // NONBLOCK so a FIFO or device cannot hang the open before it is rejected as not a regular file.
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => { throw planFileInvalid(file, "cannot be opened as a regular file"); });
+  // NONBLOCK so a FIFO or device cannot hang the open before it is rejected. Where the platform has no O_NOFOLLOW
+  // (Windows) the helper refuses a link and binds the handle to the exact file, so a symlink is never followed.
+  const { handle } = await openRegularNoFollow(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: unknown) => {
+    throw planFileInvalid(file, error instanceof NoFollowOpenError && error.reason === "not-regular" ? "is not a regular file" : "cannot be opened as a regular file");
+  });
   try {
-    if (!(await handle.stat()).isFile()) throw planFileInvalid(file, "is not a regular file");
     const buffer = Buffer.alloc(MAX_PLAN_FILE_BYTES + 1);
     let filled = 0;
     for (let read = -1; read !== 0 && filled < buffer.length; filled += read) read = (await handle.read(buffer, filled, buffer.length - filled, filled)).bytesRead;

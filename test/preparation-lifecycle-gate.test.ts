@@ -18,7 +18,8 @@
  * pending per-run quarantine or key reset.
  */
 
-import { chmod, mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import os from "node:os";
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
@@ -134,11 +135,12 @@ async function unbindablePruneRegistry(): Promise<void> {
   await symlinkRegistry(root, PREPARATION_PRUNE_REGISTRY);
 }
 
-/** Make the quarantine registry unreadable in place. */
-async function unreadableQuarantineRegistry(): Promise<void> {
+/** Make the quarantine registry unreadable in place; the caller restores the returned registry in a `finally`. */
+async function unreadableQuarantineRegistry(): Promise<string> {
   const registry = path.join(root, ".llmwiki", PREPARATION_QUARANTINE_SEGMENT);
   await mkdir(registry, { recursive: true });
-  await chmod(registry, 0o000);
+  await denyDirectoryAccess(registry);
+  return registry;
 }
 
 /**
@@ -161,11 +163,15 @@ describe("mutation gate: unreadable state is distinguished by registry", () => {
 
   it("REFUSES when the quarantine registry cannot be observed", async () => {
     await stagePreparation(root);
-    await unreadableQuarantineRegistry();
-    expect(await resolvePreparationLifecyclePending(root))
-      .toMatchObject({ status: "unavailable", registries: ["quarantine"] });
-    await expect(acquireMutationLock(root, "ordinary"))
-      .rejects.toBeInstanceOf(PreparationLifecycleGateError);
+    const registry = await unreadableQuarantineRegistry();
+    try {
+      expect(await resolvePreparationLifecyclePending(root))
+        .toMatchObject({ status: "unavailable", registries: ["quarantine"] });
+      await expect(acquireMutationLock(root, "ordinary"))
+        .rejects.toBeInstanceOf(PreparationLifecycleGateError);
+    } finally {
+      await allowListing(registry);
+    }
   });
 
   it("REFUSES an ORDINARY mutation when the fault cannot be attributed to any registry", async () => {
@@ -216,12 +222,12 @@ describe("mutation gate: unreadable state is distinguished by registry", () => {
   it("REFUSES an unreadable UNIT rather than degrading it as a registry fault", async () => {
     const unitId = await sweepStagedThenCrashed(root, CRASHED_AT);
     const unitRoot = path.join(root, ".llmwiki", PREPARATION_PRUNE_REGISTRY, unitId);
-    await chmod(unitRoot, 0o000);
+    await denyDirectoryAccess(unitRoot);
     try {
       await expect(acquireMutationLock(root, "ordinary"))
         .rejects.toThrow(/maintenance is unfinished/u);
     } finally {
-      await chmod(unitRoot, 0o700);
+      await allowListing(unitRoot);
     }
   });
 
