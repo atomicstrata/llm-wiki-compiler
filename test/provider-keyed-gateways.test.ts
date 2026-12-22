@@ -18,6 +18,7 @@ describe.each([
   ["trustedrouter", "TrustedRouter", "TRUSTEDROUTER_API_KEY"],
   ["straitly", "Straitly", "STRAITLY_API_KEY"],
   ["sidehop", "Sidehop", "SIDEHOP_API_KEY"],
+  ["infer", "Infer", "INFER_API_KEY"],
 ])("the %s gateway", (name, label, keyVar) => {
   it.each([undefined, "", " "])("names the missing key when it is %j", (key) => {
     stubEnv(keyVar, key);
