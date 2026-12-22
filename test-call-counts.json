@@ -1071,6 +1071,7 @@
     "test/provider-copilot.test.ts": {"fs":0,"spawn":0},
     "test/provider-credential-isolation.test.ts": {"fs":0,"spawn":0},
     "test/provider-factory.test.ts": {"fs":0,"spawn":0},
+    "test/provider-aigrow.test.ts": {"fs":0,"spawn":0},
     "test/provider-hopscotch.test.ts": {"fs":0,"spawn":0},
     "test/provider-morse.test.ts": {"fs":0,"spawn":0},
     "test/provider-nodecode.test.ts": {"fs":0,"spawn":0},

@@ -106,6 +106,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "aigrow",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -152,6 +153,8 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // AIGROW ids have no vendor prefix; this default supports tool calls.
+  aigrow: "claude-haiku-5.5",
 };
 
 /** Default Ollama API base URL. */
@@ -183,6 +186,9 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
+
+/** AIGROW OpenAI-compatible API base URL. */
+export const AIGROW_BASE_URL = "https://aigrow.gg/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).
