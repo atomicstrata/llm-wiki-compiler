@@ -9,11 +9,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { lstat, mkdir, readdir, readFile, realpath, symlink } from "node:fs/promises";
-import { constants as realConstants } from "node:fs";
 import path from "node:path";
 import { assertCurrentParent } from "../src/utils/atomic-write-durability.js";
 import { DirectorySyncScope } from "../src/utils/directory-sync-scope.js";
 import { AtomicWriteStrictDurabilityUnsupportedError, atomicWrite } from "../src/utils/atomic-write.js";
+import { recordReadWriteOpens } from "./fixtures/read-write-open-recorder.js";
 import { missingFlagsFs, setNoFollowFlagsMissing } from "./fixtures/missing-nofollow-flags.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 
@@ -24,13 +24,9 @@ const inject = { directoryOpenFailure: false, failureCode: "ENOTSUP" };
 vi.mock("node:fs", () => missingFlagsFs());
 vi.mock("fs/promises", () => ({
   ...realFsPromises,
-  open: ((file: string, flags?: number, ...rest: unknown[]) => {
-    if (flags === realConstants.O_RDWR) {
-      readWriteOpens.push(path.resolve(String(file)));
-      if (inject.directoryOpenFailure) throw Object.assign(new Error("injected directory open failure"), { code: inject.failureCode, syscall: "open" });
-    }
-    return (realFsPromises.open as (...all: unknown[]) => unknown)(file, flags, ...rest);
-  }) as typeof realFsPromises.open,
+  open: recordReadWriteOpens(realFsPromises.open, readWriteOpens, () => {
+    if (inject.directoryOpenFailure) throw Object.assign(new Error("injected directory open failure"), { code: inject.failureCode, syscall: "open" });
+  }),
 }));
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;

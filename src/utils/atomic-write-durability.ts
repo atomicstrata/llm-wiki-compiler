@@ -106,6 +106,7 @@ async function nearestExistingDirectory(start: string): Promise<string> {
  * redirected directory is never opened writable.
  */
 export async function syncPortableDirectory(directory: string, expected: ExactIdentity, realDir?: string): Promise<Stats> {
+  if (expected.ino === 0n) throw new Error(noFileIdMessage(directory));
   await assertPortablePath(directory, expected, realDir);
   const handle = await open(directory, fsConstants.O_RDWR);
   try {
@@ -121,6 +122,11 @@ export async function syncPortableDirectory(directory: string, expected: ExactId
   } finally {
     await handle.close();
   }
+}
+
+/** A volume that reports file id 0 has no identity to bind: two different files would compare equal. */
+function noFileIdMessage(target: string): string {
+  return `refusing to bind a path whose volume reports no file id: ${target}`;
 }
 
 /** The pathname is a real (non-link) directory with the exact identity, and its canonical path is unchanged. */
@@ -148,6 +154,7 @@ export async function openLeafForSync(file: string): Promise<FileHandle> {
   if (!usesPortableDirectoryBinding()) return open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   const before = await lstat(file, { bigint: true });
   if (before.isSymbolicLink() || !before.isFile()) throw new Error(`refusing to sync a redirected or special file: ${file}`);
+  if (before.ino === 0n) throw new Error(noFileIdMessage(file));
   const handle = await open(file, fsConstants.O_RDWR);
   try {
     const opened = await handle.stat({ bigint: true });
