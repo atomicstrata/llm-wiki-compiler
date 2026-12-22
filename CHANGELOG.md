@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
+  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
+  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
+  overrides it. Straitly embeddings are not wired up in llmwiki; disable
+  embedding refreshes or choose a separate embedding provider.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.

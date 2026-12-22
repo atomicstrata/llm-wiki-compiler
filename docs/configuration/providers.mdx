@@ -663,6 +663,40 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="Straitly">
+
+The `straitly` provider sends chat and tool calls to [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1`. Prompts and source excerpts sent to the model leave your machine.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `straitly` |
+| `STRAITLY_API_KEY` | Yes | Your Straitly API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `deepseek/deepseek-v4-1-flash-1017`; must be a model that supports tool calls |
+
+**Setup**
+
+Embeddings are not wired up for Straitly in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=straitly
+export STRAITLY_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Straitly for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=straitly
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Per-concept prompt budget
