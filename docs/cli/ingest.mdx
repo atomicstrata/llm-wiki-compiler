@@ -30,6 +30,8 @@ Fetches `<url>` or reads `<file>` from disk, converts the content to Markdown, e
 | **Transcript** | Local `.vtt`, `.srt`, or `.txt` files that contain speaker-tag or timestamp patterns | Transcript formatted as Markdown |
 | **Markdown / text** | Any other local file (`.md`, `.txt`, `.rst`, …) | File content verbatim |
 
+In an `.srt` file, a digit-only line is removed only as a cue number: at the start of a block, directly before a timestamp line. Other digit-only lines, such as a year or a score, stay in the transcript as caption text.
+
 ### Web ingest refusals and retrieval metadata
 
 Web ingest refuses, and saves nothing for:
@@ -63,13 +65,13 @@ decompressed content. Exceeding a limit fails without saving a source. Raising
 
 ```bash
 # Ingest a Wikipedia article
-llmwiki ingest https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)
+llmwiki ingest 'https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)'
 
 # Ingest an arXiv paper
 llmwiki ingest https://arxiv.org/abs/1706.03762
 
 # Ingest a YouTube video (saves the transcript)
-llmwiki ingest https://www.youtube.com/watch?v=dQw4w9WgXcQ
+llmwiki ingest 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
 # Ingest a local Markdown file
 llmwiki ingest ./notes/architecture-decisions.md
@@ -148,7 +150,7 @@ llmwiki quickstart ./notes.md --no-open
 llmwiki quickstart ./paper.pdf --review
 
 # Ingest and compile in Chinese
-llmwiki quickstart https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture) --lang zh-CN
+llmwiki quickstart 'https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)' --lang zh-CN
 
 # Quickstart a large source with more parallel LLM calls
 llmwiki quickstart ./long-handbook.md --concurrency 12

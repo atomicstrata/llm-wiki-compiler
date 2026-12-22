@@ -87,7 +87,8 @@ connection's local address and port, an explicitly allowed hostname at that
 port, or `localhost` at that port on a loopback connection. Any Origin header
 must match the accepted request authority. For a name you control, pass
 `allowedHosts: ["mymac.local"]`; this option is valid only on a wildcard bind.
-A wildcard bind disables loopback-only viewer features for every client, even
+An empty `host` asks the operating system for its default wildcard bind and
+follows the same policy. A wildcard bind disables loopback-only viewer features for every client, even
 one connecting through loopback. See [LAN mode](/cli/view#lan-mode).
 
 ## Source-review viewer preview
@@ -302,7 +303,7 @@ const report = await wiki.scale.status();
 ```
 
 - `wiki.scale` exposes `status()`, `set()` and `prepare()`, plus preview, explicit scale-down and archive reads. While a transition is unfinished or parked, dependent mutations refuse; ordinary reads keep working.
-- `wiki.scale.status()` reports the admission it observes: `readiness` can also be `downgrading` (same-plan scale-down recovery needed), `unreadable` (record unreadable, or missing beside indexed stores; `record` and `plan` are `null`) or `restoring` (an indexed-authority restore holds the project), each with a `reason`. The report is advisory and authorizes nothing. `restoring` is new in this release candidate. Code that switches exhaustively over `ScaleReadiness`, or validates it against a closed list of the previous values, must accept it.
+- `wiki.scale.status()` reports the admission it observes: `readiness` can also be `downgrading` (same-plan scale-down recovery needed), `unreadable` (record unreadable, or missing beside indexed stores; `record` and `plan` are `null`) or `restoring` (an indexed-authority restore holds the project), each with a `reason`. The report is advisory and authorizes nothing. `restoring` was added in 1.6.0. Code that switches exhaustively over `ScaleReadiness`, or validates it against a closed list of earlier values, must accept it.
 - `wiki.catalog` exposes the paged catalog of an indexed project: bounded status, explicit reconciliation, verification, and the maintenance operations described in [Scale and catalog](/cli/scale).
 
 An expected scale is a planning target, not verified capacity.

@@ -46,7 +46,7 @@ A lower estimate given to `scale set` never scales a prepared layout down. That 
 |---|---|---|
 | `downgrading` | A scale-down needs same-plan recovery, even if the record no longer shows a pending scale-down. | Kept |
 | `unreadable` | The record cannot be read, or it is missing while indexed stores exist. | `null` |
-| `restoring` | An indexed-authority restore holds the project. Wait for it, or re-run the same `llmwiki catalog restore`. New in this release candidate. | Kept |
+| `restoring` | An indexed-authority restore holds the project. Wait for it, or re-run the same `llmwiki catalog restore`. | Kept |
 
 `reason` explains each of these. Status is advisory: it takes no lock, writes nothing, does not run recovery and does not authorize a change. Every changing command checks again under the project lock. Status reports only scale admission, not general journal or operation health. JSON output keeps version 1 and its fields; a blocked status is still `ok: true` and exits `3`. A client that handles readiness with a closed list of the earlier values must accept `restoring`.
 
