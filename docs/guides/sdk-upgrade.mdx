@@ -3,10 +3,49 @@ title: "SDK upgrade notes"
 description: "Compatibility boundaries when adopting the split-package release."
 ---
 
-The first section covers `1.6.0` relative to `1.5.0`, the second `1.5.0`
-relative to `1.4.2`. The remaining sections cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
+The first section covers `1.7.0` relative to `1.6.0`, the second `1.6.0`
+relative to `1.5.0`, the third `1.5.0` relative to `1.4.2`. The remaining sections cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
 dist-tag; release candidates use `next`. Use an exact version when testing an
 upgrade.
+
+## 1.7.0
+
+Install `1.7.0` by exact version,
+together with its supporting packages, which it pins to the same version:
+
+```bash
+npm install llm-wiki-compiler@1.7.0
+```
+
+**No migration.** The public `1.7.0` SDK surface adds only `allowedHosts` for
+viewer wildcard binds and `allowedPrivateOrigins` for web ingest; hand-written
+`Wiki` or `WikiCore` implementations need no new members.
+
+**Behavior changes to review.**
+
+- **Web ingest is public-only by default.** SDK and CLI ingest of a URL refuse
+  private and loopback destinations, including on redirects, and limit downloads
+  to 32 MiB before and after decompression, five redirects and 30 seconds. To
+  ingest from a trusted internal site, pass the exact origin (scheme, host and
+  port, without a path) in `allowedPrivateOrigins`, or `--allow-private-origin`
+  on the CLI. MCP and quickstart cannot grant it. Local file inputs are
+  unchanged.
+- **Viewer wildcard hosts.** `startViewer` accepts `allowedHosts` for a wildcard
+  bind, and a wildcard literal is no longer accepted as a `Host` header, for SDK
+  callers too.
+- **Changed sources withdraw concepts explicitly.** In default bounded
+  compilation, a changed source's extraction must retain or explicitly withdraw each previous concept. Withdrawals rebuild
+  shared pages or orphan pages with no remaining sources; an incomplete answer
+  keeps the previous assignments and retries. The prompt version is `v8`, so
+  older extraction snapshots are not reused when a source needs extracting again.
+  `--no-pages-limit` compilation is distinct and unchanged.
+- **Windows.** Native Windows with Node.js 24 on NTFS is qualified by hosted CI,
+  with file ID and durability limits described in the
+  [installation notes](/installation#platform-limitations). Use Linux for
+  untrusted projects.
+
+Back up a wiki you care about before upgrading, and reopen it with your actual
+CLI or SDK integration before relying on the new release.
 
 ## 1.6.0
 
