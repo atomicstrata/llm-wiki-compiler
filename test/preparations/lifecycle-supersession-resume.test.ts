@@ -18,9 +18,10 @@
  * exactly why `clearResetIntentUnit` takes `hasEmptyBytesDirectory` at all.
  */
 
-import { appendFile, chmod, mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import {
   MISSING_KEY_CONFIRMATION, resetPreparationKeyEpochLocked,
@@ -70,11 +71,14 @@ describe("an unreadable reset-intent marker", () => {
     // of band. What must not happen is the operator being told something FALSE
     // about which file to look at.
     const paths = await pendingIntentUnit(root.dir);
-    await chmod(paths.resetIntentFile, 0o000);
-
-    await expect(resetPreparationKeyEpochLocked(root.dir, {
-      ...RESET, continuation: paths.continuation,
-    })).rejects.toMatchObject({ code: "continuation-unreadable" });
+    await denyRead(paths.resetIntentFile); // POSIX chmod 000; a real ACL read deny on Windows, proven by a read
+    try {
+      await expect(resetPreparationKeyEpochLocked(root.dir, {
+        ...RESET, continuation: paths.continuation,
+      })).rejects.toMatchObject({ code: "continuation-unreadable" });
+    } finally {
+      await allowRead(paths.resetIntentFile);
+    }
   });
 
   it("still reports a genuinely absent marker as absent", async () => {

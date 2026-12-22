@@ -51,6 +51,7 @@ import { callClaude } from "../../src/utils/llm.js";
 import { acquireLockBlockingFrom, acquireLockFrom, releaseLockFrom, type LockHost, type LockIo } from "../../src/utils/lock.js";
 import type { ReviewCandidate } from "../../src/utils/types.js";
 import { cappedHeldText } from "./copied-project.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 /** The memory project's root; every absolute path is under it. */
 export const MEM_ROOT = path.resolve("/memory/project");
@@ -65,14 +66,17 @@ const enoent = (): Error => Object.assign(new Error("ENOENT: not held"), { code:
 const unasked = (name: string) => async (): Promise<never> => { throw new Error(`${name} not asked`); };
 
 /** Hold `text` at project-relative `rel`, adding every parent directory. */
-export function put(held: Held, rel: string, text: string): void {
+export function put(held: Held, nativeRel: string, text: string): void {
+  const rel = portableMemoryPath(nativeRel); // the maps are keyed with slashes; production hands natively joined paths
   held.files.set(rel, text);
   for (let dir = path.posix.dirname(rel); dir !== "."; dir = path.posix.dirname(dir)) held.dirs.add(dir);
 }
 
 /** The direct child names of project-relative `dir` (files and directories), sorted. */
-export const namesIn = (held: Held, dir: string): string[] =>
-  [...new Set([...held.files.keys(), ...held.dirs].filter((rel) => rel.startsWith(`${dir}/`)).map((rel) => rel.slice(dir.length + 1).split("/")[0]!))].sort();
+export const namesIn = (held: Held, nativeDir: string): string[] => {
+  const dir = portableMemoryPath(nativeDir);
+  return [...new Set([...held.files.keys(), ...held.dirs].filter((rel) => rel.startsWith(`${dir}/`)).map((rel) => rel.slice(dir.length + 1).split("/")[0]!))].sort();
+};
 const batchKey = (abs: string): string => keyOf(abs).replace(/[^/]+\.json$/u, "<batch>.json");
 
 /** Raw journal and page I/O over the map (no links: a realpath is the normalised spelling); journal and page calls logged only into `log`. */
@@ -96,7 +100,8 @@ export function memoryIo(held: Held, log?: string[]): ApprovedMutationPorts["jou
 }
 
 /** The kind of a held project-relative path, or ENOENT. */
-function kindOf(held: Held, rel: string): LocalEntry["kind"] {
+function kindOf(held: Held, nativeRel: string): LocalEntry["kind"] {
+  const rel = portableMemoryPath(nativeRel);
   if (held.files.has(rel)) return "file";
   if (held.links?.has(rel)) return "link";
   if (held.dirs.has(rel)) return "directory";
@@ -105,23 +110,23 @@ function kindOf(held: Held, rel: string): LocalEntry["kind"] {
 
 /** The legacy reads, records and empty candidate directories over the live map. */
 export function memoryStores(held: Held): { reads: LegacyLocalReads; records: LegacyLocalRecords; candidates: LegacyLocalRecordDirs } {
-  const listed = (dir: string): string[] => { if (!held.dirs.has(dir)) throw enoent(); return namesIn(held, dir); };
-  const confined = (rel: string) => { const text = held.files.get(rel); return text === undefined ? { dropped: "escapes-dir" } : { content: text }; };
+  const listed = (dir: string): string[] => { if (!held.dirs.has(portableMemoryPath(dir))) throw enoent(); return namesIn(held, dir); };
+  const confined = (rel: string) => { const text = held.files.get(portableMemoryPath(rel)); return text === undefined ? { dropped: "escapes-dir" } : { content: text }; };
   const reads: LegacyLocalReads = {
-    readText: async (rel) => { const text = held.files.get(rel); if (text === undefined) throw enoent(); return text; },
-    exists: async (rel) => held.files.has(rel) || held.dirs.has(rel),
+    readText: async (rel) => { const text = held.files.get(portableMemoryPath(rel)); if (text === undefined) throw enoent(); return text; },
+    exists: async (rel) => held.files.has(portableMemoryPath(rel)) || held.dirs.has(portableMemoryPath(rel)),
     statNoFollow: async (rel) => kindOf(held, rel),
     listNames: async (rel) => listed(rel),
-    realDirectory: async (dir) => (held.dirs.has(dir) ? {
-      listEntries: async (relative) => { const at = relative ? `${dir}/${relative}` : dir; return listed(at).map((name) => ({ name, kind: kindOf(held, `${at}/${name}`) })); },
+    realDirectory: async (dir) => (held.dirs.has(portableMemoryPath(dir)) ? {
+      listEntries: async (relative) => { const at = portableMemoryPath(relative ? `${dir}/${relative}` : dir); return listed(at).map((name) => ({ name, kind: kindOf(held, `${at}/${name}`) })); },
     } : null),
     readConfinedPage: async (relDir, slug) => confined(`${relDir}/${slug}.md`),
     readConfinedFile: async (rel) => confined(rel),
     locate: (rel) => `memory:${rel}`,
   };
   const records: LegacyLocalRecords = {
-    exists: async (rel) => held.files.has(rel),
-    readTextNoFollow: async (rel) => { const text = held.files.get(rel); if (text === undefined) throw enoent(); return text; },
+    exists: async (rel) => held.files.has(portableMemoryPath(rel)),
+    readTextNoFollow: async (rel) => { const text = held.files.get(portableMemoryPath(rel)); if (text === undefined) throw enoent(); return text; },
     copy: unasked("records.copy"), writeAtomic: async (rel, text) => { put(held, rel, text); }, locate: (rel) => `memory:${rel}`,
   };
   return { reads, records, candidates: { directory: async () => null, leaf: unasked("candidates.leaf") } };
@@ -159,7 +164,7 @@ export function memoryPorts(held: Held, opts: { log?: string[]; writeOne?: Write
 /** The orphan pass's steps: a memory page read, the REAL dropped-read warning over `reads`, the bound compile write. */
 export function memoryOrphanSteps(held: Held, reads: LegacyLocalReads, write: CompilePageWriteSteps): OrphanPassSteps {
   return {
-    readPage: async (_root, relDir, slug) => { const text = held.files.get(`${relDir}/${slug}.md`); return text === undefined ? { dropped: "escapes-dir" } : { content: text }; },
+    readPage: async (_root, relDir, slug) => { const text = held.files.get(`${portableMemoryPath(relDir)}/${slug}.md`); return text === undefined ? { dropped: "escapes-dir" } : { content: text }; },
     warnDropped: (_absPath, relPath, reason) => warnDroppedReadIfPresentFrom(reads, relPath, relPath, reason),
     writePages: (root, writes) => applyCompilePageWritesWith(write, root, writes),
   };
@@ -263,7 +268,7 @@ export function memoryCompileRunSteps(held: Held, log: string[], faults: Compile
   const orphan = memoryOrphanSteps(held, reads, write);
   const orphanFrozen: CompileFinalizeSteps["orphanFrozen"] = (root, draft, slugs) => orphanUnownedFrozenPagesWith(orphan, root, draft, slugs);
   const finalize = memoryFinalizeSteps(held, write, { complete: (request) => callClaude(request), log, orphanFrozen });
-  const appendText = async (rel: string, text: string): Promise<void> => { if (faults.logAppend) throw faults.logAppend; put(held, rel, (held.files.get(rel) ?? "") + text); };
+  const appendText = async (rel: string, text: string): Promise<void> => { if (faults.logAppend) throw faults.logAppend; put(held, rel, (held.files.get(portableMemoryPath(rel)) ?? "") + text); };
   const step = <T>(name: string, run: () => Promise<T>): Promise<T> => { log.push(name); return run(); };
   const steps: CompileRunSteps = {
     acquire: (root) => acquireMutationLockWith(gate, root, "ordinary"),

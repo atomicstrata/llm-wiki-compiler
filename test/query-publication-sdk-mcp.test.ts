@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWiki, ProviderUnavailableError, type QueryResult } from "../src/index.js";
 import queryCommand, { generateAnswer } from "../src/commands/query.js";
 import { callClaude } from "../src/utils/llm.js";
+import { expectRenameOverDirectoryRefused } from "./fixtures/platform-file-errors.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { stageCitationWorkspace, citationWorkspaceBytes } from "./fixtures/query-answer-citations.js";
 import { SAMPLE_PROFILE } from "./fixtures/profile-fixtures.js";
@@ -106,8 +107,9 @@ it("stages quietly in a profile-enabled project because the candidate is the tru
 });
 
 it("propagates an actual SDK save failure", async () => {
-  await mkdir(path.join(ctx.dir, "wiki/queries/explain-alpha.md"));
-  await expect(createWiki({ root: ctx.dir }).query("Explain alpha", { save: true })).rejects.toMatchObject({ code: "EISDIR" });
+  const target = path.join(ctx.dir, "wiki/queries/explain-alpha.md");
+  await mkdir(target);
+  await expectRenameOverDirectoryRefused(createWiki({ root: ctx.dir }).query("Explain alpha", { save: true }), target);
   expect(callClaude).toHaveBeenCalledTimes(2);
 });
 

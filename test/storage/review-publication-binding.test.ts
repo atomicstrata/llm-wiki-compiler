@@ -19,6 +19,7 @@
  * review-batch suites show those.
  */
 
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as answerIndex from "../../src/citations/answer-index.js";
 import type { AnswerCitationIndex } from "../../src/citations/answer-types.js";
@@ -108,14 +109,15 @@ describe("the destination precondition and the batch relation gate", () => {
       return [await targetUnchangedSinceProposeFrom(reads, candidate(fields)), log];
     };
     const enoent = Object.assign(new Error("ENOENT"), { code: "ENOENT" }), denied = Object.assign(new Error("EACCES"), { code: "EACCES" });
-    const PAGE = "wiki/concepts/deployment.md";
+    // The routed page is a project-relative path joined natively (review-target-precondition.ts), so native here too.
+    const PAGE = path.join("wiki", "concepts", "deployment.md");
     expect(await run({ expectTargetAbsent: true, expectedTargetHash: "h" }, "x")).toEqual([false, []]);
     expect(await run({}, "x")).toEqual([true, []]);
     expect([await run({ expectTargetAbsent: true }, enoent), await run({ expectTargetAbsent: true }, denied)]).toEqual([[true, [PAGE]], [false, [PAGE]]]);
     expect(await run({ expectTargetAbsent: true }, "present")).toEqual([false, [PAGE]]);
-    expect(await run({ expectedTargetHash: sha256Text("page"), targetDirectory: "queries" }, "page")).toEqual([true, ["wiki/queries/deployment.md"]]);
+    expect(await run({ expectedTargetHash: sha256Text("page"), targetDirectory: "queries" }, "page")).toEqual([true, [path.join("wiki", "queries", "deployment.md")]]);
     expect([await run({ expectedTargetHash: sha256Text("page") }, "edited"), await run({ expectedTargetHash: "h" }, denied)]).toEqual([[false, [PAGE]], [false, [PAGE]]]);
-    expect(await run({ expectedTargetHash: "h", targetEntityType: "papers" }, denied)).toEqual([false, ["wiki/papers/deployment.md"]]);
+    expect(await run({ expectedTargetHash: "h", targetEntityType: "papers" }, denied)).toEqual([false, [path.join("wiki", "papers", "deployment.md")]]);
   });
 
   it("T2 the gate loads the profile only for a multi-candidate batch with a typed candidate, and refuses only a relation-gated entry", async () => {
@@ -164,6 +166,6 @@ describe("the bound compositions and the root forms", () => {
     const disk = vi.spyOn(diskLocalReads, "diskLocalReads").mockReturnValue({ readText } as never);
     expect(await targetUnchangedSincePropose("/project", candidate({ expectedTargetHash: sha256Text("page") }))).toBe(true);
     expect(await targetUnchangedSincePropose("/project", candidate({ expectedTargetHash: sha256Text("edited") }))).toBe(false);
-    expect([disk.mock.calls, readText.mock.calls]).toEqual([[["/project"], ["/project"]], [["wiki/concepts/deployment.md"], ["wiki/concepts/deployment.md"]]]);
+    expect([disk.mock.calls, readText.mock.calls]).toEqual([[["/project"], ["/project"]], [[path.join("wiki", "concepts", "deployment.md")], [path.join("wiki", "concepts", "deployment.md")]]]);
   });
 });

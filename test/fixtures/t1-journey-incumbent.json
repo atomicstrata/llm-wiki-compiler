@@ -16,7 +16,7 @@
    {
     "step": "review show <candidate>",
     "code": 0,
-    "stdout": "\n\u001b[1mCandidate existing-topic-<ID>\u001b[0m\n\u001b[2m─────────────────────────────────────\u001b[0m\ni \u001b[2mtitle:      Existing Topic\u001b[0m\ni \u001b[2mslug:       existing-topic\u001b[0m\ni \u001b[2msummary:    Concept emitted by aimock for Existing Topic.\u001b[0m\ni \u001b[2msources:    alpha.md, beta.md\u001b[0m\ni \u001b[2mgenerated:  <TIME>\u001b[0m\ni \u001b[2mreview:    forced\u001b[0m\ni \u001b[2mreasons:   manual-review-requested\u001b[0m\ni \u001b[2mconfidence: 0.9\u001b[0m\ni \u001b[2mcontradicted: false\u001b[0m\n\n---\ntitle: Existing Topic\nsummary: Concept emitted by aimock for Existing Topic.\nsources:\n  - alpha.md\n  - beta.md\nkind: concept\ncreatedAt: \"<TIME>\"\nupdatedAt: \"<TIME>\"\ntags:\n  - canned\naliases:\n  - existing-topic\nconfidence: 0.9\nprovenanceState: merged\nmodelId: gpt-4o\npromptVersion: v7\n---\n\nPage body produced for Existing Topic. The event of 2026-01-01T01:02:03.000Z is filed as existing-topic-12345678.\n\n",
+    "stdout": "\n\u001b[1mCandidate existing-topic-<ID>\u001b[0m\n\u001b[2m─────────────────────────────────────\u001b[0m\ni \u001b[2mtitle:      Existing Topic\u001b[0m\ni \u001b[2mslug:       existing-topic\u001b[0m\ni \u001b[2msummary:    Concept emitted by aimock for Existing Topic.\u001b[0m\ni \u001b[2msources:    alpha.md, beta.md\u001b[0m\ni \u001b[2mgenerated:  <TIME>\u001b[0m\ni \u001b[2mreview:    forced\u001b[0m\ni \u001b[2mreasons:   manual-review-requested\u001b[0m\ni \u001b[2mconfidence: 0.9\u001b[0m\ni \u001b[2mcontradicted: false\u001b[0m\n\n---\ntitle: Existing Topic\nsummary: Concept emitted by aimock for Existing Topic.\nsources:\n  - alpha.md\n  - beta.md\nkind: concept\ncreatedAt: \"<TIME>\"\nupdatedAt: \"<TIME>\"\ntags:\n  - canned\naliases:\n  - existing-topic\nconfidence: 0.9\nprovenanceState: merged\nmodelId: gpt-4o\npromptVersion: v8\n---\n\nPage body produced for Existing Topic. The event of 2026-01-01T01:02:03.000Z is filed as existing-topic-12345678.\n\n",
     "stderr": ""
    },
    {
@@ -46,7 +46,7 @@
    "sources/beta.md": "a037c386c8003169da1dca75e76ec51cbf1421369870528f92f97847fda46d40",
    "sources/skip.md": "1db059f37e482db41b8876f3f3407ae5ce75e2c854b001a3229a15e14299af67",
    "wiki/MOC.md": "9ae235e73ba892515927ba8cf2b7063d696efd402aeb96ea98502101ad93bc95",
-   "wiki/concepts/existing-topic.md": "28d7d913aaa6d98917a01c52e882071e2929abadd1577df2da10eed79f460c5f",
+   "wiki/concepts/existing-topic.md": "3c1fc65cd5c20bc99d81b36b0ee6a0e4d0f157bfc2e5fd4813f8a9e5b0efeb69",
    "wiki/concepts/untouched-page.md": "ac2e86893db1a94f83073123d00f2ecd6769ce3c384e9187b4698c59d6bc2884",
    "wiki/index.md": "a4a0e556cc6e48e6834bdf4c624859755b7d94be853062bf84a1a12a59139f0d"
   },
@@ -69,7 +69,7 @@
    }
   ],
   "files": {
-   ".llmwiki/candidates/existing-topic-<ID>.json": "8113a506fc19b948f40354cf6630f34fa8bc3a5075990b040bcaaacdbde03fa4",
+   ".llmwiki/candidates/existing-topic-<ID>.json": "1a0f6e83451d36153cb1ce535d2f4f54677a8ab5fa0516b7efdd71d46f4d65fe",
    ".llmwiki/config.json": "ef2ad1c93181691c278c3248793ea697c1eb27697ef39274aa286a90fcc9db06",
    "sources/alpha.md": "0d2bf1da8d70ed6fcaaabd74e481cf39aa9f389a36fe65aa90fa0bb33589a852",
    "sources/beta.md": "a037c386c8003169da1dca75e76ec51cbf1421369870528f92f97847fda46d40",
@@ -117,7 +117,7 @@
    }
   ],
   "files": {
-   ".llmwiki/candidates/existing-topic-<ID>.json": "8113a506fc19b948f40354cf6630f34fa8bc3a5075990b040bcaaacdbde03fa4",
+   ".llmwiki/candidates/existing-topic-<ID>.json": "1a0f6e83451d36153cb1ce535d2f4f54677a8ab5fa0516b7efdd71d46f4d65fe",
    ".llmwiki/config.json": "ef2ad1c93181691c278c3248793ea697c1eb27697ef39274aa286a90fcc9db06",
    "sources/alpha.md": "0d2bf1da8d70ed6fcaaabd74e481cf39aa9f389a36fe65aa90fa0bb33589a852",
    "sources/beta.md": "a037c386c8003169da1dca75e76ec51cbf1421369870528f92f97847fda46d40",
@@ -143,7 +143,7 @@
    }
   ],
   "files": {
-   ".llmwiki/candidates/existing-topic-<ID>.json": "8113a506fc19b948f40354cf6630f34fa8bc3a5075990b040bcaaacdbde03fa4",
+   ".llmwiki/candidates/existing-topic-<ID>.json": "1a0f6e83451d36153cb1ce535d2f4f54677a8ab5fa0516b7efdd71d46f4d65fe",
    ".llmwiki/config.json": "ef2ad1c93181691c278c3248793ea697c1eb27697ef39274aa286a90fcc9db06",
    "sources/alpha.md": "0d2bf1da8d70ed6fcaaabd74e481cf39aa9f389a36fe65aa90fa0bb33589a852",
    "sources/beta.md": "a037c386c8003169da1dca75e76ec51cbf1421369870528f92f97847fda46d40",
@@ -189,7 +189,7 @@
    }
   ],
   "files": {
-   ".llmwiki/candidates/existing-topic-<ID>.json": "8113a506fc19b948f40354cf6630f34fa8bc3a5075990b040bcaaacdbde03fa4",
+   ".llmwiki/candidates/existing-topic-<ID>.json": "1a0f6e83451d36153cb1ce535d2f4f54677a8ab5fa0516b7efdd71d46f4d65fe",
    ".llmwiki/config.json": "ef2ad1c93181691c278c3248793ea697c1eb27697ef39274aa286a90fcc9db06",
    "sources/alpha.md": "0d2bf1da8d70ed6fcaaabd74e481cf39aa9f389a36fe65aa90fa0bb33589a852",
    "sources/beta.md": "a037c386c8003169da1dca75e76ec51cbf1421369870528f92f97847fda46d40",

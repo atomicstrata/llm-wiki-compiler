@@ -216,9 +216,31 @@ export const enoent = (): Error => Object.assign(new Error("ENOENT: not held"), 
 /** A member the journey under test never asks; asking it fails the case. */
 export const unasked = (name: string) => (): never => { throw new Error(`${name} is not a read of this journey`); };
 
+/**
+ * A relative path as the copy keys it: forward slashes, whatever separator the platform builds paths with.
+ *
+ * The copy is a SERIALIZED form of the project (its keys are slash-separated on every host), while production code
+ * hands its sources native relative paths (`path.join(relDir, name)`, backslashes on Windows). The conversion
+ * belongs at the lookup, here, and only converts the platform's own separator: on POSIX it is the identity, and a
+ * backslash there is a literal filename character that is left alone.
+ */
+export function slashed(rel: string, separator: string = path.sep): string {
+  return separator === "/" ? rel : rel.split(separator).join("/");
+}
+
+/** The copy's listing of a directory, found by a native or slash relative path; undefined when not held. */
+export function listingOf(copy: Copy, rel: string): LocalEntry[] | undefined {
+  return copy.listings.get(slashed(rel));
+}
+
+/** Whether the copy holds a file at a native or slash relative path. */
+export function holdsFile(copy: Copy, rel: string): boolean {
+  return copy.files.has(slashed(rel));
+}
+
 /** A held file's text; rejects as an absent file does when the copy does not hold it. */
 export function heldText(copy: Copy, rel: string): string {
-  const held = copy.files.get(rel);
+  const held = copy.files.get(slashed(rel));
   if (held === undefined) throw enoent();
   return held;
 }
@@ -227,12 +249,12 @@ export function heldText(copy: Copy, rel: string): string {
 export function pageScanOf(copy: Copy, relDir: string, note: Note): WikiPageScanReads {
   return {
     listNames: async () => {
-      note(`list ${relDir}`);
-      const held = copy.listings.get(relDir);
+      note(`list ${slashed(relDir)}`);
+      const held = listingOf(copy, relDir);
       if (held === undefined) throw enoent();
       return held.map((entry) => entry.name);
     },
-    readPage: async (slug) => { note(`page ${relDir}/${slug}`); return { content: heldText(copy, `${relDir}/${slug}.md`) }; },
+    readPage: async (slug) => { note(`page ${slashed(relDir)}/${slug}`); return { content: heldText(copy, `${relDir}/${slug}.md`) }; },
   };
 }
 
@@ -250,14 +272,15 @@ export function pageScanOf(copy: Copy, relDir: string, note: Note): WikiPageScan
 export function entityScansOf(copy: Copy, realRoot: string, note: Note): LegacyLocalEntityScans {
   const held = (entry: string): string => heldText(copy, entry.slice(realRoot.length + 1));
   return { openEntityDirectory: async (relDir) => {
-    note(`open ${relDir}`);
-    const names = copy.listings.get(relDir)?.map((entry) => entry.name);
+    note(`open ${slashed(relDir)}`);
+    const names = listingOf(copy, relDir)?.map((entry) => entry.name);
     if (names === undefined) return { status: "missing" };
     return { status: "ok", directory: {
       listNames: async () => names,
-      resolveEntry: async (name) => `${realRoot}/${relDir}/${name}`,
+      // Shaped as the disk resolves it: a native path under the real root, which the collector reports as the page's file.
+      resolveEntry: async (name) => path.join(realRoot, relDir, name),
       readPrefix: async (entry, maxBytes) => Buffer.from(held(entry)).subarray(0, maxBytes),
-      readText: async (entry) => { note(`read ${entry.slice(realRoot.length + 1)}`); return held(entry); },
+      readText: async (entry) => { note(`read ${slashed(entry.slice(realRoot.length + 1))}`); return held(entry); },
     } };
   } };
 }
@@ -269,7 +292,7 @@ export function effectiveProfileOf(copy: Copy, note: Note): EffectiveProfileSour
     readPrivateLeafText: async (_dir, name) => {
       note(`leaf ${name}`);
       const rel = `${LLMWIKI_DIR}/${name}`;
-      return copy.files.has(rel) ? { kind: "text", text: heldText(copy, rel) } : { kind: "not-opened", error: enoent() };
+      return holdsFile(copy, rel) ? { kind: "text", text: heldText(copy, rel) } : { kind: "not-opened", error: enoent() };
     },
   };
 }
@@ -277,8 +300,8 @@ export function effectiveProfileOf(copy: Copy, note: Note): EffectiveProfileSour
 /** The state record over the copy: whether a path is held, and its text. Nothing is copied or written. */
 export function recordsOf(copy: Copy, note: Note): LegacyLocalRecords {
   return {
-    exists: async (rel) => { note(`exists ${rel}`); return copy.files.has(rel); },
-    readTextNoFollow: async (rel) => { note(`read ${rel}`); return heldText(copy, rel); },
+    exists: async (rel) => { note(`exists ${slashed(rel)}`); return holdsFile(copy, rel); },
+    readTextNoFollow: async (rel) => { note(`read ${slashed(rel)}`); return heldText(copy, rel); },
     copy: unasked("records.copy"), writeAtomic: unasked("records.writeAtomic"), locate: (rel) => `memory:${rel}`,
   };
 }
@@ -286,17 +309,17 @@ export function recordsOf(copy: Copy, note: Note): LegacyLocalRecords {
 /** The sources directory over the copy: a source is located when the copy holds it as a FILE under `sources/`, and its text is read. */
 export function sourceFreshnessOf(copy: Copy, note: Note): SourceFreshnessSources {
   return { openSources: async () => { note("open"); return {
-    resolveSource: async (file) => { note(`resolve ${file}`); return copy.files.has(`${SOURCES_DIR}/${file}`) ? `${SOURCES_DIR}/${file}` : null; },
-    readText: async (token) => { note(`read ${token}`); return heldText(copy, token); },
+    resolveSource: async (file) => { note(`resolve ${slashed(file)}`); return copy.files.has(`${SOURCES_DIR}/${slashed(file)}`) ? `${SOURCES_DIR}/${slashed(file)}` : null; },
+    readText: async (token) => { note(`read ${slashed(token)}`); return heldText(copy, token); },
   }; } };
 }
 
 /** The candidate record directories over the copy: a listed directory, its entries, and a held leaf's text. Each call is noted first. */
 export function recordDirsOf(copy: Copy, note: Note): LegacyLocalRecordDirs {
-  const list = (relDir: string): LocalEntry[] => { const held = copy.listings.get(relDir); if (held === undefined) throw enoent(); return held; };
+  const list = (relDir: string): LocalEntry[] => { const held = listingOf(copy, relDir); if (held === undefined) throw enoent(); return held; };
   return {
-    directory: async (relDir) => { note(`directory ${relDir}`); return copy.listings.has(relDir) ? { exists: async () => true, listEntries: async () => list(relDir) } : null; },
-    leaf: async (relDir, fileName) => ({ location: `memory:${relDir}/${fileName}`, readText: async () => { note(`leaf ${relDir}`); return heldText(copy, `${relDir}/${fileName}`); } }),
+    directory: async (relDir) => { note(`directory ${slashed(relDir)}`); return listingOf(copy, relDir) !== undefined ? { exists: async () => true, listEntries: async () => list(relDir) } : null; },
+    leaf: async (relDir, fileName) => ({ location: `memory:${relDir}/${fileName}`, readText: async () => { note(`leaf ${slashed(relDir)}`); return heldText(copy, `${relDir}/${fileName}`); } }),
   };
 }
 

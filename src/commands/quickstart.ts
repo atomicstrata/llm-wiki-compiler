@@ -229,7 +229,8 @@ async function runIngestStep(source: string): Promise<IngestEnvelope> {
   output.status("*", output.info(`Ingesting ${source}`));
   try {
     const result = await ingestSource(process.cwd(), source);
-    const relPath = path.join(SOURCES_DIR, result.filename);
+    // The envelope is a stable agent contract: `ingest.path` is `sources/<file>` in slash form on every host.
+    const relPath = path.posix.join(SOURCES_DIR, result.filename);
     output.status("+", output.success(`Ingested → ${relPath}`));
     return buildIngestSuccess(result, relPath);
   } catch (err) {

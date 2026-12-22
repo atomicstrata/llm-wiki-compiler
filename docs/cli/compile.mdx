@@ -16,6 +16,20 @@ llmwiki compile
 
 Run from your project root. If `sources/` is empty or doesn't exist yet, compile will tell you to run `llmwiki ingest` first.
 
+By default, when a source changes, the compiler asks the model to identify
+which previous concepts the source no longer supports. A missing concept alone
+doesn't count as a withdrawal. Incomplete or conflicting answers preserve the
+previous assignments for retry. On a live compile, explicit withdrawals rebuild
+shared pages from the remaining sources without stale page context, and pages
+with no remaining sources become orphaned. An orphaned page gets
+`orphaned: true` in its frontmatter, keeping the file's LF or CRLF line
+endings. A page without an opening `---` frontmatter fence is left unchanged.
+
+With `--review`, a failed extraction also blocks proposals for shared pages
+that depend on that source. Approving a proposal publishes only that page.
+If its source has a pending withdrawal, the next live compile reassesses the
+source even without another edit and reconciles any confirmed withdrawals.
+
 ## Flags
 
 | Flag | Description |
@@ -32,8 +46,9 @@ Run from your project root. If `sources/` is empty or doesn't exist yet, compile
 ## Extraction without a requested page count
 
 By default, the extraction prompt requests 3–8 concepts per source. This is
-guidance to the model, not a hard limit enforced by the compiler. The default
-prompts and empty-result retry behavior are unchanged.
+guidance to the model, not a hard limit enforced by the compiler. Without
+`--no-pages-limit`, a valid result is not exhaustive: a prior concept is
+withdrawn only on the explicit answer described in [Basic usage](#basic-usage).
 
 ```bash
 llmwiki compile --no-pages-limit
@@ -48,10 +63,11 @@ generated pages still need review.
 On a non-review compile in this mode, an explicit empty result records the
 source as processed in `.llmwiki/state.json`; an unchanged source is skipped on
 the next run. Malformed or partially invalid output remains a retryable error
-and preserves previous concept assignments. If a valid result drops an
-assignment, shared pages rebuild from remaining contributors without stale page
-context, and pages with no remaining contributors become orphaned. `--review`
-continues to defer live state changes.
+and preserves previous concept assignments. Unlike the default mode, a valid
+result in this mode is exhaustive: omitting a prior concept withdraws it.
+As on ordinary compiles, withdrawals rebuild shared pages from remaining
+contributors without stale page context, and orphan pages with no remaining
+contributors. `--review` continues to defer live state changes.
 
 The selection is recorded as `pagesLimit=off` in page provenance and in the
 project's prompt-modifier digest. Adding or removing the flag on a subsequent
@@ -234,7 +250,7 @@ Within a single run, both phases call the LLM in parallel: concept extraction ac
   Very high concurrency on a first compile can slightly reduce cross-reference quality. Page generation reads a handful of sibling pages for `[[wikilink]]` context, so with many pages generating at once, more are written before their neighbours exist. Page content is never corrupted — only the initial interlinking may be less complete. An ordinary re-compile does not backfill it, because unchanged pages are skipped; to get richer sibling-page context, run at a lower concurrency, or force a recompile of the affected sources (edit them, or remove their entries from `.llmwiki/state.json`). The default of 5 is a safe balance; reserve large values for big batch or CI runs where raw speed matters most.
 </Note>
 
-Compile sends page and chunk embeddings to the provider in batches rather than one request at a time, which cuts compile time on cold starts and large refreshes. The embeddings summary reports how many requests this took, for example `Embeddings: 12/12 pages, 84/84 chunks embedded (3 batched requests)`. Tune the request size with [`LLMWIKI_EMBED_BATCH_SIZE`](/configuration/environment-variables#embeddings), or set [`LLMWIKI_EMBED_STRICT`](/configuration/environment-variables#embeddings) to fail the run when an embedding provider is broken or misconfigured.
+Compile sends page and chunk embeddings to the provider in batches rather than one request at a time, which cuts compile time on cold starts and large refreshes. The embeddings summary reports how many requests this took, for example `Embeddings: 12/12 pages, 84/84 chunks embedded (3 batched requests)`. Oversized paragraphs are cut into chunks without splitting a UTF-16 surrogate pair, so a single supplementary character such as most emoji stays whole. An emoji made of several code points, or a combining-character sequence, can still span two chunks. After upgrading from a release before 1.7.0, chunks of such paragraphs can hash differently and be re-embedded on the next embedding refresh, which can incur provider costs. Tune the request size with [`LLMWIKI_EMBED_BATCH_SIZE`](/configuration/environment-variables#embeddings), or set [`LLMWIKI_EMBED_STRICT`](/configuration/environment-variables#embeddings) to fail the run when an embedding provider is broken or misconfigured.
 
 <Note>
   The summary only prints when embeddings actually run. With no embedding backend configured (for example, the default `anthropic` provider without `VOYAGE_API_KEY`), compile prints `Skipped embeddings update` instead and semantic search is not built.

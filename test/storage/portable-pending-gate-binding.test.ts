@@ -34,11 +34,23 @@ import { ledgerFile } from "../../src/portable/store/disk-layout.js";
 import { createWikiCore } from "../../src/sdk/core.js";
 
 let base = "";
+/**
+ * Point the per-user config root at the temporary tree. On Windows the operator-state root prefers `%APPDATA%` over
+ * `XDG_CONFIG_HOME` (src/operator-state/paths.ts), so an XDG stub alone leaves the real user's roaming profile in
+ * force and registrations would land in the real host-control store; both are set, and the cache root with them.
+ */
+function isolateHostControlRoot(): void {
+  stubEnv("XDG_CONFIG_HOME", path.join(base, "xdg"));
+  stubEnv("APPDATA", path.join(base, "xdg"));
+  stubEnv("LOCALAPPDATA", path.join(base, "xdg-cache"));
+}
 let registered = "";
 let record: ProjectControlRecord;
 beforeAll(async () => {
   base = await realpath(await mkdtemp(path.join(tmpdir(), "portable-pending-gate-")));
-  stubEnv("XDG_CONFIG_HOME", path.join(base, "xdg"));
+  isolateHostControlRoot();
+  // PROVE the temporary root is the one in force BEFORE anything is registered.
+  expect(localControlRoot()).toBe(path.join(base, "xdg", "llmwiki", "host-control"));
   registered = path.join(base, "registered");
   await mkdir(registered);
   record = (await registerLocalProject(registered)).record;
@@ -49,7 +61,7 @@ afterAll(() => rm(base, { recursive: true, force: true }));
 
 /** The root form and the body over the local bindings, under the temporary host control root. */
 async function bothForms(root: string): Promise<unknown[]> {
-  stubEnv("XDG_CONFIG_HOME", path.join(base, "xdg"));
+  isolateHostControlRoot();
   return [await portableGateBlock(root), await portableGateBlockFrom(localPortableGateProjectReads(root), localPortableGateHostReads(root))];
 }
 
@@ -103,7 +115,7 @@ describe("the portable pending gate: one body, project and host collaborators", 
     const spies = [vi.spyOn(diskIntent, "unresolvedDiskIntents"), vi.spyOn(localRegistry, "registeredProjectId"), vi.spyOn(localRegistry, "readJsonFile")];
     await portableGateBlockFrom(...memory({}, []));
     expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
-    stubEnv("XDG_CONFIG_HOME", path.join(base, "xdg"));
+    isolateHostControlRoot();
     expect([await portableGateBlock(registered), localControlRoot()]).toEqual([null, path.join(base, "xdg", "llmwiki", "host-control")]);
     expect(spies.map((spy) => spy.mock.calls.length > 0)).toEqual([true, true, true]);
   });
@@ -128,7 +140,7 @@ describe("the registered-project gate through createWikiCore", () => {
   });
 
   it("G5 refuses ingest and source delete while an intent is unresolved, then allows them once it is closed", async () => {
-    stubEnv("XDG_CONFIG_HOME", path.join(base, "xdg"));
+    isolateHostControlRoot();
     const core = createWikiCore({ root: registered });
     const kept = await core.ingestText({ title: "Kept Note", text: "Kept.\n" });
     const plantRecord = async (kind: "intents" | "closed") => {

@@ -46,7 +46,7 @@ import { createCitationJudge, createCitationJudgeFrom, type CitationJudgeCacheFi
 import type { CitationJudgement } from "../../src/eval/types.js";
 import { callClaude } from "../../src/utils/llm.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "citation-judge-";
@@ -123,7 +123,10 @@ mintOnceThenRemove(tracker, async () => {
   unpersisted = await mintCopied(tracker, PREFIX, async () => {}, (root) => unpersistedSequence(onDiskMake(root)));
 });
 
-/** A map of texts and a set of made directories. An append needs its directory. Every call is logged; a removal is never asked. */
+/**
+ * A map of texts and a set of made directories. An append needs its directory. Every call is logged; a removal is never asked.
+ * The map, the set and the log are keyed with slashes; the judge joins its cache path natively.
+ */
 function memoryCache(held: string | null): { files: CitationJudgeCacheFiles; text: () => string | undefined } {
   const texts = new Map<string, string>(held === null ? [] : [[CACHE, held]]);
   const made = new Set<string>();
@@ -131,15 +134,15 @@ function memoryCache(held: string | null): { files: CitationJudgeCacheFiles; tex
     text: () => texts.get(CACHE),
     files: {
       reads: {
-        existsSync: (rel) => { log.push(`exists ${rel}`); return texts.has(rel); },
-        readText: async (rel) => { log.push(`read ${rel}`); return texts.get(rel) ?? Promise.reject(enoent()); },
+        existsSync: (rel) => { log.push(`exists ${slashed(rel)}`); return texts.has(slashed(rel)); },
+        readText: async (rel) => { log.push(`read ${slashed(rel)}`); return texts.get(slashed(rel)) ?? Promise.reject(enoent()); },
       },
       writes: {
-        makeDirectoryTree: async (relDir) => { log.push(`mkdir ${relDir}`); made.add(relDir); },
+        makeDirectoryTree: async (relDir) => { log.push(`mkdir ${slashed(relDir)}`); made.add(slashed(relDir)); },
         appendText: async (rel, text) => {
-          log.push(`append ${rel}`);
+          log.push(`append ${slashed(rel)}`);
           if (!made.has(EVAL_DIR)) throw enoent();
-          texts.set(rel, (texts.get(rel) ?? "") + text);
+          texts.set(slashed(rel), (texts.get(slashed(rel)) ?? "") + text);
         },
         removeFile: unasked("writes.removeFile"),
       },

@@ -6,7 +6,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import type { CandidateMutationSelectionHooks } from "../../src/compiler/candidate-selection.js";
@@ -115,13 +116,13 @@ describe("Final9 connector candidate namespace gate", () => {
     await activateFixtureConnector(root.dir);
     const archive = path.join(root.dir, ".llmwiki", "candidates", "archive");
     await mkdir(archive, { recursive: true });
-    await chmod(archive, 0o000);
+    await denyDirectoryAccess(archive); // POSIX chmod 000; a list-directory ACL deny on Windows (children stay reachable by path)
     const fetches = { value: 0 };
 
     try {
       await expectInitialRefusal(fetches);
     } finally {
-      await chmod(archive, 0o700);
+      await allowListing(archive);
     }
   });
 

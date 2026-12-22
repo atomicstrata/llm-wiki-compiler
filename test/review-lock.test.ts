@@ -107,16 +107,15 @@ function assertLockUsed(
 const root = useTempRoot(["sources"]);
 
 /**
- * Resolved real path of the current temp dir.
- *
- * On macOS, /var/folders is a symlink to /private/var/folders.
- * process.cwd() returns the real path after chdir, so we normalise for
- * assertions about what path was passed to acquireLock/releaseLock.
+ * The project root as the commands spell it: the working directory after the fixture's chdir. On macOS /var/folders is
+ * a symlink to /private/var/folders and cwd answers the real path; on Windows cwd keeps the 8.3 short name of the temp
+ * directory. Either way it must name the fixture's own directory, which is checked against the canonical paths here.
  */
 let rootReal: string;
 
 beforeEach(async () => {
-  rootReal = await realpath(root.dir);
+  rootReal = process.cwd();
+  expect(await realpath(rootReal)).toBe(await realpath(root.dir));
 });
 
 describe("review approve — lock discipline", () => {

@@ -32,11 +32,13 @@ export interface DirectoryIdentity {
   realDir: string;
   dev: number;
   ino: number;
+  /** Exact decimal `dev:ino` (bigint) where the platform's numeric ids can round, e.g. NTFS file ids. */
+  exact?: string;
 }
 
 /** Stable key for an identity chain ordered from a directory up to the root. */
 function chainKey(chain: readonly DirectoryIdentity[]): string {
-  return JSON.stringify(chain.map((d) => [d.realDir, d.dev, d.ino]));
+  return JSON.stringify(chain.map((d) => [d.realDir, d.dev, d.ino, d.exact ?? null]));
 }
 
 /** One batch's anchored directory chains (see file header). */

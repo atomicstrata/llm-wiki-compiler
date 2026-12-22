@@ -7,6 +7,7 @@
 
 import { execFileSync } from "node:child_process";
 import { builtinModules } from "node:module";
+import { mkdtempSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,13 +21,17 @@ const dirs: string[] = [];
 const CLEANUP_TIMEOUT_MS = 120_000;
 afterEach(async () => { for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true }); }, CLEANUP_TIMEOUT_MS);
 
+/** The lines of command output, whichever line ending the platform's tool prints (`tar -tf` ends lines with CRLF on Windows). */
+const outputLines = (text: string): string[] => text.trim().split(/\r?\n/);
+
 /** `npm pack` one package into a fresh dir; return the tarball's entry list. */
 function packEntries(name: string): { tarball: string; entries: string[] } {
-  const dest = execFileSync("mktemp", ["-d", path.join(tmpdir(), "pack-XXXXXX")]).toString().trim();
+  // Node's own mkdtemp (random suffix, mode 0700) under the same prefix: there is no `mktemp` executable on Windows.
+  const dest = mkdtempSync(path.join(tmpdir(), "pack-"));
   dirs.push(dest);
   const out = execFileSync("npm", ["pack", "--silent", "--pack-destination", dest], { cwd: path.join(REPO, "packages", name) }).toString();
   const tarball = path.join(dest, out.trim().split("\n").pop() as string);
-  const entries = execFileSync("tar", ["-tzf", tarball]).toString().trim().split("\n");
+  const entries = outputLines(execFileSync("tar", ["-tzf", tarball]).toString());
   return { tarball, entries };
 }
 
@@ -59,6 +64,15 @@ describe("the packed private packages install into an EMPTY consumer and import 
       console.log("imports ok");`], { cwd: consumer, env: { ...process.env, NODE_PATH: "" } }).toString();
     expect(probe).toContain("imports ok");
   }, 600_000);
+});
+
+describe("command output handling", () => {
+  it("splits a Windows (CRLF) tar listing into exact entry names, and a POSIX (LF) one the same way", () => {
+    const entries = ["package/dist/index.js", "package/dist/index.d.ts", "package/package.json"];
+    expect(outputLines(`${entries.join("\r\n")}\r\n`)).toEqual(entries);
+    expect(outputLines(`${entries.join("\n")}\n`)).toEqual(entries);
+    expect(outputLines(`${entries.join("\r\n")}\r\n`)).toContain("package/dist/index.js");
+  });
 });
 
 describe("private packages pack as built packages", () => {

@@ -6,7 +6,6 @@
  */
 import { beforeEach, expect, it, vi } from "bun:test";
 import { stubEnv } from "./stubs.js";
-import { execFileSync } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import reviewRejectCommand from "../src/commands/review-reject.js";
@@ -17,6 +16,7 @@ import { OpenAIProvider } from "../src/providers/openai.js";
 import { MAX_PENDING_EMBEDDING_ATTEMPTS, PENDING_EMBEDDINGS_FILE, QUARANTINED_EMBEDDINGS_FILE } from "../src/utils/constants.js";
 import { loadPendingEmbeddings, writePendingEmbeddings } from "../src/utils/pending-embeddings.js";
 import { useCompileProject } from "./fixtures/compile-project.js";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF, removeLeaf } from "./fixtures/fifo.js";
 import { expectChunksCurrent, liveContentHash } from "./fixtures/embedding-chunks.js";
 import { drainUnderLock, retryFileBytes, swallowMarkerWrites } from "./fixtures/embedding-retry-state.js";
 import { fullEmbeddingMarker } from "./fixtures/embedding-marker-capacity.js";
@@ -179,20 +179,20 @@ it("releases the work of a record that lost an unrelated field and no longer pas
   expect((await loadPendingEmbeddings(ctx.dir)).map(entry => entry.pageId)).toEqual(expect.arrayContaining(NOVEL_WORK));
 });
 
-it("refuses without hanging when the record becomes a FIFO between the pre-lock check and the lock", async () => {
+it(`refuses without hanging when the record becomes a ${NON_REGULAR_LEAF} between the pre-lock check and the lock`, async () => {
   const [novel] = await interruptBatch();
   const file = path.join(ctx.dir, `.llmwiki/candidates/${novel}.json`);
   const intentBefore = await readFile(path.join(ctx.dir, INTENT_FILE), "utf8");
   vi.spyOn(rejection, "loadRejectableCandidateOrFail").mockImplementation(async () => {
     await rm(file);
-    execFileSync("mkfifo", [file]);
+    await makeNonRegularLeaf(file);
     return true;
   });
   try {
     await expect(reject(novel)).rejects.toThrow();
     expect(await readFile(path.join(ctx.dir, INTENT_FILE), "utf8")).toBe(intentBefore);
   } finally {
-    await rm(file, { force: true });
+    await removeLeaf(file);
     process.exitCode = undefined;
   }
 }, 10_000);

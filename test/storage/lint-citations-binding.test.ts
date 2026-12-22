@@ -42,7 +42,7 @@ import type { LintPageSources } from "../../src/linter/rules-shared.js";
 import type { LintResult } from "../../src/linter/types.js";
 import { CONCEPTS_DIR, QUERIES_DIR, SOURCES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "lint-citations-";
@@ -92,21 +92,22 @@ mintOnceThenRemove(tracker, async () => {
 function sourcesOver(log: string[] = [], failing?: { rel: string; error: Error }): CitationLintSources {
   const { copy, dir } = wiki;
   const reads: LintPageSources & CitedSourceReads = {
-    exists: async (rel) => { log.push(`exists ${rel}`); return copy.files.has(rel) || copy.listings.has(rel); },
+    // The copy and the log are keyed with slashes; the walkers hand these reads natively joined paths.
+    exists: async (rel) => { log.push(`exists ${slashed(rel)}`); return copy.files.has(slashed(rel)) || copy.listings.has(slashed(rel)); },
     readText: async (rel) => {
-      log.push(`read ${rel}`);
-      if (failing?.rel === rel) throw failing.error;
+      log.push(`read ${slashed(rel)}`);
+      if (failing?.rel === slashed(rel)) throw failing.error;
       return heldText(copy, rel);
     },
-    listNames: async (relDir) => (copy.listings.get(relDir) ?? (() => { throw enoent(); })()).map((entry) => entry.name),
-    listEntries: async (relDir) => copy.listings.get(relDir) ?? [],
+    listNames: async (relDir) => (copy.listings.get(slashed(relDir)) ?? (() => { throw enoent(); })()).map((entry) => entry.name),
+    listEntries: async (relDir) => copy.listings.get(slashed(relDir)) ?? [],
     locate: (rel) => path.join(dir, rel),
   };
   return { pages: reads, cited: reads };
 }
 
 /** A finding as `<project-relative file>:<line> <message>`, sorted, so an expectation does not depend on listing order. */
-const told = (findings: LintResult[]): string[] => findings.map((one) => `${path.relative(wiki.dir, one.file)}:${String(one.line)} ${one.message}`).sort();
+const told = (findings: LintResult[]): string[] => findings.map((one) => `${slashed(path.relative(wiki.dir, one.file))}:${String(one.line)} ${one.message}`).sort();
 const absent = (rel: string, line: number, name = "gone.md"): string => `${rel}:${line} Broken citation ^[${name}] — source file not found`;
 const outOfBounds = (rel: string, line: number, span: string, lines: number): string => `${rel}:${line} Claim-level span ^[${span}] is out of bounds (source has only ${lines} lines)`;
 const malformed = (rel: string, line: number, marker: string): string =>

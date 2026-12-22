@@ -5,14 +5,15 @@
  * the public error types re-exported by `atomic-write.ts`.
  */
 
-import { link, open, unlink } from "fs/promises";
+import { link, unlink } from "fs/promises";
 import { lstat } from "./fs-metadata.js";
-import { constants as fsConstants, type BigIntStats, type Stats } from "node:fs";
+import type { BigIntStats, Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import {
   assertCurrentParent,
   fsyncDirectoryChain,
+  openLeafForSync,
   type ParentBinding,
 } from "./atomic-write-durability.js";
 import type { DirectorySyncScope } from "./directory-sync-scope.js";
@@ -141,7 +142,7 @@ export async function syncExistingCollision(
   binding: ParentBinding | undefined,
   beforeSync: (() => Promise<void>) | undefined,
 ): Promise<void> {
-  const handle = await open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+  const handle = await openLeafForSync(filePath);
   try {
     const expected = await handle.stat({ bigint: true });
     if (!matchesFileMetadata(expected, content, mode)) return;
@@ -388,10 +389,12 @@ async function verifyAndSyncDurableTemp(
   let handle: FileHandle | undefined;
   let verified = false;
   try {
-    handle = await open(tmpPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+    handle = await openLeafForSync(tmpPath);
     const expected = await handle.stat({ bigint: true });
     if (!matchesFileMetadata(expected, content, mode)) throw new Error("durable temp metadata conflicts");
+    await assertTempPathBound(tmpPath, binding, expected);
     if (!(await hasExactHandleBytes(handle, expected, content))) throw new Error("durable temp bytes conflict");
+    await assertTempPathBound(tmpPath, binding, expected);
     await handle.sync();
     await assertTempPathBound(tmpPath, binding, expected);
     verified = true;
@@ -406,7 +409,42 @@ async function verifyAndSyncDurableTemp(
 /** Compare exact file metadata for both ready-temp promotion and collision sync. */
 function matchesFileMetadata(expected: BigIntStats, content: Buffer, mode: number | undefined): boolean {
   return expected.isFile() && expected.nlink === 1n && expected.size === BigInt(content.byteLength) &&
-    (mode === undefined || Number(expected.mode & 0o777n) === mode);
+    (mode === undefined || fileModeMatches(expected.mode, mode));
+}
+
+/**
+ * Whether a file's reported mode satisfies the private mode a leaf was created with.
+ *
+ * POSIX: the permission bits must be exactly the requested ones. Windows has no permission bits: Node reports
+ * `0666` for a writable file and `0444` for a read-only one whatever mode was requested, matching the existing
+ * Windows key-leaf policy (key-leaf-health.ts), which does not compare permission bits there. What IS
+ * representable is read/write: the owner write bit must agree with the requested one, and the file must be
+ * readable. This does NOT mean the file is private to its owner; NTFS ACLs are not inspected, so no secrecy
+ * guarantee is implied or relied on by this check.
+ *
+ * @param actual - The mode the file reports.
+ * @param requested - The permission bits the leaf was created with.
+ * @param platform - The platform whose reporting applies (the running one unless a test pins it).
+ */
+export function fileModeMatches(actual: bigint, requested: number, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return Number(actual & 0o777n) === requested;
+  const readable = (actual & 0o400n) !== 0n;
+  const writable = (actual & 0o200n) !== 0n;
+  return readable && writable === ((requested & 0o200) !== 0);
+}
+
+/**
+ * Whether a published leaf carries exactly the private mode a protocol requires. POSIX compares every permission
+ * bit AND the setuid, setgid and sticky bits (`0o7777`), so an extra special bit is a mismatch. Windows reports no
+ * such bits, so it answers with {@link fileModeMatches} (read/write only; no ACL is inspected and no privacy is
+ * implied). One home for the protocols that publish private leaves (evidence, publication groups, pin copies).
+ *
+ * @param actual - The mode the leaf reports.
+ * @param requested - The permission bits the protocol publishes with.
+ * @param platform - The platform whose reporting applies (the running one unless a test pins it).
+ */
+export function hasPrivateFileMode(actual: bigint, requested: number, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "win32" ? fileModeMatches(actual, requested, platform) : (actual & 0o7777n) === BigInt(requested);
 }
 
 /**

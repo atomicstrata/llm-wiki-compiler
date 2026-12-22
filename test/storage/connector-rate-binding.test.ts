@@ -30,6 +30,7 @@ import { diskLocalRecords } from "../../src/storage/disk-local-records.js";
 import type { CappedTextRead, LegacyLocalCappedReads } from "../../src/storage/legacy-local-reads.js";
 import { acquireLock, releaseLock } from "../../src/utils/lock.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 const disk = useTempRoot();
 const T = 1_800_000_000_000;
@@ -40,19 +41,22 @@ const UNAVAILABLE = { kind: "unavailable", reason: "connector rate state unavail
 const CORRUPT = { kind: "unavailable", reason: "connector rate state corrupt" };
 const holding = (atMs: unknown): CappedTextRead => ({ kind: "ok", body: `${JSON.stringify({ atMs })}\n` });
 
-/** One capped read answering `stamp` (or rejecting with it) and one write; every call is recorded in order. */
+/**
+ * One capped read answering `stamp` (or rejecting with it) and one write; every call is recorded in order, with the
+ * path spelled with slashes (the code under test passes it natively joined).
+ */
 function memory(stamp: CappedTextRead | Error, writeError?: Error) {
   const calls: unknown[][] = [];
   const reads: LegacyLocalCappedReads = {
     readCappedText: async (relPath, maxBytes) => {
-      calls.push(["read", relPath, maxBytes]);
+      calls.push(["read", portableMemoryPath(relPath), maxBytes]);
       if (stamp instanceof Error) throw stamp;
       return stamp;
     },
   };
   const records = {
     writeAtomic: async (relPath: string, text: string): Promise<void> => {
-      calls.push(["write", relPath, text]);
+      calls.push(["write", portableMemoryPath(relPath), text]);
       if (writeError) throw writeError;
     },
   };

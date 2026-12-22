@@ -10,6 +10,7 @@ import path from "node:path";
 import { maybeSaveQueryPage } from "../src/commands/query-publication.js";
 import { updateEmbeddingsLockedCore } from "../src/utils/embeddings.js";
 import { buildQueryDocument } from "../src/commands/query-document.js";
+import { expectRenameOverDirectoryRefused } from "./fixtures/platform-file-errors.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { stageCitationWorkspace } from "./fixtures/query-answer-citations.js";
 
@@ -62,8 +63,9 @@ it("writes the exact validated document and refreshes index and embeddings", asy
 });
 
 it("propagates a real atomic write failure instead of reporting unavailable", async () => {
-  await mkdir(path.join(ctx.dir, "wiki/queries/explain-alpha.md"));
-  await expect(maybeSaveQueryPage({ root: ctx.dir, question: "Explain alpha", answer: "[[Alpha]]", save: true }))
-    .rejects.toMatchObject({ code: "EISDIR" });
+  const target = path.join(ctx.dir, "wiki/queries/explain-alpha.md");
+  await mkdir(target);
+  await expectRenameOverDirectoryRefused(
+    maybeSaveQueryPage({ root: ctx.dir, question: "Explain alpha", answer: "[[Alpha]]", save: true }), target);
   expect(updateEmbeddingsLockedCore).not.toHaveBeenCalled();
 });

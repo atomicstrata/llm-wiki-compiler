@@ -263,7 +263,9 @@ export async function runReviewProposal(
     { scoped: prep.changes, detected: prep.detected }, concurrency, prep.reusableSources,
   ));
   const generation = await timeStage("compile.page-generation", () => generatePagesPhase({
-    access, extractions, frozenSlugs: new Set<string>(),
+    access, extractions,
+    // Match live compilation's evidence gate without mutating the review state.
+    frozenSlugs: new Set(extractions.flatMap(result => result.failed ? result.previousConcepts ?? [] : [])),
     reconciliationSlugs: new Set([...prep.reconciliationSlugs, ...findWithdrawnConcepts(extractions)]), schema: prep.schema,
     options: reviewOptions, policy: prep.reviewPolicy, concurrency, commitLive: noLiveWrites,
   }));

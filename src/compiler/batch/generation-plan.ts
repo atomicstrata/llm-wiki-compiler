@@ -4,6 +4,10 @@
  * incumbent `generatePagesPhase` decides before its first page call, with
  * bounded memory and NO provider call.
  *
+ * - WITHDRAWN CONCEPTS: every prior assignment a fresh (not reused, successful)
+ *   extraction no longer yields joins the reconciliation rows (`rs:`/`rso:`)
+ *   after any recorded by the closure phase, matching the incumbent
+ *   `findWithdrawnConcepts`.
  * - AFFECTED PAGES (`ap:<slug>`): the reconciliation slugs, plus every fresh
  *   (not reused) extraction's previous and extracted slugs.
  * - GENERATION ORDER (`go:<n>` → `{slug, title}`): the incumbent merge's
@@ -36,6 +40,7 @@ import type { RelatedPageV1 } from "./access.js";
 import { BatchCompileError, contributionsPrefix, MAX_PAGE_INPUT_BYTES, MAX_PAGE_OWNERS, parseContributionKey, seqKey } from "./contracts.js";
 import { ExternalSorter } from "./external-sort.js";
 import type { ExtractionRowV1 } from "./extract.js";
+import { isFailedExtraction } from "./extraction-outcome.js";
 import { listedPageNames, scanPages } from "./page-scan.js";
 import { pageContentBounded } from "./pages.js";
 import type { BatchRun } from "./run-store.js";
@@ -47,6 +52,22 @@ export interface PlannedPageV1 { readonly slug: string; readonly title: string }
 const SLICE_OVERHEAD_BYTES = 256;
 /** The smallest rendered target: one character and its separator. */
 const MIN_TARGET_SIZE = 4;
+
+/** Record prior assignments withdrawn by fresh extractions as reconciliation work. */
+async function recordWithdrawn(run: BatchRun): Promise<void> {
+  let seq = 0;
+  for await (const _row of run.scan("rso:")) seq += 1;
+  for await (const row of run.scan("x:")) {
+    const extraction = row.v as ExtractionRowV1;
+    if (extraction.reused || isFailedExtraction(extraction)) continue;
+    const current = new Set(extraction.concepts.map((concept) => slugify(concept.concept)));
+    for (const slug of extraction.previousConcepts ?? []) {
+      if (current.has(slug) || (await run.get(`rs:${slug}`)) !== undefined) continue;
+      await run.put(`rs:${slug}`, seq);
+      await run.put(seqKey("rso:", seq++), slug);
+    }
+  }
+}
 
 /** The affected page slugs: reconciliation, then fresh extractions' previous and extracted slugs. */
 async function affectedPages(run: BatchRun): Promise<void> {
@@ -149,6 +170,7 @@ async function linkTargets(run: BatchRun): Promise<string[]> {
 
 /** The plan-generation phase (no provider call; one checkpoint). */
 export async function runGenerationPlan(run: BatchRun, reads: LegacyLocalReads): Promise<void> {
+  await recordWithdrawn(run);
   await affectedPages(run);
   run.counters.pagesPlanned = await generationOrder(run);
   await fanInPreflight(run);

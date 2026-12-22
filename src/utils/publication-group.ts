@@ -34,7 +34,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { assertCurrentParent, fsyncDirectoryChain, type ParentBinding } from "./atomic-write-durability.js";
-import { durableTempPath, durableWritingPath, removeCommittedTemp } from "./atomic-write-no-replace-durable.js";
+import { durableTempPath, durableWritingPath, hasPrivateFileMode, removeCommittedTemp } from "./atomic-write-no-replace-durable.js";
 import { assertParentNotSymlink } from "./atomic-write-parent.js";
 import { unlinkConfinedLeafIfIdentity } from "./confined-delete.js";
 import { openFileNoFollow } from "./no-follow-open.js";
@@ -90,7 +90,7 @@ async function leafAt(file: string): Promise<BigIntStats | null> {
 /** Why one leaf is not a private regular file with an inode, or null (checks in this fixed order). */
 function leafProblem({ name, stat }: PublicationLeaf): string | null {
   if (!stat.isFile() || stat.isSymbolicLink()) return `${name} is not a regular file`;
-  if ((stat.mode & 0o7777n) !== BigInt(PRIVATE_MODE)) return `${name} does not have private mode 0600`;
+  if (!hasPrivateFileMode(stat.mode, PRIVATE_MODE)) return `${name} does not have private mode 0600`;
   if (stat.ino === 0n) return `${name} has no inode`;
   return null;
 }

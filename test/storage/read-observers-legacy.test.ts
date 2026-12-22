@@ -50,13 +50,14 @@ import { collectProjectState } from "../../src/project/state.js";
 import { classifyJournalFile } from "../../src/trust/journal-classify.js";
 import { journalHealth } from "../../src/trust/journal-health.js";
 import { loadBatch } from "../../src/trust/journal.js";
+import { relativeCall } from "./logged-paths.js";
 
 const fs = realFsPromises;
 let base = "";
 let root = "";
 const at = (relative: string): string => path.join(root, relative);
 /** The recorded calls with the project root removed, so they read as project-relative. */
-const recorded = (): string[] => calls.seen.map((entry) => entry.split(`${root}/`).join(""));
+const recorded = (): string[] => calls.seen.map((entry) => relativeCall(entry, root));
 
 /** Write a file under the project, creating its directory. */
 async function put(relative: string, text: string): Promise<void> {

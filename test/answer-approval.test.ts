@@ -5,7 +5,8 @@
 import { expect, it, vi } from "bun:test";
 import { mocked } from "./mocked.js";
 import * as planner from "../src/trust/planner.js";
-import { chmod, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import approve from "../src/commands/review-approve.js";
 import { parseFrontmatter } from "../src/utils/markdown.js";
@@ -31,8 +32,12 @@ it.each(["delete", "unavailable"])("fresh approval refuses after %s and retains 
   const before = await candidateBytes(root.dir, candidate.id);
   const target = path.join(root.dir, "wiki/concepts/alpha.md");
   if (change === "delete") await unlink(target);
-  if (change === "unavailable") await chmod(target, 0o000);
-  await expectApprovalRefused(root.dir, candidate, before);
+  if (change === "unavailable") await denyRead(target); // POSIX chmod 000; a real ACL read deny on Windows, proven by a read
+  try {
+    await expectApprovalRefused(root.dir, candidate, before);
+  } finally {
+    if (change === "unavailable") await allowRead(target);
+  }
 });
 
 it("stages and approves in a profile-enabled project through the trust-routed planner", async () => {

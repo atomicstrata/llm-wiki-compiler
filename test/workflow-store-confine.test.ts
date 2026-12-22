@@ -21,13 +21,8 @@ import { useConfinementRoots } from "./fixtures/confinement-roots.js";
 
 /** True when `mkfifo` is runnable on this platform (POSIX only). */
 function mkfifoAvailable(): boolean {
-  try {
-    execFileSync("mkfifo", ["--version"], { stdio: "ignore" });
-    return true;
-  } catch {
-    // BSD/macOS mkfifo has no --version; probe by feature instead.
-    return process.platform !== "win32";
-  }
+  // Windows can have an MSYS `mkfifo` (Git for Windows) that makes no Windows FIFO, so it is never a usable probe there.
+  return process.platform !== "win32";
 }
 
 const ctx = useConfinementRoots("wf-store-confine");

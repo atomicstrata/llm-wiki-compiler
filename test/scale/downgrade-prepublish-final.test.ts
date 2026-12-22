@@ -12,6 +12,7 @@ import { assertNotCancelled, readCancelIntent, readCancelReceipt, recordCancelIn
 import { buildDowngradePlan, parseDowngradePlan } from "../../src/scale/downgrade-plan.js";
 import { createDowngradeIntent, readDowngradeIntent, type DowngradeIntentV1 } from "../../src/segments/downgrade-access.js";
 import * as durability from "../../src/utils/atomic-write-durability.js";
+import { isPrivateMode, wrongPrivateMode } from "../fixtures/private-mode.js";
 
 const digest = "a".repeat(64);
 const dir = ".llmwiki/scale-downgrade/8-aaaaaaaaaaaa";
@@ -52,7 +53,7 @@ async function failReady(leaf: string, publish: () => Promise<void>, value: unkn
   await expect(lstat(leaf)).rejects.toMatchObject({ code: "ENOENT" });
   const ready = await lstat(leaf + ".tmp", { bigint: true });
   expect(ready.nlink).toBe(2n);
-  expect(ready.mode & 0o777n).toBe(0o600n);
+  expect(isPrivateMode(ready.mode)).toBe(true);
   expect((await lstat(leaf + ".writing", { bigint: true })).ino).toBe(ready.ino);
   expect(await readFile(leaf + ".tmp", "utf8")).toBe(JSON.stringify(value) + "\n");
   fault = undefined;
@@ -177,7 +178,7 @@ test("keeps ready evidence when existence or the required mode is unproved", asy
   const { project, leaf, publish, ready } = await interruptedIntent();
   await expect(createDowngradeIntent(project, intent, true)).rejects.toMatchObject({ code: "scale_downgrade_partial" });
   expect((await lstat(leaf + ".writing", { bigint: true })).ino).toBe(ready.ino);
-  await chmod(leaf + ".tmp", 0o640);
+  await chmod(leaf + ".tmp", wrongPrivateMode(0o640));
   await expect(publish()).rejects.toMatchObject({ code: "scale_downgrade_partial" });
   expect((await lstat(leaf + ".tmp", { bigint: true })).ino).toBe(ready.ino);
   expect((await lstat(leaf + ".writing", { bigint: true })).ino).toBe(ready.ino);

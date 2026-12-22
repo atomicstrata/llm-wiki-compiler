@@ -29,6 +29,7 @@
  * `ProjectStore`.
  */
 
+import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { loadNonDefaultProfileFrom } from "../../src/profile/block.js";
 import { DEFAULT_PROFILE } from "../../src/profile/default.js";
@@ -44,7 +45,8 @@ import { PrivateDirConfinementError } from "../../src/utils/private-dir.js";
 import { bindingFor, buildProfileOnlyProduct, serializeBinding } from "../products/binding-fixture.js";
 
 const ROOT = "/display/only/project";
-const LOGICAL = `${ROOT}/${PROFILE_FILE}`;
+/** The legacy `loadedFrom` is `path.join(root, PROFILE_FILE)`: native, so backslashes on Windows. */
+const LOGICAL = path.join(ROOT, PROFILE_FILE);
 const VALID = { schemaVersion: 1, profileId: "legacy", displayName: "Legacy", entities: { notes: { directory: "wiki/notes" } } };
 const coded = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 

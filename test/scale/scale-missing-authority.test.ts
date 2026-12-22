@@ -81,13 +81,13 @@ async function lostAuthority(): Promise<string> {
   return root;
 }
 
-/** Every regular file (inode and bytes) and every entry name under `root`: the witnesses a refused update must keep. */
+/** Every regular file (inode and bytes) and every entry name under `root`, keyed in slash form (readdir returns host separators): the witnesses a refused update must keep. */
 async function projectState(root: string): Promise<Record<string, string>> {
   const state: Record<string, string> = {};
   for (const name of await readdir(root, { recursive: true })) {
     const file = path.join(root, name);
     const info = await lstat(file, { bigint: true });
-    state[name] = info.isFile() ? `${info.ino}:${createHash("sha256").update(await readFile(file)).digest("hex")}` : "entry";
+    state[name.split(path.sep).join("/")] = info.isFile() ? `${info.ino}:${createHash("sha256").update(await readFile(file)).digest("hex")}` : "entry";
   }
   return state;
 }

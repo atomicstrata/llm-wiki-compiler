@@ -5,7 +5,7 @@
  */
 import os from "node:os";
 import path from "node:path";
-import { lstat, mkdir, mkdtemp, realpath, rename, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "bun:test";
 import { authorizeProviderPathsForTest } from "../../src/capability-providers/packages/paths.js";
 import { authorizedProviderRoots } from "./provider-roots.js";
@@ -82,29 +82,23 @@ describe("provider package-cache confinement", () => {
   });
 
   it("rejects a package parent swapped after its binding check", async () => {
-    await expectBuiltinRaceRefusal((outside) => ({
-      afterPackageParentCheckForTest: (directory: string) => swapForOutsideLink(directory, outside),
+    await expectBuiltinRaceRefusal((outside, swap) => ({
+      afterPackageParentCheckForTest: (directory: string) => swapForOutsideLink(directory, outside, swap),
     }));
   });
 
   it("rechecks the package parent after staging opens", async () => {
-    await expectBuiltinRaceRefusal((outside) => ({
-      afterPackageStagingOpenForTest: (staging: string) => swapForOutsideLink(path.dirname(staging), outside),
+    await expectBuiltinRaceRefusal((outside, swap) => ({
+      afterPackageStagingOpenForTest: (staging: string) => swapForOutsideLink(path.dirname(staging), outside, swap),
     }));
   });
 });
 
 describe("provider package staging confinement", () => {
   it("writes no bytes after the authorized staging directory is swapped", async () => {
-    const fixture = providerDistribution();
-    const { paths, root } = await racePaths();
-    const outside = path.join(root, "outside"); await mkdir(outside);
-    await expect(installBuiltinFixture(paths, fixture, {
-      afterStagingCheckBeforeTreeForTest: async (staging: string) => {
-        await rename(staging, `${staging}-moved`); await symlink(outside, staging);
-      },
-    } as never)).rejects.toThrow(/changed|escaped|unauthorized|unavailable/);
-    await expect(lstat(path.join(outside, "tree"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expectBuiltinRaceRefusal((outside, swap) => ({
+      afterStagingCheckBeforeTreeForTest: (staging: string) => swapForOutsideLink(staging, outside, swap),
+    } as never), /changed|escaped|unauthorized|unavailable/);
   });
 });
 
@@ -133,46 +127,97 @@ describe("provider local snapshot confinement", () => {
 
 describe("provider download confinement", () => {
   it("rejects a download parent swapped after its binding check", async () => {
-    await expectRemoteRaceRefusal((outside) => ({
-      afterDownloadParentCheckForTest: (directory: string) => swapForOutsideLink(directory, outside),
+    await expectRemoteRaceRefusal((outside, swap) => ({
+      afterDownloadParentCheckForTest: (directory: string) => swapForOutsideLink(directory, outside, swap),
     }));
   });
 
   it("rechecks the download parent after the temporary leaf opens", async () => {
-    await expectRemoteRaceRefusal((outside) => ({
-      afterDownloadOpenForTest: (leaf: string) => swapForOutsideLink(path.dirname(leaf), outside),
+    await expectRemoteRaceRefusal((outside, swap) => ({
+      afterDownloadOpenForTest: (leaf: string) => swapForOutsideLink(path.dirname(leaf), outside, swap),
     }));
   });
 });
 
-/** Replace one authorized directory with a symlink to an outside root mid-install. */
-async function swapForOutsideLink(directory: string, outside: string): Promise<void> {
-  await rename(directory, `${directory}-moved`); await symlink(outside, directory);
+/** What one race hook did: it really swapped the directory, or the OS refused the rename. */
+interface SwapRecord {
+  directory?: string;
+  outcome?: "swapped" | { refused: NodeJS.ErrnoException };
+}
+
+/**
+ * Replace one authorized directory with a real link to an outside root mid-install. Only the rename may be
+ * refused by the OS (recorded, never counted as a substitution); a failing link creation is a setup error and
+ * propagates, so it can never be mistaken for the protection under test.
+ */
+async function swapForOutsideLink(directory: string, outside: string, record: SwapRecord): Promise<void> {
+  record.directory = directory;
+  try {
+    await rename(directory, `${directory}-moved`);
+  } catch (error) {
+    record.outcome = { refused: error as NodeJS.ErrnoException };
+    return;
+  }
+  await symlink(outside, directory, directoryLinkType());
+  record.outcome = "swapped";
+}
+
+/**
+ * Check one race attempt. A swap that happened must be refused with `refusal`, leave `outside` empty and
+ * register nothing. An OS-denied rename (Windows) must be exactly that, leave the original directory real,
+ * leave `outside` empty, and let the install finish cleanly with one registration.
+ */
+async function expectRaceOutcome(
+  race: { swap: SwapRecord; outside: string; paths: Awaited<ReturnType<typeof racePaths>>["paths"] },
+  attempt: Promise<unknown>,
+  refusal: RegExp,
+): Promise<void> {
+  const failure = await attempt.then(() => null, (error: Error) => error);
+  const { directory, outcome } = race.swap;
+  expect(outcome).toBeDefined();
+  expect(await readdir(race.outside)).toEqual([]);
+  const installs = Object.keys((await readProviderInstallState(race.paths)).installs);
+  if (outcome === "swapped") {
+    expect(failure?.message).toMatch(refusal);
+    expect(installs).toHaveLength(0);
+    return;
+  }
+  expect(process.platform).toBe("win32");
+  expect(outcome!.refused).toMatchObject({ code: "EPERM", syscall: "rename", path: directory, dest: `${directory}-moved` });
+  const original = await lstat(directory!);
+  expect(original.isDirectory() && !original.isSymbolicLink()).toBe(true);
+  expect(failure).toBeNull();
+  expect(installs).toHaveLength(1);
 }
 
 type BuiltinRaceSeams = Omit<BuiltinProviderReleaseTestRequest, "archive" | "payload">;
 type RemoteRaceSeams = Omit<InstallRemoteProviderRequest, "coordinate" | "confirmedPackageDigest" | "confirmedIndexDigest" | "seams">;
 
-/** Install a builtin release whose race seam swaps a parent, and require refusal. */
-async function expectBuiltinRaceRefusal(seams: (outside: string) => BuiltinRaceSeams): Promise<void> {
+/** Install a builtin release whose race seam swaps a parent, and check the outcome. */
+async function expectBuiltinRaceRefusal(
+  seams: (outside: string, swap: SwapRecord) => BuiltinRaceSeams,
+  refusal: RegExp = /changed|unauthorized/,
+): Promise<void> {
   const fixture = providerDistribution();
   const { paths, root } = await racePaths();
   const outside = path.join(root, "outside"); await mkdir(outside);
-  await expect(installBuiltinFixture(paths, fixture, seams(outside))).rejects.toThrow(/changed|unauthorized/);
+  const swap: SwapRecord = {};
+  await expectRaceOutcome({ swap, outside, paths }, installBuiltinFixture(paths, fixture, seams(outside, swap)), refusal);
 }
 
-/** Install a signed remote release whose race seam swaps a parent, and require refusal. */
-async function expectRemoteRaceRefusal(seams: (outside: string) => RemoteRaceSeams): Promise<void> {
+/** Install a signed remote release whose race seam swaps a parent, and check the outcome. */
+async function expectRemoteRaceRefusal(seams: (outside: string, swap: SwapRecord) => RemoteRaceSeams): Promise<void> {
   const fixture = providerDistribution();
   const { paths, root } = await racePaths();
   await addProviderSource(paths, { name: "official", indexUrl: "https://tap.example/index.json", trustedKey: TAP.publicKey });
   await refreshProviderSource(paths, "official", { seams: distributionSeams(fixture) });
   const outside = path.join(root, "outside"); await mkdir(outside);
-  await expect(installRemoteProvider(paths, {
+  const swap: SwapRecord = {};
+  await expectRaceOutcome({ swap, outside, paths }, installRemoteProvider(paths, {
     coordinate: COORDINATE, confirmedPackageDigest: String(fixture.envelope.payloadDigest),
     confirmedIndexDigest: canonicalDigest(fixture.index), seams: distributionSeams(fixture),
-    ...seams(outside),
-  })).rejects.toThrow(/changed|unauthorized/);
+    ...seams(outside, swap),
+  }), /changed|unauthorized/);
 }
 
 async function racePaths() {

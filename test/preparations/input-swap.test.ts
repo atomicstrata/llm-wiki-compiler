@@ -6,9 +6,9 @@
  * file, and a source that becomes unreadable before the second recheck read.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "bun:test";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { mintPreparationId } from "../../src/preparations/ids.js";
 import {
@@ -30,19 +30,22 @@ async function plannedFor(name: string, bytes: Buffer, opts: PlanCallerFileOptio
   return { leaf, planned: await planCallerFileInput(callerSource(srcRoot(), leaf, { retention: RETENTION }), opts) };
 }
 
+/** Plan a caller file at `leaf` and expect the generic unavailable refusal. */
+async function expectUnavailableLeaf(leaf: string): Promise<void> {
+  expect(await planCallerFileInput(callerSource(srcRoot(), leaf))).toEqual({ status: "unavailable", code: "unavailable" });
+}
+
 describe("planCallerFileInput refuses untrusted leaves", () => {
   it("rejects a symlinked leaf as unavailable", async () => {
     await writeSourceFile(srcRoot(), "real.txt", Buffer.from("x"));
     await symlink(`${srcRoot()}/real.txt`, `${srcRoot()}/link.txt`);
-    const planned = await planCallerFileInput(callerSource(srcRoot(), `${srcRoot()}/link.txt`));
-    expect(planned).toEqual({ status: "unavailable", code: "unavailable" });
+    await expectUnavailableLeaf(`${srcRoot()}/link.txt`);
   });
 
-  it("rejects a FIFO leaf without blocking", async () => {
+  it(`rejects a ${NON_REGULAR_LEAF} leaf without blocking`, async () => {
     await writeSourceFile(srcRoot(), "keep", Buffer.from("x"));
-    execFileSync("mkfifo", ["-m", "600", `${srcRoot()}/pipe`]);
-    const planned = await planCallerFileInput(callerSource(srcRoot(), `${srcRoot()}/pipe`));
-    expect(planned).toEqual({ status: "unavailable", code: "unavailable" });
+    await makeNonRegularLeaf(`${srcRoot()}/pipe`);
+    await expectUnavailableLeaf(`${srcRoot()}/pipe`);
   });
 
   it("rejects an oversize file against the capture cap", async () => {

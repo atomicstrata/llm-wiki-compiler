@@ -12,7 +12,31 @@
  * A slice that legitimately changes a corpus file must update this manifest, which is
  * exactly the explicit disposition the migration requires. The friction is the feature.
  *
- * RE-BASELINED 2026-09-30 for the codebase-health duplication gate: the shared
+ * RE-BASELINED 2026-12-21 for Windows (NTFS) support of the test suite (issue #217): ONLY the whole-file digest of
+ * `lifecycle-races.test.ts` moves. Its `movedRunBytes` helper now builds the receipt's run path with `path.join`,
+ * because a quarantine receipt records the host-native relative path. No scenario body digest changed, and the
+ * byte comparison and clean-state assertions are untouched.
+ *
+ * RE-BASELINED 2026-12-20 for Windows (NTFS) support of the test suite (issue #217); nothing about what any
+ * attack proves was removed or weakened. Exactly six scenario bodies and five whole-file hashes move, each verified
+ * against the committed corpus (the previous digests matched HEAD) and each a platform adaptation of the fault, not of
+ * the assertion:
+ *
+ *  - PLA-REG-REF-009 (authority-references.test.ts), PLA-REG-RST-017 (key-reset.test.ts), PLA-REG-PRN-010
+ *    (prune-sweep.test.ts), PLA-REG-QTN-011 (quarantine.test.ts): `chmod(dir, 0o000)` / restore became the shared
+ *    `denyDirectoryAccess` / `allowListing` fixture. POSIX still applies `chmod 000`; Windows applies an ACL
+ *    list-directory deny on that one directory. The fixture proves the denial with a real failing `readdir` before the
+ *    case proceeds and undoes it on any failed proof, so a denial that is not in force fails loudly instead of passing.
+ *    The unavailable-rather-than-clean expectations are unchanged.
+ *  - PLA-REG-QTN-008 (quarantine.test.ts): the run leaf's logical path is built with `path.join` (via a
+ *    `runLogicalPath` helper) instead of a slash literal, because the production scan joins the store-relative path
+ *    natively and records that key; the refusal expectations are unchanged. This is flagged for production: receipts
+ *    carry host separators.
+ *  - PLA-REG-PRS-001 (utils/fs-presence.test.ts): the same directory deny; on Windows, where a parent's ACL cannot make
+ *    a child's lstat fail, the lstat fault is an independent real non-ENOENT error (ENAMETOOLONG from a 33000-character
+ *    name, asserted as a precondition). Absence is still proved only by ENOENT and every other fault stays unavailable.
+ *
+ *  * RE-BASELINED 2026-09-30 for the codebase-health duplication gate: the shared
  * `drive` helper in lifecycle-fixture.ts is now exported so handoff-fixture.ts
  * reuses it instead of carrying a byte-identical copy, and two inline
  * duplication suppressions that hid the copies from the report (but not from
@@ -171,7 +195,7 @@ export const FROZEN_REGRESSIONS = [
   },
   {
     path: "test/preparations/authority-references.test.ts",
-    fileSha256: "3c205e037225485d241d60d934ec3ddbc25a003eb6a77c3de03ce03d3a1c6657",
+    fileSha256: "930380aef6b460a8f953c50037a3dc1ee2547fa7f5ac25f949a06d58c0df9476",
     scenarios: [
       { id: "PLA-REG-REF-001", title: "emits runtime-authority and product-package references for a nonterminal run", bodySha256: "5ff318940ed905ee3f448071f4f36aa3532c177c48f431f04d21dad6fa41c253", operation: "shared", evidence: "ordinary", reachesProduction: "enumeratePreparationReferences" },
       { id: "PLA-REG-REF-002", title: "reports a retained terminal and an abandoned run by their exact state", bodySha256: "1dba25686690889192bfb27a0a5bc446e7e32ef328057b2123f593e9ad047607", operation: "shared", evidence: "ordinary", reachesProduction: "enumeratePreparationReferences" },
@@ -181,7 +205,7 @@ export const FROZEN_REGRESSIONS = [
       { id: "PLA-REG-REF-006", title: "enumerates concurrent preparations in deterministic order", bodySha256: "9a06eb9f9d403d0bbe7e7e206f2f5be0ac0124e8ea9875bf7c92981311020057", operation: "shared", evidence: "compatibility", reachesProduction: "abandonPreparationRunLocked" },
       { id: "PLA-REG-REF-007", title: "a deleted planned receipt stays pending, never silently settled", bodySha256: "c5810390df5a34389c9a20b6953f4c8feb894dc208ef51f27c64a2b631d38601", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
       { id: "PLA-REG-REF-008", title: "a corrupted planned receipt stays pending, never silently historical", bodySha256: "50c1a9aebfac575036b2b358f8e7a71e531c814090898d1ee3a7b4aeb63d9bbb", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
-      { id: "PLA-REG-REF-009", title: "an unreadable unit or registry reads unavailable, never clean", bodySha256: "89538aa47fcae50519f60b4a01eaac8166fcb8402a36766a9570756c0155d5ed", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
+      { id: "PLA-REG-REF-009", title: "an unreadable unit or registry reads unavailable, never clean", bodySha256: "0592798df6342284fe0e8678137f885e2dc44231503affdab830a2c7f97c062b", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
       { id: "PLA-REG-REF-010", title: "a resumed quarantine refuses to move a source that changed since the plan", bodySha256: "bdd128e2eac44193415f8434fcb2d0c34c2b48121567f22bb8dca98d6533c5df", operation: "quarantine", evidence: "durability", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-REF-011", title: "a unit replaced by a symlink reads unavailable, never clean", bodySha256: "ce4e59a04be8a5df167d92b1381b0bb649c52c31c914f796f5b66603867038c6", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
       { id: "PLA-REG-REF-012", title: "a registry root replaced by a symlink reads unavailable, never clean", bodySha256: "6a08d133a55139b94d00a0d87d1da4db159250c0fb34ddd2821bce63d48d614f", operation: "shared", evidence: "adversarial", reachesProduction: "enumeratePreparationReferences" },
@@ -191,7 +215,7 @@ export const FROZEN_REGRESSIONS = [
   },
   {
     path: "test/preparations/key-reset.test.ts",
-    fileSha256: "0deef89fe4f6de22039c6d62d67ae6a18fab716881120fe1d9d5a380f633701e",
+    fileSha256: "415e7361793777995a0ab1fa2f9346c703fd38b488797385742004aa471808e0",
     scenarios: [
       { id: "PLA-REG-RST-001", title: "records an intent and returns a continuation secret on the first pass", bodySha256: "051ac05936034d5cd2184dec5cf82bd70939be1d5a06cef2f8085e60e65f313d", operation: "reset", evidence: "ordinary", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-002", title: "quarantines all authority and installs one fresh epoch on the token-bearing rerun", bodySha256: "b874356ad9606d29189939791d5e53a1855ad116f972d5ae41c4c2e307493ab7", operation: "reset", evidence: "durability", reachesProduction: "resetPreparationKeyEpochLocked" },
@@ -209,7 +233,7 @@ export const FROZEN_REGRESSIONS = [
       { id: "PLA-REG-RST-014", title: "refuses a token-bearing rerun when the key is restored between the two invocations", bodySha256: "dcbe4136b8d8a04102defe095227030e6dd04802aa14bd43c11e288cf2e93947", operation: "reset", evidence: "durability", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-015", title: "refuses a token whose intent was copied into another unit", bodySha256: "9f6b94f9f5c31b44b6d7cc968098678477d8a3f325c940aefca5659d23ff216e", operation: "reset", evidence: "adversarial", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-016", title: "refuses a signed planned receipt copied over the completed receipt name", bodySha256: "eaa621481b10e6a3043a7751a5125e49e4842f042a73cf017a27e54173e28201", operation: "reset", evidence: "adversarial", reachesProduction: "resetPreparationKeyEpochLocked" },
-      { id: "PLA-REG-RST-017", title: "refuses a new intent when an existing unit is unreadable rather than assuming none", bodySha256: "8104f285a92aaa6ea567795b7e4c7aae4cd3c77b48f2b556fd594dc89df69d26", operation: "reset", evidence: "adversarial", reachesProduction: "resetPreparationKeyEpochLocked" },
+      { id: "PLA-REG-RST-017", title: "refuses a new intent when an existing unit is unreadable rather than assuming none", bodySha256: "b1200789d0938999f4dd109a4488978b013a22fe6bebf4cce4b7bac1fdd34eef", operation: "reset", evidence: "adversarial", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-018", title: "resumes a reset that crashed after publishing the active key and completes", bodySha256: "af6291dc062eb271fa58c2c3f0b6bb7fefb2277297b1a3002349d1f496641e98", operation: "reset", evidence: "durability", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-019", title: "resumes a reset that crashed after staging the pending key and completes", bodySha256: "c866ca81a0f559ed7c65bba246a02a5f45edcb42bea0e1ffa8b36ab97a5cbd64", operation: "reset", evidence: "durability", reachesProduction: "resetPreparationKeyEpochLocked" },
       { id: "PLA-REG-RST-020", title: "moves the unreadable key into quarantine before minting a fresh epoch", bodySha256: "2ec6bc322c82db0373138041b8fc5cd03f6af283d7f98360a9974f09e370c500", operation: "reset", evidence: "adversarial", reachesProduction: "resetPreparationKeyEpochLocked" },
@@ -224,7 +248,7 @@ export const FROZEN_REGRESSIONS = [
   },
   {
     path: "test/preparations/lifecycle-races.test.ts",
-    fileSha256: "de497986c359e2ec1a90db38db56779e2bcbd3eab7c688f7e52bb0d15e625817",
+    fileSha256: "da23169067462b329d78885233ebc10da5c0b657b7d536b424e97aa80b3c6566",
     scenarios: [
       { id: "PLA-REG-RACE-001", title: "resumes after a crash following the planned receipt without byte loss", bodySha256: "3ea7c682ad81b8178a1869f4c6be05a1634a4bf6c94f90d22e6ef3394eb725a0", operation: "quarantine", evidence: "durability", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-RACE-002", title: "resumes after a crash following the moves and never re-trusts the run", bodySha256: "cdb5c3b3155d5424311e1a5d6dc9fdf9b8bb42a3061c89bcf1cc876b71e48708", operation: "quarantine", evidence: "durability", reachesProduction: "quarantinePreparationRunLocked" },
@@ -234,7 +258,7 @@ export const FROZEN_REGRESSIONS = [
   },
   {
     path: "test/preparations/prune-sweep.test.ts",
-    fileSha256: "91cbbec90d8bc900ecd7d6efef37b6674aa5dc021dc33ccf18618847b13a6571",
+    fileSha256: "2c37c8951358383608901d542982eb80876f455f10a318e7558be134ffbfcfc7",
     scenarios: [
       { id: "PLA-REG-PRN-001", title: "is eligible only for a terminal run past the injectable retention floor", bodySha256: "4d2bccbf78d416a069379014ab7a961fe7b806a420da22ddd59daac2e5ddb677", operation: "shared", evidence: "ordinary", reachesProduction: "pruneEligibility" },
       { id: "PLA-REG-PRN-002", title: "is never eligible for a recovery-required run", bodySha256: "cbc5b2c182bc88806cd2be3ed1b31c7e5778ee94de58febf9a4336e6644e2a95", operation: "shared", evidence: "adversarial", reachesProduction: "pruneEligibility" },
@@ -245,7 +269,7 @@ export const FROZEN_REGRESSIONS = [
       { id: "PLA-REG-PRN-007", title: "resumes a prune that crashed between staging and unlinking, leaving no staged bytes", bodySha256: "10a021a2ab77a206d9345f4335d28a5f194ca3801212a056e88ec9f096ec778f", operation: "prune", evidence: "durability", reachesProduction: "prunePreparationRunLocked" },
       { id: "PLA-REG-PRN-008", title: "refuses to stage into a prune unit replaced by a symlink out of the project", bodySha256: "fa4f23cb48e45cb2c447e9d5b8cc39afe5f1d4faadac35e5c23f5a3e0406a6cf", operation: "prune", evidence: "adversarial", reachesProduction: "prunePreparationRunLocked" },
       { id: "PLA-REG-PRN-009", title: "resumes a prune interrupted after the deletes", bodySha256: "5470a21f016d7fc038abb13dc0801bbd7c92e7a610de660af14cd527c7010289", operation: "prune", evidence: "durability", reachesProduction: "prunePreparationRunLocked" },
-      { id: "PLA-REG-PRN-010", title: "refuses to sweep from a partial inventory instead of deleting what it can see", bodySha256: "1871439db54148f96e96701885916cb09fc6e037b7cb3c4d271491e10276a49d", operation: "sweep", evidence: "adversarial", reachesProduction: "sweepPreparationOrphansLocked" },
+      { id: "PLA-REG-PRN-010", title: "refuses to sweep from a partial inventory instead of deleting what it can see", bodySha256: "4f427a59e19a7146ff5b701b6128767132b4e5ad9b44ff996321281b029d17da", operation: "sweep", evidence: "adversarial", reachesProduction: "sweepPreparationOrphansLocked" },
       { id: "PLA-REG-PRN-011", title: "reclaims a manifest whose run leaf is provably absent", bodySha256: "0ba25a6e10697034960146a42e905158b3a577ed36baec12a885dce3aa5791c3", operation: "sweep", evidence: "ordinary", reachesProduction: "sweepPreparationOrphansLocked" },
       { id: "PLA-REG-PRN-012", title: "resumes its own pending unit after a staging crash instead of deriving a new one", bodySha256: "befcb766a30228f5684b44a054d98e3e7d3387bdee26cc7abc5529f76e7f0ce4", operation: "sweep", evidence: "durability", reachesProduction: "sweepPreparationOrphansLocked" },
       { id: "PLA-REG-PRN-013", title: "refuses to derive a new sweep when staged bytes have lost their planned receipt", bodySha256: "4700b0ad87af3ce2902386c7f476905496e8fafddc5d5f393655f9e95af93165", operation: "sweep", evidence: "adversarial", reachesProduction: "sweepPreparationOrphansLocked" },
@@ -257,7 +281,7 @@ export const FROZEN_REGRESSIONS = [
   },
   {
     path: "test/preparations/quarantine.test.ts",
-    fileSha256: "5830ed3bfe93c41d219e9fea9d4c3808b8f0e8be80f52d0e751cd9abe0025b25",
+    fileSha256: "21ef08fd52757b0c8ac463d3644e0f0a237b050b4816253755c870d4071fcb06",
     scenarios: [
       { id: "PLA-REG-QTN-001", title: "moves an integrity-invalid run byte-for-byte and stops counting it as active", bodySha256: "39b3133c2fefa28981e2b1919d9cbebc227c92370997df333dfd79c7d80a5eca", operation: "quarantine", evidence: "ordinary", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-QTN-002", title: "is idempotent: a re-run resumes the same unit and returns the same objects", bodySha256: "544011045126b1d38218f8eb96cb15a0e169c6f0af3e03100afa3e39205ec0d3", operation: "quarantine", evidence: "durability", reachesProduction: "quarantinePreparationRunLocked" },
@@ -266,19 +290,19 @@ export const FROZEN_REGRESSIONS = [
       { id: "PLA-REG-QTN-005", title: "refuses a purge without the destroy confirmation", bodySha256: "af48064973be3a878c36188bd1796b76ffd1bc2b314bf52f41440536bc9c041d", operation: "purge", evidence: "adversarial", reachesProduction: "purgeQuarantineUnitLocked" },
       { id: "PLA-REG-QTN-006", title: "refuses to purge an incomplete unit", bodySha256: "2ee5a07d6c993f80bff8d08ec10f3a4602befdfe048533e2a6933e52413ce181", operation: "purge", evidence: "adversarial", reachesProduction: "purgeQuarantineUnitLocked" },
       { id: "PLA-REG-QTN-007", title: "refuses a fresh plan whose source changed after the plan became durable", bodySha256: "d5a417168643eea015a26a43c6b21954c2abe759b0bd3948dc2df53d8983525d", operation: "quarantine", evidence: "durability", reachesProduction: "quarantinePreparationRunLocked" },
-      { id: "PLA-REG-QTN-008", title: "refuses to complete when planned bytes sit at the destination beside a live source", bodySha256: "f0b9a6cd9a7d9cf9c61cc8a811ed8873088852ab66624d38cca11f700747019b", operation: "quarantine", evidence: "adversarial", reachesProduction: "quarantinePreparationRunLocked" },
+      { id: "PLA-REG-QTN-008", title: "refuses to complete when planned bytes sit at the destination beside a live source", bodySha256: "e7d99df3df63995d58345a0023a089411d94c676b89fe7b653bdadee8767e851", operation: "quarantine", evidence: "adversarial", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-QTN-009", title: "quarantines evidence larger than the old private hash ceiling", bodySha256: "1d24633a1d1b70f0b8008b874d9bf50d0e5328a154a1bb6870ac445e362960ce", operation: "quarantine", evidence: "adversarial", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-QTN-010", title: "completes a commit interrupted after the link but before the source unlink", bodySha256: "4f65a16a322b93c2a33373ba5c1801a1b9b83f8157173207a1495982f1fad27e", operation: "quarantine", evidence: "ordinary", reachesProduction: "quarantinePreparationRunLocked" },
-      { id: "PLA-REG-QTN-011", title: "refuses to plan a destructive scope from an incomplete inventory", bodySha256: "ac13e72cf7766f93f97976d62f0332f433ae0bdb51ccd9aedb8fd6d6c8c6c2ef", operation: "quarantine", evidence: "adversarial", reachesProduction: "quarantinePreparationRunLocked" },
+      { id: "PLA-REG-QTN-011", title: "refuses to plan a destructive scope from an incomplete inventory", bodySha256: "35b02c3040e9c7286b5ead334d08a4bdd2ed7ef52b0718811c8434e8afe82f71", operation: "quarantine", evidence: "adversarial", reachesProduction: "quarantinePreparationRunLocked" },
       { id: "PLA-REG-QTN-012", title: "refuses to purge through a unit symlinked out of the project, deleting nothing", bodySha256: "5839a69d4403ca99ad84449bb86ae14dfa98db9bee587fbe6fc464b64b424cbf", operation: "purge", evidence: "adversarial", reachesProduction: "purgeQuarantineUnitLocked" },
       { id: "PLA-REG-QTN-013", title: "refuses to purge on a signed planned receipt copied over the completed name", bodySha256: "585594ef89280e9dcc7700987fe81e65bb61c458fdd8a5e6dab5f62c2bf3fd10", operation: "purge", evidence: "adversarial", reachesProduction: "purgeQuarantineUnitLocked" },
     ],
   },
   {
     path: "test/utils/fs-presence.test.ts",
-    fileSha256: "84c06ae9a83f9b4edf4d06d4c0af89df858c21c0418c40bf06a619a9185cd59e",
+    fileSha256: "ffb4686bff69e77c08ea812927bab9f5855ff5f43e71500445a9522bf35455cf",
     scenarios: [
-      { id: "PLA-REG-PRS-001", title: "proves absence only on ENOENT and reports every other fault as unavailable", bodySha256: "28de58f01af800b1be18e6db7811aa18cbc20da6af229f793d23724d555d113a", operation: "shared", evidence: "adversarial", reachesProduction: "lstatLeaf" },
+      { id: "PLA-REG-PRS-001", title: "proves absence only on ENOENT and reports every other fault as unavailable", bodySha256: "a6a9d70772b646d70d8ca5359d81b032ce869fd1c1c519b721ce0eb0a6d1828c", operation: "shared", evidence: "adversarial", reachesProduction: "lstatLeaf" },
       { id: "PLA-REG-PRS-002", title: "distinguishes an absent directory from an unreadable one", bodySha256: "9d67ea790855630e648047a657d234d42c6ba16390427eac444b4b1c1ec2d5bd", operation: "shared", evidence: "adversarial", reachesProduction: "readDirectoryNames" },
     ],
   },

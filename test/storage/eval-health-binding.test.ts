@@ -39,7 +39,7 @@ import type { LintSources } from "../../src/linter/lint-sources.js";
 import type { LintResult } from "../../src/linter/types.js";
 import { CANDIDATES_DIR, CONCEPTS_DIR, SOURCES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { countOf, expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { countOf, expectRemovedDefaultCopies, heldText, listingOf, mintCopied, slashed, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
 
 const PREFIX = "eval-health-";
@@ -98,9 +98,9 @@ function candidatesOver(events: string[], refuseFirst?: Error): LintSources["can
   return {
     directory: async (relDir) => {
       looks += 1;
-      events.push(`candidates ${relDir}`);
+      events.push(`candidates ${slashed(relDir)}`);
       if (refuseFirst !== undefined && looks === 1) throw refuseFirst;
-      const entries = project.copy.listings.get(relDir);
+      const entries = listingOf(project.copy, relDir);
       return entries === undefined ? null : { exists: async () => true, listEntries: async () => entries };
     },
     leaf: async (relDir, fileName) => ({ location: `memory:${fileName}`, readText: async () => heldText(project.copy, `${relDir}/${fileName}`) }),
@@ -125,7 +125,7 @@ describe("the health score over a copied project, with the directory gone", () =
   it("H1b hands on the findings the root-taking form found on disk: the same findings, in the same order, each once", async () => {
     const findings = await runAllLintRulesFrom(sourcesOver([]));
     expect(findings).toEqual(project.onDisk.findings);
-    expect(findings.map((one) => [one.rule, path.relative(project.dir, one.file), one.severity]).slice(0, 2)).toEqual([
+    expect(findings.map((one) => [one.rule, slashed(path.relative(project.dir, one.file)), one.severity]).slice(0, 2)).toEqual([
       ["broken-wikilink", ALPHA, "error"], ["pending-target", ALPHA, "info"],
     ]);
     // The score and the distribution are built from exactly these findings, no more and no fewer.

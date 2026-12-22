@@ -20,7 +20,7 @@ import { readEvents } from "../../src/events/store-read.js";
 import { diskScaleTransitionSteps, prepareExpectedScaleWith, scaleStatus } from "../../src/scale/transition.js";
 import { createWikiCore } from "../../src/sdk/core.js";
 import { EVENTS_FILE } from "../../src/utils/constants.js";
-import { bundleChild, runChild } from "../helpers-child-process.js";
+import { bundleChild, expectAbruptKillAt, runChild, type ChildEnd } from "../helpers-child-process.js";
 import { writeCorpus } from "../catalog/helpers.js";
 
 let script: string;
@@ -38,7 +38,7 @@ describe("SIGKILL at every indexed checkpoint", () => {
     for (let n = 0; n < 4; n += 1) await appendEvent(root, EVENT);
     const legacy = await readFile(path.join(root, EVENTS_FILE));
     const end = await runChild(script, [root, stage]);
-    expect(end.signal).toBe("SIGKILL");
+    expectAbruptKillAt(end, stage);
     expect((await scaleStatus(root)).record?.active.architecture).toBe("local-standard");
     expect((await readEvents(root)).events).toHaveLength(4);
     const resumed = await prepareExpectedScaleWith({ ...diskScaleTransitionSteps(root), preflight: { freeBytes: async () => Number.MAX_SAFE_INTEGER } });
@@ -47,4 +47,33 @@ describe("SIGKILL at every indexed checkpoint", () => {
     expect((await readEvents(root)).events).toHaveLength(4);
     expect(await readFile(path.join(root, EVENTS_FILE))).toEqual(legacy);
   }, 60_000);
+});
+
+describe("the abrupt-kill witness itself", () => {
+  const base = { stdout: '{"checkpoint":"after-request"}\n', stderr: "", error: undefined, json: { checkpoint: "after-request" } };
+  const killed = (platform: NodeJS.Platform): ChildEnd => ({ ...base, ...(platform === "win32" ? { code: 1, signal: null } : { code: null, signal: "SIGKILL" }) });
+
+  it("accepts the kill each platform reports, and nothing else", () => {
+    for (const platform of ["linux", "win32"] as const) expectAbruptKillAt(killed(platform), "after-request", platform);
+    expect(() => expectAbruptKillAt(killed("linux"), "after-request", "win32")).toThrow();
+    expect(() => expectAbruptKillAt(killed("win32"), "after-request", "linux")).toThrow();
+  });
+
+  it("refuses a REAL child that is never killed because its checkpoint is never reached (normal completion)", async () => {
+    await writeCorpus(root, 30, 10);
+    const end = await runChild(script, [root, "no-such-checkpoint"]);
+    expect(end.json).toEqual({ outcome: "finished" });
+    expect(() => expectAbruptKillAt(end, "after-request")).toThrow();
+  }, 60_000);
+
+  it("refuses a normal completion, an uncaught exception, a spawn error and the wrong checkpoint", () => {
+    const wrong: ChildEnd[] = [
+      { ...killed("win32"), code: 0, json: { outcome: "finished" }, stdout: '{"outcome":"finished"}\n' },
+      { ...killed("win32"), json: null, stdout: "", stderr: "Error: boom\n" },
+      { ...killed("win32"), error: new Error("spawn ENOENT"), json: null, stdout: "" },
+      { ...killed("win32"), json: { checkpoint: "after-catalog-build" } },
+      { ...killed("win32"), code: 3 },
+    ];
+    for (const end of wrong) expect(() => expectAbruptKillAt(end, "after-request", "win32")).toThrow();
+  });
 });

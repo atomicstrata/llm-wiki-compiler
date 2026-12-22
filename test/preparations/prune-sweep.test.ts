@@ -14,7 +14,8 @@
 // mislabelled call refuses rather than proceeding.
 import { gateDecision } from "./lifecycle-fixture.js";
 import { pruneUnitIdFor } from "../../src/preparations/prune-delete.js";
-import { chmod, lstat, mkdir, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { createHash } from "node:crypto";
 import { preparationPruneUnitPaths, PREPARATION_PRUNE_REGISTRY } from "../../src/preparations/paths.js";
 import { resolvePreparationLifecyclePending } from "../../src/preparations/recovery.js";
@@ -182,12 +183,12 @@ describe("orphan sweep inventory gate", () => {
     const { binding } = await stagePreparation(root.dir);
     const workspaceDir = path.dirname(path.dirname(preparationPaths(root.dir, binding.workspaceId).runFile(binding.runId)));
     const blocked = path.join(workspaceDir, "preparations");
-    await chmod(blocked, 0o000);
+    await denyDirectoryAccess(blocked);
     try {
       await expect(sweepPreparationOrphansLocked(root.dir, { actor: LIFECYCLE_ACTOR, at: AT, authorization: gateDecision("sweep")}))
         .rejects.toMatchObject({ code: "unit-unavailable" });
     } finally {
-      await chmod(blocked, 0o700);
+      await allowListing(blocked);
     }
   });
 });

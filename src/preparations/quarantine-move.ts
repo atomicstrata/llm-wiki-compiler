@@ -46,6 +46,7 @@ import {
 } from "./receipts.js";
 import type { PreparationPrincipalV1 } from "./run-types.js";
 import type { CappedLeafReadBuffer } from "../utils/confined-read.js";
+import { namesOneRegularFile } from "../utils/same-file.js";
 
 /** Lifecycle hashing streams, so the ceiling is the real evidence-object bound. */
 const VERIFY_HASH_CAP_BYTES = MAX_PREPARATION_EVIDENCE_OBJECT_BYTES;
@@ -257,7 +258,7 @@ async function planPhase(leaves: QuarantineUnitLeaves, input: QuarantineMoveInpu
  * the planned bytes beside a still-live source would otherwise let the unit complete
  * while the run it was supposed to remove stayed in active authority.
  */
-async function moveObject(root: string, unitId: string, object: QuarantineObjectV1): Promise<void> {
+export async function moveObject(root: string, unitId: string, object: QuarantineObjectV1): Promise<void> {
   const paths = preparationQuarantineUnitPaths(root, unitId);
   const dest = paths.byteObjectFile(object.objectName);
   const destLeaf = await lstatLeaf(dest);
@@ -271,7 +272,8 @@ async function moveObject(root: string, unitId: string, object: QuarantineObject
       // The create-only commit links before it unlinks, so both names can briefly
       // hold the SAME object. That is a half-finished commit to be completed, not a
       // conflict; two DIFFERENT objects at the two names is the real conflict.
-      if (destLeaf.stats.dev !== sourceLeaf.stats.dev || destLeaf.stats.ino !== sourceLeaf.stats.ino) {
+      // EXACT identity (bigint): Number ids round on NTFS, and the next line unlinks the live source.
+      if (!(await namesOneRegularFile(sourcePath, dest))) {
         throw new Error(`quarantine source and destination both present: ${object.logicalPath}`);
       }
       await unlink(sourcePath);

@@ -38,7 +38,8 @@ const realFsPromises = { ...(await import("fs/promises")) };
 vi.mock("fs/promises", () => {
   const disk = realFsPromises as unknown as Record<string, (...args: unknown[]) => unknown>;
   const watched = Object.fromEntries(calls.watched.map((name) => [name, (target: unknown, ...rest: unknown[]) => {
-    calls.log.push(`${name} ${path.relative(calls.base, String(target)) || "."}`);
+    // Logged as a slash path (a display form), whatever separator the code under test joined with.
+    calls.log.push(`${name} ${path.relative(calls.base, String(target)).split(path.sep).join("/") || "."}`);
     return disk[name]!(target, ...rest);
   }]));
   return { ...disk, ...watched };
@@ -57,7 +58,8 @@ const NOT_UTF8 = Buffer.from([0x00, 0xff, 0xfe, 0xc3, 0x28, 0x80]);
 
 /** A fresh base directory holding `files`; the call log starts empty and is relative to it. */
 function arrange(files: Record<string, string | Buffer>): string {
-  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "okf-bundle-io-")));
+  // The native form: the code under test resolves paths natively, so a short (8.3) temp base would never relate to them.
+  const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "okf-bundle-io-")));
   onTestFinished(() => rmSync(base, { recursive: true, force: true }));
   for (const [relative, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(base, relative)), { recursive: true });
@@ -102,8 +104,10 @@ describe("OKF import collision check", () => {
     const base = arrange({ "wiki/concepts/hit.md": "x", "wiki/queries/asked.md": "y" });
     const { kept, skipped } = await filterCollisions(base, [mapped("hit"), mapped("asked"), mapped("fresh")]);
     expect([kept.map((page) => page.slug), skipped.map((page) => `${page.slug}:${page.reason}`)]).toEqual([["fresh"], ["hit:live-page", "asked:live-page"]]);
-    expect(made("access")).toEqual([
-      "access wiki/concepts/hit.md", "access wiki/concepts/asked.md", "access wiki/queries/asked.md", "access wiki/concepts/fresh.md", "access wiki/queries/fresh.md",
+    // `locationAccessible` asks `access` off Windows and `stat` on win32 (where `access` accepts a dangling link).
+    const probe = process.platform === "win32" ? "stat" : "access";
+    expect(made(probe)).toEqual([
+      `${probe} wiki/concepts/hit.md`, `${probe} wiki/concepts/asked.md`, `${probe} wiki/queries/asked.md`, `${probe} wiki/concepts/fresh.md`, `${probe} wiki/queries/fresh.md`,
     ]);
   });
 

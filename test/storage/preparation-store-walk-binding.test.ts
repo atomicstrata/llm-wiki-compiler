@@ -31,7 +31,14 @@ import {
 import {
   scanActivePreparationStoreFrom, scanPreparationOrphansFrom, type PreparationStoreWalkReads,
 } from "../../src/preparations/orphan-scan.js";
-import { entryOf, treeReads, type TreeDirectory, type TreeLeaf, type TreeNode } from "./memory-store-tree.js";
+import { portableMemoryPath } from "./logged-paths.js";
+import { entryOf, portableScan, treeReads, type TreeDirectory, type TreeLeaf, type TreeNode } from "./memory-store-tree.js";
+
+/** The scanners, with their native paths spelled as the expected values spell them (slashes). */
+const scanActive = (reads: PreparationStoreWalkReads, options?: Parameters<typeof scanActivePreparationStoreFrom>[1]) =>
+  scanActivePreparationStoreFrom(reads, options).then(portableScan);
+const scanOrphans = (reads: PreparationStoreWalkReads, options?: Parameters<typeof scanPreparationOrphansFrom>[1]) =>
+  scanPreparationOrphansFrom(reads, options).then(portableScan);
 
 const WS = "research";
 const PREP = `prp_${"a".repeat(32)}`;
@@ -82,7 +89,7 @@ describe("store walk over an in-memory tree: leaf classification", () => {
       preparations: dir({ [PREP]: dir({ "manifest.json": manifest, evidence: dir({ [HEX]: leaf() }), "stray.txt": leaf() }) }),
       "preparation-runs": dir({ [`${RUN}.json`]: leaf(), [`${RUN}.cancel`]: leaf() }),
     });
-    const scan = await scanActivePreparationStoreFrom(treeReads(store).reads);
+    const scan = await scanActive(treeReads(store).reads);
     expect(scan.leaves[0]).toEqual({
       relativePath: `${PREPARATION}/manifest.json`, logicalRelativePath: `${PREPARATION}/manifest.json`,
       kind: "manifest", bytes: 11, dev: 1, ino: manifest.ino, workspaceId: WS, preparationId: PREP,
@@ -101,7 +108,7 @@ describe("store walk over an in-memory tree: leaf classification", () => {
     const store = storeOf({ preparations: dir({ [PREP]: dir({
       "manifest.json.writing": leaf(), evidence: dir({ [`${HEX}.tmp`]: leaf() }),
     }) }) });
-    const scan = await scanActivePreparationStoreFrom(treeReads(store).reads);
+    const scan = await scanActive(treeReads(store).reads);
     expect(scan.leaves.map((item) => [item.kind, item.protocolAlias, item.logicalRelativePath])).toEqual([
       ["manifest", "writing", `${PREPARATION}/manifest.json`], ["evidence", "tmp", `${PREPARATION}/evidence/${HEX}`],
     ]);
@@ -120,7 +127,7 @@ describe("store walk over an in-memory tree: directory policy and entry kinds", 
       }),
     }) });
     const { reads, log } = treeReads(store);
-    const scan = await scanActivePreparationStoreFrom(reads);
+    const scan = await scanActive(reads);
     expect(log.filter((line) => line.startsWith("release")).map((line) => line.slice("release ".length)).sort()).toEqual([
       PREPARATION, `${PREPARATION}/evidence`, `${WORKSPACE}`, `${WORKSPACE}/preparations`, RUNS, "workspaces",
     ].sort());
@@ -143,7 +150,7 @@ describe("store walk over an in-memory tree: entries that are not plain readable
       }),
     });
     const { reads, log } = treeReads(store);
-    const scan = await scanActivePreparationStoreFrom(reads);
+    const scan = await scanActive(reads);
     expect(log.filter((line) => line.startsWith("observe"))).toEqual([
       `observe ${RUNS}/${RUN}.json in ${RUNS}`, `observe ${RUNS}/${RUN}.cancel in ${RUNS}`,
     ]);
@@ -164,7 +171,7 @@ describe("store walk over an in-memory tree: byte caps", () => {
         [`${RUN}.json`]: leaf(MAX_PREPARATION_RUN_BYTES + 1), [`${RUN}.cancel`]: leaf(MAX_PREPARATION_RUN_BYTES + 1),
       }),
     });
-    const scan = await scanActivePreparationStoreFrom(treeReads(store).reads);
+    const scan = await scanActive(treeReads(store).reads);
     expect(scan.problems).toEqual([
       { dimension: "run-bytes", detail: "preparation leaf exceeds its byte cap", path: `.llmwiki/${RUNS}/${RUN}.json` },
       { dimension: "cancel-bytes", detail: "preparation leaf exceeds its byte cap", path: `.llmwiki/${RUNS}/${RUN}.cancel` },
@@ -180,13 +187,13 @@ describe("store walk over an in-memory tree: the entry budget asks after an entr
   });
 
   it("S9 a limit equal to the entries present raises nothing and counts exactly that many", async () => {
-    const scan = await scanActivePreparationStoreFrom(treeReads(chain()).reads, { maxDirectoryEntriesForTest: 5 });
+    const scan = await scanActive(treeReads(chain()).reads, { maxDirectoryEntriesForTest: 5 });
     expect([scan.problems, scan.traversalEntries, scan.leaves.length]).toEqual([[], 5, 1]);
   });
 
   it("S9 one entry over raises ONE problem in the refusing directory, counts N+1, and delivers nothing more", async () => {
     const { reads, log } = treeReads(chain());
-    const scan = await scanActivePreparationStoreFrom(reads, { maxDirectoryEntriesForTest: 3 });
+    const scan = await scanActive(reads, { maxDirectoryEntriesForTest: 3 });
     expect(scan.problems).toEqual([{
       dimension: "directory-entries", detail: "preparation inventory entry bound exceeded", path: `.llmwiki/${PREPARATION}`,
     }]);
@@ -201,11 +208,11 @@ describe("store walk over an in-memory tree: the entry budget asks after an entr
 
 describe("store walk over an in-memory tree: directory refusals and the depth budget", () => {
   it("S11 an absent walk root is silent; an unavailable or unlistable one is worded and located", async () => {
-    expect((await scanActivePreparationStoreFrom(treeReads(dir()).reads)).problems).toEqual([]);
+    expect((await scanActive(treeReads(dir()).reads)).problems).toEqual([]);
     for (const [refuse, detail] of [
       ["unavailable", "preparation directory is unavailable"], ["unlistable", "preparation directory cannot be listed"],
     ] as const) {
-      const scan = await scanActivePreparationStoreFrom(treeReads(dir({ workspaces: dir({}, refuse) })).reads);
+      const scan = await scanActive(treeReads(dir({ workspaces: dir({}, refuse) })).reads);
       expect(scan.problems).toEqual([{ dimension: "directory-unavailable", detail, path: ".llmwiki/workspaces" }]);
       expect(scan.traversalEntries).toBe(0);
     }
@@ -213,7 +220,7 @@ describe("store walk over an in-memory tree: directory refusals and the depth bu
 
   it("S10 the directory at depth 33 is refused, only through the combined form, with no entry-bound problem", async () => {
     const { reads, log } = treeReads(dir({ [QUARANTINE]: nested(MAX_DEPTH + 1) }));
-    const scan = await scanPreparationOrphansFrom(reads);
+    const scan = await scanOrphans(reads);
     const refused = [QUARANTINE, ...Array.from({ length: MAX_DEPTH + 1 }, () => "p")].join("/");
     expect(scan.problems).toEqual([{
       dimension: "directory-depth", detail: "preparation inventory depth exceeded", path: `.llmwiki/${refused}`,
@@ -227,7 +234,7 @@ describe("store walk over an in-memory tree: directory refusals and the depth bu
 describe("store walk over an in-memory tree: order and the two forms", () => {
   it("S12 leaves keep visit order while workspaces and preparation directories come back sorted", async () => {
     const prepared = (): TreeDirectory => dir({ preparations: dir({ [PREP]: dir({ "manifest.json": leaf() }) }) });
-    const scan = await scanActivePreparationStoreFrom(treeReads(dir({ workspaces: dir({ zeta: prepared(), alpha: prepared() }) })).reads);
+    const scan = await scanActive(treeReads(dir({ workspaces: dir({ zeta: prepared(), alpha: prepared() }) })).reads);
     expect(scan.leaves.map((item) => item.workspaceId)).toEqual(["zeta", "alpha"]);
     expect(scan.workspaces).toEqual(["alpha", "zeta"]);
     expect(scan.preparationDirectories.map((item) => item.workspaceId)).toEqual(["alpha", "zeta"]);
@@ -236,14 +243,14 @@ describe("store walk over an in-memory tree: order and the two forms", () => {
   it("S13 the active form never visits the quarantine segment", async () => {
     const store = storeOf({}, { [QUARANTINE]: dir({ "reset-1": dir({ "held.json": leaf() }) }) });
     const { reads, log } = treeReads(store);
-    expect((await scanActivePreparationStoreFrom(reads)).leaves).toEqual([]);
+    expect((await scanActive(reads)).leaves).toEqual([]);
     expect(log.some((line) => line.includes(QUARANTINE))).toBe(false);
   });
 
   it("S14 the combined form walks workspaces, then quarantine: its leaf kind, and a non-portable partition flagged", async () => {
     const store = { ...preparedStore() };
     store.entries = { ...store.entries, [QUARANTINE]: dir({ "reset-1": dir({ "held.json": leaf() }), "Bad!": dir() }) };
-    const scan = await scanPreparationOrphansFrom(treeReads(store).reads);
+    const scan = await scanOrphans(treeReads(store).reads);
     expect(scan.leaves.map((item) => item.kind)).toEqual(["manifest", "evidence", "run", "quarantine"]);
     expect(scan.leaves.at(-1)?.relativePath).toBe(`${QUARANTINE}/reset-1/held.json`);
     expect(scan.problems).toEqual([{
@@ -255,7 +262,7 @@ describe("store walk over an in-memory tree: order and the two forms", () => {
     const store = { ...preparedStore() };
     store.entries = { ...store.entries, [QUARANTINE]: dir({ "reset-1": dir() }) };
     const { reads, log } = treeReads(store);
-    const scan = await scanPreparationOrphansFrom(reads, { maxDirectoryEntriesForTest: 2 });
+    const scan = await scanOrphans(reads, { maxDirectoryEntriesForTest: 2 });
     expect(scan.problems.map((problem) => problem.dimension)).toEqual(["directory-entries"]);
     expect(log.some((line) => line.includes(QUARANTINE))).toBe(false);
   });
@@ -264,8 +271,8 @@ describe("store walk over an in-memory tree: order and the two forms", () => {
 describe("store walk over an in-memory tree: rejections and the entry-limit option", () => {
   it("S15 a rejecting leaf observation or directory visit rejects the scan with the same object", async () => {
     const { reads } = treeReads(preparedStore());
-    await expect(scanActivePreparationStoreFrom({ ...reads, observeLeaf: () => Promise.reject(BOOM) })).rejects.toBe(BOOM);
-    await expect(scanPreparationOrphansFrom({ ...reads, visitDirectory: () => Promise.reject(BOOM) })).rejects.toBe(BOOM);
+    await expect(scanActive({ ...reads, observeLeaf: () => Promise.reject(BOOM) })).rejects.toBe(BOOM);
+    await expect(scanOrphans({ ...reads, visitDirectory: () => Promise.reject(BOOM) })).rejects.toBe(BOOM);
   });
 
   it("S15 a failure in the middle of a visit rejects; it is never reported as a refusal", async () => {
@@ -273,17 +280,17 @@ describe("store walk over an in-memory tree: rejections and the entry-limit opti
     const failing: PreparationStoreWalkReads = {
       ...reads,
       visitDirectory: async (directory, visitor) => {
-        if (directory !== WORKSPACE) return reads.visitDirectory(directory, visitor);
+        if (portableMemoryPath(directory) !== WORKSPACE) return reads.visitDirectory(directory, visitor);
         await visitor.inspect(entryOf("preparations", dir()));
         throw BOOM;
       },
     };
-    await expect(scanActivePreparationStoreFrom(failing)).rejects.toBe(BOOM);
+    await expect(scanActive(failing)).rejects.toBe(BOOM);
   });
 
   it("S16 an invalid entry limit rejects before the store is asked anything", async () => {
     const { reads, log } = treeReads(preparedStore());
-    for (const scan of [scanActivePreparationStoreFrom, scanPreparationOrphansFrom]) {
+    for (const scan of [scanActive, scanOrphans]) {
       await expect(scan(reads, { maxDirectoryEntriesForTest: 0 }))
         .rejects.toThrow("preparation inventory entry bound must be a positive safe integer");
     }

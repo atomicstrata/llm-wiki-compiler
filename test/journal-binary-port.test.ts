@@ -4,7 +4,8 @@
  * failure. These exercise real files and the existing journal replay surface.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmod, readFile, symlink, writeFile } from "node:fs/promises";
+import { readFile, symlink, writeFile } from "node:fs/promises";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import * as journal from "../src/trust/journal.js";
 import { WIKI, makeTrustRoot, cleanupTrustRoot } from "./trust/fixture.js";
@@ -65,11 +66,11 @@ describe("binary-safe journal promotion", () => {
     await writeFile(target, "original");
     const batch = await journal.openBatch(root);
     const dir = path.dirname(journalFile(root, batch.batchId));
-    await chmod(dir, 0o555);
+    await denyCreate(dir); // persistence cannot create its temp file: a proven denial, not a POSIX mode
     try {
       await expect(journal.recordPreState(batch, target)).rejects.toThrow();
       expect(batch.entries).toHaveLength(0);
-    } finally { await chmod(dir, 0o755); }
+    } finally { await allowCreate(dir); }
     await journal.recordPreState(batch, target);
     await writeFile(target, "changed");
     await journal.replayJournal(root);

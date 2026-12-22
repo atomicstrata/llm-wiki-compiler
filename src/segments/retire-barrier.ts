@@ -130,8 +130,8 @@ export async function readStampedLeaf(root: string, relPath: string, maxBytes: n
   return read.kind === "ok" ? { kind: "ok", body: read.body, stamp } : { kind: "unavailable" };
 }
 
-/** Whether `stat` is still exactly the file `stamp` was taken from. */
-export function sameStamp(stamp: LeafStamp, stat: BigIntStats): boolean {
+/** Whether `stat` is still exactly the file `stamp` was taken from (file identity AND content stamp: an in-place rewrite changes it). */
+export function sameStamp(stamp: LeafStamp, stat: LeafStamp): boolean {
   return stat.dev === stamp.dev && stat.ino === stamp.ino && stat.size === stamp.size && stat.mtimeNs === stamp.mtimeNs && stat.ctimeNs === stamp.ctimeNs;
 }
 
@@ -275,13 +275,35 @@ export async function retireBarrierState(root: string): Promise<RetireBarrierSta
   return { kind: "blocking", reason: `a batch run retirement or scale-down holds ${RETIRE_BARRIER_PATH} and its owner may be running; retry once it ends` };
 }
 
+/**
+ * What this process knows of the barriers IT published, by token: the canonical root, the plan digest and the exact
+ * stamp of the leaf it wrote (device, file id, size, modification and change times: an in-place rewrite of the
+ * same file changes the stamp). It is made only for an owner that records no start identity. It exists for one case, an owner record with no start
+ * identity (Windows cannot supply a comparable one, so the owner reads `unobservable-unrecorded`, never `live`), where
+ * the barrier's own bytes cannot prove "this is mine" even though the pid is. It is memory only: a record made here
+ * says nothing about any other process, a barrier on disk that this process did not publish has no record, and the
+ * record is dropped when the barrier is removed. It never replaces the positive identity check where that exists.
+ */
+interface OwnPublication { readonly root: string; readonly planDigest: string; readonly stamp: LeafStamp }
+const ownPublications = new Map<string, OwnPublication>();
+
+/** Whether this process published exactly this barrier (root, token, plan) and the leaf is still that very file. */
+function isOwnPublication(root: string, token: string, planDigest: string, stamp: LeafStamp): boolean {
+  const mine = ownPublications.get(token);
+  return mine !== undefined && mine.root === root && mine.planDigest === planDigest && sameStamp(mine.stamp, stamp);
+}
+
 /** Whether canonical `root`'s barrier is exactly the one carrying `token` for `planDigest`, owned by THIS process on this host (a scale-down's owner check). */
 export async function barrierHeldBy(root: string, token: string, planDigest: string): Promise<boolean> {
   const read = await readBarrier(root);
   if (read === null || read === "absent" || read.barrier.token !== token || read.barrier.planDigest !== planDigest) return false;
   // This process INCARNATION: its pid, and a recorded start identity positively observed live (a missing or other start is not proof).
   const owner = parseOwner(JSON.stringify(read.barrier.owner));
-  return read.barrier.host === hostTag() && owner !== null && owner.pid === process.pid && classifyOwnerLiveness(owner) === "live";
+  if (read.barrier.host !== hostTag() || owner === null || owner.pid !== process.pid) return false;
+  const liveness = classifyOwnerLiveness(owner);
+  if (liveness === "live") return true;
+  // A host that records no start identity can only be proved by this process's own record of the publication; every other verdict (stale, an identity that cannot be read or recognised) stays refused.
+  return liveness === "unobservable-unrecorded" && isOwnPublication(root, token, planDigest, read.stamp);
 }
 
 /** The settled barrier's fence for a writer, with a stale barrier's plan. */
@@ -358,8 +380,23 @@ export async function assertNoLiveRetirement(root: string): Promise<void> {
 export async function publishRetireBarrier(root: string, planDigest: string): Promise<string> {
   const token = randomBytes(16).toString("hex");
   const barrier: RetireBarrierV1 = { format: BARRIER_FORMAT, version: 1, token, planDigest, host: hostTag(), owner: JSON.parse(serializeOwner(process.pid)) as unknown };
-  await atomicWrite(path.join(root, RETIRE_BARRIER_PATH), `${JSON.stringify(barrier)}\n`, { confineRoot: root, exactParent: true, createOnly: true, mode: PRIVATE_FILE_MODE });
+  const body = `${JSON.stringify(barrier)}\n`;
+  await atomicWrite(path.join(root, RETIRE_BARRIER_PATH), body, { confineRoot: root, exactParent: true, createOnly: true, mode: PRIVATE_FILE_MODE });
+  if (!recordsStartIdentity(barrier.owner)) await recordOwnPublication(root, token, planDigest, body);
   return token;
+}
+
+/** Whether a serialized owner carries any start identity (a host that does has the positive check and needs no record). */
+function recordsStartIdentity(owner: unknown): boolean {
+  const fields = owner as { startTime?: unknown; identity?: unknown };
+  return fields.startTime !== undefined || fields.identity !== undefined;
+}
+
+/** Remember the leaf this process just published, only when it reads back as exactly the bytes written and a single link. */
+async function recordOwnPublication(root: string, token: string, planDigest: string, body: string): Promise<void> {
+  const read = await readStampedLeaf(root, RETIRE_BARRIER_PATH, MAX_BARRIER_BYTES);
+  if (read.kind !== "ok" || !read.body.equals(Buffer.from(body, "utf8"))) return;
+  ownPublications.set(token, { root, planDigest, stamp: read.stamp });
 }
 
 /**
@@ -374,5 +411,6 @@ export async function removeRetireBarrier(root: string, which: { readonly token:
   const leaf = path.join(root, RETIRE_BARRIER_PATH);
   const removed = await unlinkConfinedLeafIfIdentity(root, leaf, path.dirname(leaf), (now) => sameStamp(read.stamp, now));
   if (removed !== "unlinked") throw new IndexedStoreError("indexed_retirement_in_progress", "the retirement barrier changed while it was being removed; nothing was removed");
+  ownPublications.delete(read.barrier.token); // the leaf is gone: nothing may be proved from the record any more
   await fsyncConfinedDirectory(root, path.dirname(leaf));
 }

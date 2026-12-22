@@ -207,7 +207,7 @@ describe("rule aggregates", () => {
     });
     const entry = await readLintCache(tmpDir);
     const topFile = entry!.rules![0].topFile;
-    expect(topFile).toBe(path.join("wiki", "concepts", "andrej-karpathy.md"));
+    expect(topFile).toBe("wiki/concepts/andrej-karpathy.md");
     expect(path.isAbsolute(topFile)).toBe(false);
   });
 

@@ -43,6 +43,7 @@
  * backend, and no journey is closed by it.
  */
 
+import path from "node:path";
 import { beforeAll, describe, expect, it } from "bun:test";
 import { scanPreparationInventoryFrom, type PreparationInventoryReads } from "../../src/preparations/capacity.js";
 import {
@@ -228,8 +229,15 @@ describe("list and show from memory: the fixture", () => {
 describe("the real walk over the store's copied entries", () => {
   it("W1 the walk over the copied entries finds what the scan of the disk found", async () => {
     const scan = await scanActivePreparationStoreFrom(treeReads(minted.storeTree).reads);
-    const comparable = (leaves: typeof scan.leaves) => leaves.map(({ dev: _device, ...rest }) => rest)
+    // `dev` and `physicalId` belong to the DISK domain (the device number, and the open handle's exact bigint
+    // `<dev>:<ino>`); the copied tree has neither a real device nor a handle, so each is checked on the disk side in its
+    // own domain below and left out of the cross-domain comparison. `ino` stays compared.
+    const comparable = (leaves: typeof scan.leaves) => leaves.map(({ dev: _device, physicalId: _handleId, ...rest }) => rest)
       .sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+    for (const leaf of minted.activeScan.leaves) {
+      expect(leaf.physicalId).toMatch(/^\d+:\d+$/);
+      if (Number.isSafeInteger(leaf.ino)) expect(leaf.physicalId!.endsWith(`:${leaf.ino}`)).toBe(true);
+    }
     expect(comparable(scan.leaves)).toEqual(comparable(minted.activeScan.leaves));
     expect([scan.workspaces, scan.preparationDirectories, scan.problems, scan.traversalEntries]).toEqual([
       minted.activeScan.workspaces, minted.activeScan.preparationDirectories, [], minted.activeScan.traversalEntries,
@@ -240,7 +248,7 @@ describe("the real walk over the store's copied entries", () => {
     const store = memoryStore({ tree: storeTreeWithStrayLeaf("stray.txt") });
     const listing = await listPreparationsOperationFrom(store);
     expect(listing.problems)
-      .toContain(`preparation-entry: unknown preparation leaf (.llmwiki/workspaces/${minted.binding.workspaceId}/stray.txt)`);
+      .toContain(`preparation-entry: unknown preparation leaf (${path.join(".llmwiki", "workspaces", minted.binding.workspaceId, "stray.txt")})`);
     expect(onlyRow(listing)).toEqual(onlyRow(diskList));
     expect(await showPreparationOperationFrom(showReadsOver(store), HOST_NOT_ASKED, { runId: minted.binding.runId })).toEqual(diskShow);
   });
@@ -250,7 +258,7 @@ describe("the real walk over the store's copied entries", () => {
     const store = memoryStore({ tree: unlistable });
     const listing = await listPreparationsOperationFrom(store);
     expect(listing.runs).toEqual([]);
-    expect(listing.problems).toContain("directory-unavailable: preparation directory cannot be listed (.llmwiki/workspaces)");
+    expect(listing.problems).toContain(`directory-unavailable: preparation directory cannot be listed (${path.join(".llmwiki", "workspaces")})`);
     expect(await showPreparationOperationFrom(showReadsOver(store), HOST_NOT_ASKED, { runId: minted.binding.runId }))
       .toEqual({ status: "unavailable", detail: SCAN_NOT_AUTHORITATIVE });
   });

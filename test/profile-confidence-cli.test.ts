@@ -5,10 +5,12 @@
  */
 import { expect, it } from "bun:test";
 import { readFile, realpath } from "node:fs/promises";
+import path from "node:path";
 import { useLintTempRoot } from "./fixtures/lint-temp-root.js";
 import { writeMarkdownPage, writeProfileFile } from "./fixtures/profile-fixtures.js";
 import { buildParityCorpus } from "./fixtures/parity-corpus.js";
 import { runCLI, expectCLIExit, stripAnsi } from "./fixtures/run-cli.js";
+import { tokenizeRoot } from "./parity/root-tokens.js";
 
 const env = useLintTempRoot("profile-confidence-cli");
 const NO_CREDENTIALS = {
@@ -69,6 +71,6 @@ it("preserves the default CLI transcript without profile findings", async () => 
   const result = await runCLI(["lint"], root, NO_CREDENTIALS);
   expectCLIExit(result, 0);
   const expected = JSON.parse(await readFile(new URL("./parity/__golden__/cli.lint.json", import.meta.url), "utf8"));
-  expect({ code: result.code, stdout: stripAnsi(result.stdout).replaceAll(root, "<ROOT>") }).toEqual(expected);
+  expect({ code: result.code, stdout: tokenizeRoot(stripAnsi(result.stdout), [root], path.sep === "\\") }).toEqual(expected);
   expect(result.stderr).toBe("");
 });

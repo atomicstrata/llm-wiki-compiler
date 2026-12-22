@@ -83,7 +83,8 @@ describe("saveSource: one body over the writer's leaves", () => {
     expect(log).toEqual([]);
     const taken = { "note.md": doc("other", "b") };
     const created = await saveSourceWith(writer(taken, log), "Note", "body", "mine");
-    expect([created.writeStatus, created.path]).toEqual(["created", expect.stringMatching(/^D\/note-[0-9a-f]{8}\.md$/)]);
+    // The returned path is the handle joined natively (source-writer.ts), so split it rather than spell a separator.
+    expect([created.writeStatus, path.dirname(created.path), path.basename(created.path)]).toEqual(["created", "D", expect.stringMatching(/^note-[0-9a-f]{8}\.md$/)]);
     expect(log.slice(0, 3)).toEqual(["open", "list", "present note.md"]);
     const refused = saveSourceWith(writer({}, [], coded("EEXIST")), "Fresh", "body", "s");
     await expect(refused).rejects.toBeInstanceOf(PathSafetyError);
@@ -93,9 +94,9 @@ describe("saveSource: one body over the writer's leaves", () => {
     const files = { "renamed.md": doc("src-1", "same") };
     const log: string[] = [];
     expect(await saveSourceWith(writer(files, log), "New Title", doc("src-1", "same").replace("ingestedAt: x", "ingestedAt: y"), "src-1"))
-      .toEqual({ path: "D/renamed.md", writeStatus: "unchanged" });
+      .toEqual({ path: path.join("D", "renamed.md"), writeStatus: "unchanged" });
     expect(await saveSourceWith(writer(files, log), "New Title", doc("src-1", "changed"), "src-1"))
-      .toEqual({ path: "D/renamed.md", writeStatus: "updated" });
+      .toEqual({ path: path.join("D", "renamed.md"), writeStatus: "updated" });
     expect(log.filter((entry) => entry.startsWith("overwrite") || entry.startsWith("create")).map((entry) => entry.split(" ")[0])).toEqual(["overwrite"]);
   });
 

@@ -14,8 +14,11 @@ import {
   MAX_EXPANDED_PACKAGE_TREE_BYTES, MAX_PACKAGE_ENTRIES, MAX_PACKAGE_ENTRY_BYTES,
 } from "../constants.js";
 import {
-  assertPathMatchesHandle, identity, openDirectoryNoFollow, sameIdentity,
+  assertPathMatchesHandle, identity, sameIdentity,
 } from "../../profile/templates/publish/distribution-paths.js";
+import {
+  assertExactDirectoryIdentity, openProviderDirectory, type ExactDirectoryIdentity,
+} from "./archive-directory-binding.js";
 import {
   reserveExpandedProviderBytes, validateProviderArchivePath,
 } from "./archive.js";
@@ -39,6 +42,8 @@ interface BoundSourceDirectory {
   readonly real: string;
   readonly handle: FileHandle;
   readonly opened: ReturnType<typeof identity>;
+  /** Exact bigint identity, rechecked on every use, when bound without kernel no-follow (Windows). */
+  readonly exact?: ExactDirectoryIdentity;
 }
 
 interface SnapshotBudget {
@@ -179,8 +184,9 @@ async function bindSourceDirectory(
   parent?: BoundSourceDirectory,
 ): Promise<BoundSourceDirectory> {
   if (parent) await assertSourceDirectoryBound(parent);
-  const handle = await openDirectoryNoFollow(directory).catch(() => null);
-  if (!handle) throw sourceRootError();
+  const bound = await openProviderDirectory(directory).catch(() => null);
+  if (!bound) throw sourceRootError();
+  const { handle, exact } = bound;
   try {
     const opened = await handle.stat();
     if (!opened.isDirectory()) throw sourceRootError();
@@ -188,7 +194,7 @@ async function bindSourceDirectory(
     if (parent && real !== path.join(parent.real, path.basename(directory))) throw sourceRootError();
     await assertPathMatchesHandle(directory, opened, "local provider source directory");
     if (parent) await assertSourceDirectoryBound(parent);
-    return { path: directory, real, handle, opened: identity(opened) };
+    return { path: directory, real, handle, opened: identity(opened), exact };
   } catch (error) {
     await handle.close().catch(() => {});
     throw error;
@@ -201,6 +207,11 @@ async function assertSourceDirectoryBound(directory: BoundSourceDirectory): Prom
   if (!opened?.isDirectory() || !sameIdentity(identity(opened), directory.opened)
     || currentReal !== directory.real) throw sourceChangedError();
   await assertPathMatchesHandle(directory.path, opened, "local provider source directory");
+  if (directory.exact) {
+    await assertExactDirectoryIdentity(directory.handle, directory.path, directory.exact).catch(() => {
+      throw sourceChangedError();
+    });
+  }
 }
 
 async function assertSourceFileBound(

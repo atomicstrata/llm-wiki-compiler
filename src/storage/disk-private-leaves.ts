@@ -42,7 +42,8 @@
  */
 
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { link, lstat, open, unlink } from "node:fs/promises";
 import { linkTempNoReplace } from "../utils/atomic-write-no-replace-durable.js";
 import { readCappedNoFollow, type CappedLeafRead } from "../utils/confined-read.js";
 import { NoFollowOpenError, openFileNoFollow } from "../utils/no-follow-open.js";
@@ -126,6 +127,7 @@ export async function readPrivateLeafBytes(leaf: string, maxBytes: number): Prom
  * create: it fails with the raw `EEXIST` if ANYTHING is at the final name, a
  * link included, so an existing object is never opened or replaced. Links in
  * the parent directories ARE followed, and no root or parent is checked.
+ * Without `O_NOFOLLOW` (Windows) the same guarantee is met by a sibling and a no-overwrite link instead.
  *
  * No mode is passed, so the mode is the process default filtered by the umask;
  * nothing is synced. Every failure REJECTS with the raw error: the open, the
@@ -133,11 +135,39 @@ export async function readPrivateLeafBytes(leaf: string, maxBytes: number): Prom
  * the created leaf behind; removing it is the caller's business.
  */
 export async function createPrivateLeafExclusive(leaf: string, text: string): Promise<void> {
+  if (!constants.O_NOFOLLOW) return createPrivateLeafViaSibling(leaf, text);
   const handle = await open(leaf, "wx");
   try {
     await handle.writeFile(text, "utf-8");
   } finally {
     await handle.close();
+  }
+}
+
+/** Random bytes in the sibling's name, so two creations never share one. */
+const SIBLING_NAME_BYTES = 8;
+
+/**
+ * {@link createPrivateLeafExclusive} where the platform has no `O_NOFOLLOW` (Windows): there `open(leaf, "wx")` can
+ * follow a dangling link at the final name and create its target. So the leaf is never opened by name: the text is
+ * written to a fresh, uniquely named sibling, which is published at `leaf` by a no-overwrite hard link (`link` fails
+ * with the raw `EEXIST` for anything already there, a link included, and never follows or replaces it) and then
+ * removed. A failed write or link removes the sibling and rejects with the raw error.
+ */
+export async function createPrivateLeafViaSibling(leaf: string, text: string): Promise<void> {
+  const sibling = `${leaf}.${randomBytes(SIBLING_NAME_BYTES).toString("hex")}.new`;
+  // Exclusive and BEFORE the cleanup scope: if the sibling name is already taken the open fails EEXIST, and the
+  // cleanup must never unlink a name this call did not create.
+  const handle = await open(sibling, "wx");
+  try {
+    try {
+      await handle.writeFile(text, "utf-8");
+    } finally {
+      await handle.close();
+    }
+    await link(sibling, leaf);
+  } finally {
+    await unlink(sibling).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
   }
 }
 

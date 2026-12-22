@@ -5,6 +5,7 @@
  * swapped parent can never be mistaken for a successful confined write.
  */
 
+import { existsSync } from "node:fs";
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
@@ -14,6 +15,7 @@ import {
   atomicWrite,
   atomicWriteNoReplaceDurable,
 } from "../src/utils/atomic-write.js";
+import { attemptRefusableChange, type OsRefusal } from "./fixtures/os-refused-change.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 
 const root = useTempRoot();
@@ -165,17 +167,26 @@ describe("durable no-replace post-commit failures", () => {
     const moved = path.join(root.dir, "swapped-original");
     const target = path.join(parent, "record");
     await mkdir(parent);
+    let refusal: OsRefusal | null = null;
 
     const writing = atomicWriteNoReplaceDurable(target, "body", {
       confineRoot: root.dir,
       afterNoReplaceCommitForTest: async () => {
-        await rename(parent, moved);
-        await mkdir(parent);
+        refusal = await attemptRefusableChange(async () => { await rename(parent, moved); await mkdir(parent); });
       },
     });
 
-    await expect(writing).rejects.toThrow(/changed|cleanup/i);
-    expect(await readFile(path.join(moved, "record"), "utf8")).toBe("body");
+    const outcome = await writing.then(() => "committed", (error: unknown) => error);
+    if (refusal === null) { // the swap happened (always on POSIX): the write must reject and keep the genuine record
+      expect(outcome).toBeInstanceOf(Error);
+      expect(String(outcome)).toMatch(/changed|cleanup/i);
+      expect(await readFile(path.join(moved, "record"), "utf8")).toBe("body");
+      return;
+    }
+    // The OS refused to move the bound parent: nothing was swapped, so the committed record is intact in place.
+    expect(refusal).toMatchObject({ syscall: "rename" });
+    expect(outcome).toBe("committed");
+    expect([existsSync(moved), await readFile(target, "utf8")]).toEqual([false, "body"]);
   });
 
   it.each(["removed", "replaced"] as const)("rejects when the committed destination is %s", async (action) => {
@@ -280,12 +291,14 @@ describe("durable no-replace post-commit failures", () => {
     const target = path.join(parent, "record");
     await mkdir(parent);
     let swapped = false, restored = false;
+    let refusal: OsRefusal | null = null;
     const writing = atomicWriteNoReplaceDurable(target, "body", {
       confineRoot: root.dir,
       beforeDirectorySyncForTest: async (dir) => {
         const destinationExists = dir === parent && (await readdir(parent)).includes("record");
-        if (destinationExists && !swapped) {
-          await rename(parent, moved); await mkdir(parent); swapped = true;
+        if (destinationExists && !swapped && refusal === null) {
+          refusal = await attemptRefusableChange(async () => { await rename(parent, moved); await mkdir(parent); });
+          swapped = refusal === null;
         } else if (dir === root.dir && swapped && !restored) {
           await rm(parent, { recursive: true }); await rename(moved, parent); restored = true;
         }
@@ -293,8 +306,14 @@ describe("durable no-replace post-commit failures", () => {
     });
 
     const failure = await writing.then(() => undefined, (error: unknown) => error);
-    if (!restored) {
+    if (swapped && !restored) {
       await rm(parent, { recursive: true }); await rename(moved, parent); restored = true;
+    }
+    if (refusal !== null) {
+      // The OS refused to move the bound parent while its entry was synced: nothing changed, so the write completes.
+      expect(refusal).toMatchObject({ syscall: "rename" });
+      expect([failure, existsSync(moved), await readFile(target, "utf8")]).toEqual([undefined, false, "body"]);
+      return;
     }
     expect(failure).toBeInstanceOf(Error);
     expect(String(failure)).toMatch(/changed|bound|redirect|symlink|cleanup/i);
@@ -374,6 +393,7 @@ describe("strict overwrite destination binding", () => {
     await writeFile(target, "old");
     if (action === "replaced") await writeFile(replacement, "older-valid-run");
     let mutated = false;
+    let refusal: OsRefusal | null = null;
 
     const writing = atomicWrite(target, "new-authority", {
       confineRoot: root.dir,
@@ -383,10 +403,20 @@ describe("strict overwrite destination binding", () => {
         if (mutated) return;
         mutated = true;
         if (action === "removed") await unlink(target);
-        else await rename(replacement, target);
+        else refusal = await attemptRefusableChange(() => rename(replacement, target));
       },
     });
 
-    await expect(writing).rejects.toThrow(/destination.*changed|destination.*bound/i);
+    const outcome = await writing.then(() => "resolved", (error: unknown) => error);
+    if (refusal === null) {
+      expect(outcome).toBeInstanceOf(Error);
+      expect(String(outcome)).toMatch(/destination.*changed|destination.*bound/i);
+      return;
+    }
+    // The OS refused to rename over the bound destination: the attempted replacement did not happen, the other
+    // record is intact, and the destination never took its bytes.
+    expect(refusal).toMatchObject({ syscall: "rename" });
+    expect(await readFile(replacement, "utf8")).toBe("older-valid-run");
+    expect([outcome, await readFile(target, "utf8")]).toEqual(["resolved", "new-authority"]);
   });
 });

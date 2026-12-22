@@ -43,7 +43,7 @@ import { scanSelectedSources, scanSelectedSourcesFrom } from "../../src/sources/
 import type { LegacyLocalReads, LocalEntry } from "../../src/storage/legacy-local-reads.js";
 import { CONCEPTS_DIR, QUERIES_DIR, SOURCES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, expectRemovedDefaultCopies, heldText, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
 
 const PREFIX = "eval-coverage-utilization-";
@@ -59,6 +59,12 @@ const FILES: Record<string, string> = {
 /** Each link in `sources/`, and what it points at. */
 const LINKS: Record<string, string> = { "alias.md": "alpha.md", "leak.md": "../outside.md", "dangling.md": "nowhere.md" };
 const REFUSED = "odd\\..\\name.md";
+/**
+ * The location the resolver is asked about for REFUSED. A backslash is a literal name character on POSIX, so the join
+ * keeps it; Windows reads it as a separator and normalizes `odd\..\name.md` to `name.md`. The planted listing fact
+ * is the same either way, so only the expected spelling of the lookup differs.
+ */
+const REFUSED_LOOKUP = slashed(path.join(SOURCES_DIR, REFUSED));
 const SYMLINK_WARNINGS = ["alias.md: symlink source excluded", "dangling.md: symlink source excluded", "leak.md: symlink source excluded"];
 
 /** What the disk answered, and the two raw facts a copy cannot hold: the real root, and each link's resolved target (null when it resolves to nothing). */
@@ -80,7 +86,7 @@ async function askedOnDisk(root: string, links: Record<string, string>): Promise
   const resolved = new Map<string, string | null>();
   for (const name of Object.keys(links)) {
     const rel = `${SOURCES_DIR}/${name}`;
-    resolved.set(rel, await realpath(path.join(root, rel)).then((to) => path.relative(real, to), () => null));
+    resolved.set(rel, await realpath(path.join(root, rel)).then((to) => slashed(path.relative(real, to)), () => null));
   }
   return { real, resolved, coverage: await evaluateCitationCoverage(root), utilization: await evaluateSourceUtilization(root), scan: await scanSelectedSources(root) };
 }
@@ -97,20 +103,20 @@ mintOnceThenRemove(tracker, async () => {
 });
 
 /** The location's path under the project, as the doubles key it. */
-const relOf = (project: Project, location: string): string => location.slice(project.onDisk.real.length + 1);
+const relOf = (project: Project, location: string): string => slashed(location.slice(project.onDisk.real.length + 1));
 
 /** The scan's reads over a copy: the configuration text (absent here, so the default selection) and the listings under one directory. */
 function readsOver(copy: Copy, events: string[]): LegacyLocalReads {
   const listed = async (rel: string): Promise<LocalEntry[]> => {
-    const entries = copy.listings.get(rel);
+    const entries = copy.listings.get(slashed(rel));
     if (entries === undefined) throw enoent();
     return entries;
   };
   return {
-    readText: async (rel) => { events.push(`config ${rel}`); return heldText(copy, rel); },
+    readText: async (rel) => { events.push(`config ${slashed(rel)}`); return heldText(copy, rel); },
     realDirectory: async (relDir) => {
-      events.push(`directory ${relDir}`);
-      if (!copy.listings.has(relDir)) return null;
+      events.push(`directory ${slashed(relDir)}`);
+      if (!copy.listings.has(slashed(relDir))) return null;
       return { listEntries: (relative) => listed(relative === "" ? relDir : `${relDir}/${relative}`) };
     },
     exists: unasked("reads.exists"), statNoFollow: unasked("reads.statNoFollow"), listNames: unasked("reads.listNames"),
@@ -121,12 +127,13 @@ function readsOver(copy: Copy, events: string[]): LegacyLocalReads {
 /** The resolver's locations over a copy: a recorded link resolves where the disk said, a held file or directory resolves to itself, anything else does not resolve. */
 function locationsOver(project: Project, events: string[]): CitationCoverageSources["locations"] {
   const { copy, onDisk: { real, resolved } } = project;
-  return { sourcesDir: `${real}/${SOURCES_DIR}`, realPath: async (location) => {
+  // Native absolute locations, as the disk resolves them: the evaluator checks containment on resolved paths.
+  return { sourcesDir: path.join(real, SOURCES_DIR), realPath: async (location) => {
     const rel = relOf(project, location);
     events.push(`real ${rel}`);
     const target = resolved.has(rel) ? resolved.get(rel) : copy.files.has(rel) || copy.listings.has(rel) ? rel : null;
     if (target === null || target === undefined) throw enoent();
-    return `${real}/${target}`;
+    return path.join(real, target);
   } };
 }
 
@@ -236,7 +243,7 @@ describe("source utilization over the same copy", () => {
       (await evaluateSourceUtilizationFrom({ ...utilizationOver(planted, events), ...over })).warnings;
     const generic = [`${REFUSED}: could not be resolved (excluded)`, ...SYMLINK_WARNINGS];
     expect(await warningsWith({})).toEqual(generic);
-    expect(events.filter((event) => event.startsWith("kind "))).toEqual([`kind ${SOURCES_DIR}/${REFUSED}`]);
+    expect(events.filter((event) => event.startsWith("kind "))).toEqual([`kind ${REFUSED_LOOKUP}`]);
     expect(await warningsWith({ kindNoFollow: async () => { throw enoent(); } })).toEqual(generic);
     expect(await warningsWith({ kindNoFollow: async () => "link" })).toEqual([`${REFUSED}: symlink target missing or outside sources/ (excluded)`, ...SYMLINK_WARNINGS]);
   });

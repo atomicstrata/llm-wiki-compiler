@@ -51,7 +51,8 @@ import {
 } from "./copied-project.js";
 import { exportProfileSourcesOf } from "./export-profile-doubles.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
-import { bundleSourcesOf, MEM_ROOT, memoryTree } from "./okf-bundle-doubles.js";
+import { relativeToMemoryDirectory as rel } from "./logged-paths.js";
+import { bundleSourcesOf, MEM_ROOT, memoryKey, memoryTree } from "./okf-bundle-doubles.js";
 
 const PREFIX = "export-run-binding-";
 const PROJECT_ID = "binding-wiki";
@@ -79,25 +80,25 @@ const message = (run: Promise<unknown>): Promise<string> => run.then(() => "reso
 
 /** Each written file's text, keyed by its path relative to `base`. */
 async function textsOf(base: string, written: string[]): Promise<Record<string, string>> {
-  const entries = await Promise.all(written.map(async (abs) => [path.relative(base, abs), unclocked(await readFile(abs, "utf8"))] as const));
+  const entries = await Promise.all(written.map(async (abs) => [rel(base, abs), unclocked(await readFile(abs, "utf8"))] as const));
   return Object.fromEntries(entries);
 }
 
 /** The OKF part, on disk: the target, the core into its default dir (a re-export), and the bundle's files. */
 async function okfOnDisk(root: string): Promise<NonNullable<OnDisk["okf"]>> {
   const realRoot = await realpath(root);
-  const viaTarget = (await runExport(root, { target: "okf" })).written.map((abs) => path.relative(realRoot, abs));
+  const viaTarget = (await runExport(root, { target: "okf" })).written.map((abs) => rel(realRoot, abs));
   const report = await runOkfExport(root);
   const bundleDir = path.join(realRoot, OKF_REL);
   const files = (await readdir(bundleDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
   const bundle = await textsOf(bundleDir, files.map((entry) => path.join(entry.parentPath, entry.name)));
-  return { viaTarget, outDir: path.relative(root, report.outDir), report: report.writtenPaths.map((abs) => path.relative(realRoot, abs)), warnings: report.warnings, bundle };
+  return { viaTarget, outDir: rel(root, report.outDir), report: report.writtenPaths.map((abs) => rel(realRoot, abs)), warnings: report.warnings, bundle };
 }
 
 /** Ask the real root-taking exports, then remove what they generated so the copy holds the project only. */
 async function askedOnDisk(root: string, options: { projectId?: string }, withOkf: boolean): Promise<OnDisk> {
   const result = await runExport(root, options);
-  const defaults = { written: result.written.map((abs) => path.relative(root, abs)), texts: await textsOf(root, result.written), pageCount: result.pageCount };
+  const defaults = { written: result.written.map((abs) => rel(root, abs)), texts: await textsOf(root, result.written), pageCount: result.pageCount };
   const okf = withOkf ? await okfOnDisk(root) : undefined;
   const refusals = withOkf
     ? { target: await message(runExport(root, { target: "bogus" })), projectId: await message(runExport(root, { projectId: "Not Valid" })) }
@@ -128,7 +129,7 @@ function runSourcesOf(copy: Copy, memory: ReturnType<typeof memoryTree>, log: st
   return {
     pages: pagesOf(), profile: exportProfileSourcesOf(copy, MEM_ROOT, log), journal: absentJournalOf(as("journal")),
     okf: { pages: pagesOf(), journal: absentJournalOf(as("journal")), bundle: bundleSourcesOf(copy, memory.tree, log) },
-    loadPackageJson: (location) => { as("package")(location); return JSON.parse(heldText(copy, path.posix.relative(MEM_ROOT, location))) as unknown; },
+    loadPackageJson: (location) => { as("package")(location); return JSON.parse(heldText(copy, rel(MEM_ROOT, location))) as unknown; },
     writeFile: (location, content) => memory.tree.write(location, content),
   };
 }
@@ -143,13 +144,13 @@ function memoryRun(project: Minted<OnDisk>) {
 
 /** The in-memory text of each written file, keyed relative to `base`. */
 const memoryTexts = (memory: ReturnType<typeof memoryTree>, base: string, written: string[]): Record<string, string> =>
-  Object.fromEntries(written.map((abs) => [path.posix.relative(base, abs), unclocked(memory.files.get(abs)!)]));
+  Object.fromEntries(written.map((abs) => [rel(base, abs), unclocked(memory.files.get(memoryKey(abs))!)]));
 
 /** The default export in memory, observed as on disk. */
 async function defaultsInMemory(project: Minted<OnDisk>, options: { projectId?: string }) {
   const run = memoryRun(project);
   const result = await runExportFrom(run.sources, MEM_ROOT, options);
-  const written = result.written.map((abs) => path.posix.relative(MEM_ROOT, abs));
+  const written = result.written.map((abs) => rel(MEM_ROOT, abs));
   return { ...run, observed: { written, texts: memoryTexts(run.memory, MEM_ROOT, result.written), pageCount: result.pageCount } };
 }
 
@@ -178,12 +179,12 @@ describe("the top-level export bodies over copied projects, with the directories
 
   it("R4 runs the okf target, then the OKF core into its default dir, exactly as the disk did, clearing the first bundle", async () => {
     const { sources, memory, effects } = memoryRun(named);
-    const viaTarget = (await runExportFrom(sources, MEM_ROOT, { target: "okf" })).written.map((abs) => path.posix.relative(MEM_ROOT, abs));
+    const viaTarget = (await runExportFrom(sources, MEM_ROOT, { target: "okf" })).written.map((abs) => rel(MEM_ROOT, abs));
     const firstEffects = effects.splice(0);
     const report = await runOkfExportFrom(sources.okf, MEM_ROOT);
-    const bundleDir = `${MEM_ROOT}/${OKF_REL}`;
+    const bundleDir = memoryKey(path.join(MEM_ROOT, OKF_REL));
     const bundle = memoryTexts(memory, bundleDir, [...memory.files.keys()].filter((p) => p.startsWith(`${bundleDir}/`)).sort());
-    const observed = { viaTarget, outDir: path.posix.relative(MEM_ROOT, report.outDir), report: report.writtenPaths.map((abs) => path.posix.relative(MEM_ROOT, abs)), warnings: report.warnings, bundle };
+    const observed = { viaTarget, outDir: rel(MEM_ROOT, report.outDir), report: report.writtenPaths.map((abs) => rel(MEM_ROOT, abs)), warnings: report.warnings, bundle };
     expect(observed).toEqual({ ...named.onDisk.okf!, bundle: Object.fromEntries(Object.entries(named.onDisk.okf!.bundle).sort()) });
     expect([observed.outDir, firstEffects.some((e) => e.startsWith("remove")), effects.some((e) => e.startsWith("remove"))]).toEqual([OKF_REL, false, true]);
   });

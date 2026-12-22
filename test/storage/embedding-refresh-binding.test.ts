@@ -96,7 +96,7 @@ const minted = mintSeededScenarios(PREFIX, SCENARIOS, (root, name) => runSteps(S
 function seededCopy(name: Name): Copy {
   const copy = minted[name]!.copy;
   const listing = copy.listings.get(LLMWIKI_DIR)?.map((one) => `${one.name}:${one.kind}`) ?? null;
-  const marker = path.posix.basename(PENDING_EMBEDDINGS_FILE);
+  const marker = path.basename(PENDING_EMBEDDINGS_FILE);
   const expected = { drain: null, failure: null, scoped: [`${marker}:file`], disabled: [`${marker}:file`], unavailable: [`${marker}:directory`] }[name];
   expect(listing).toEqual(expected);
   if (name === "scoped" || name === "disabled") expect(copy.files.get(PENDING_EMBEDDINGS_FILE)).toBe(PRIOR_MARKER);
@@ -108,17 +108,17 @@ function memoryStorageOf(copy: Copy, log: string[]): { writer: Omit<EmbeddingRef
   const store = privateLeafStoreOf(copy, log, { prefix: "store.", dir: MEM_DIR });
   const markers: EmbeddingRefreshSources["markers"] = {
     readMarkerText: async (markerFile) => {
-      log.push(`marker.read ${path.posix.basename(markerFile)}`);
-      const leaf = store.isCreated() ? store.held.get(path.posix.basename(markerFile)) : undefined;
+      log.push(`marker.read ${path.basename(markerFile)}`);
+      const leaf = store.isCreated() ? store.held.get(path.basename(markerFile)) : undefined;
       if (leaf === undefined) return { kind: "absent" };
       return !Buffer.isBuffer(leaf) || leaf.byteLength > MAX_PENDING_EMBEDDINGS_BYTES ? { kind: "unavailable" } : { kind: "ok", body: leaf.toString("utf-8") };
     },
     createPrivateDir: async () => { log.push("marker.create"); store.markCreated(); return MEM_DIR; },
     existingPrivateDir: async () => { log.push("marker.existing"); return store.isCreated() ? MEM_DIR : null; },
-    replaceLeaf: async (_confineRoot, leaf, body) => { log.push(`marker.replace ${path.posix.basename(leaf)}`); store.put(path.posix.basename(leaf), body); },
+    replaceLeaf: async (_confineRoot, leaf, body) => { log.push(`marker.replace ${path.basename(leaf)}`); store.put(path.basename(leaf), body); },
     removeLeaf: async (leaf) => {
-      log.push(`marker.remove ${path.posix.basename(leaf)}`);
-      if (!store.held.delete(path.posix.basename(leaf))) throw enoent();
+      log.push(`marker.remove ${path.basename(leaf)}`);
+      if (!store.held.delete(path.basename(leaf))) throw enoent();
     },
   };
   return { writer: { store: store.reads, writes: store.writes }, markers, leaves: () => store.leaves(shown) };

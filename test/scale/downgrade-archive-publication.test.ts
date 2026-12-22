@@ -18,6 +18,7 @@ import { prepareArchiveLeaf } from "../../src/scale/downgrade-archive.js";
 import { identityAt } from "../../src/scale/downgrade-fs.js";
 import { readArchiveLeaf, recordArchiveLeaf, recordStage } from "../../src/scale/downgrade-journal.js";
 import * as durability from "../../src/utils/atomic-write-durability.js";
+import { isPrivateMode, wrongPrivateMode } from "../fixtures/private-mode.js";
 
 const plan = "a".repeat(64);
 const dir = ".llmwiki/scale-downgrade/8-aaaaaaaaaaaa";
@@ -211,7 +212,7 @@ test.each([["empty", 0], ["partial", 0.5], ["complete", 1]])("replays a writing-
     expect(await prepareArchiveLeaf(root, dir, plan)).toMatchObject(inputs);
     expect(await readFile(target)).toEqual(bytes);
     expect((await lstat(target)).nlink).toBe(1);
-    expect((await lstat(target)).mode & 0o7777).toBe(0o600);
+    expect(isPrivateMode((await lstat(target)).mode)).toBe(true);
     await expect(lstat(writing)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(lstat(target + ".tmp")).rejects.toMatchObject({ code: "ENOENT" });
     expect(await readArchiveLeaf(root, dir, plan)).toMatchObject(inputs);
@@ -224,7 +225,7 @@ test.each([["empty", 0], ["partial", 0.5], ["complete", 1]])("replays a writing-
 /** Each scratch the retry cannot prove is this publication's own prefix. */
 const UNPROVED: ReadonlyArray<[string, (bytes: Buffer) => Buffer, number]> = [
   ["foreign bytes", () => Buffer.from("{\"foreign\":true}\n"), 0o600],
-  ["a wrong mode", (bytes) => bytes.subarray(0, 8), 0o644],
+  ["a wrong mode", (bytes) => bytes.subarray(0, 8), wrongPrivateMode(0o644)],
   ["over-long bytes", (bytes) => Buffer.concat([bytes, Buffer.from("x")]), 0o600],
 ];
 

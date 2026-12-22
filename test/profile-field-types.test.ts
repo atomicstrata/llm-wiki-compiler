@@ -13,7 +13,7 @@
  */
 
 import { describe, it, beforeEach, afterEach, expect } from "bun:test";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import {
@@ -57,7 +57,8 @@ async function violationMessages(): Promise<string[]> {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), "profile-field-types-"));
+  // Native long-name spelling: the collector reports resolved paths, an 8.3 short temp name would never be contained in them.
+  root = await realpath(await mkdtemp(path.join(os.tmpdir(), "profile-field-types-")));
 });
 
 afterEach(async () => {

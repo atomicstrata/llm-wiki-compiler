@@ -277,6 +277,7 @@ export const LIFECYCLE_MODULE_OWNERSHIP: readonly LifecycleModuleOwnershipV1[] =
   { path: "src/utils/run-store-io.ts", role: "shared-primitive", rawFilesystemAccess: false },
   { path: "src/utils/runtime-capture.ts", role: "shared-primitive", rawFilesystemAccess: false },
   // Holds the leaf bytes one pass's inventory walk read, for that pass's readers; no I/O of its own.
+  { path: "src/utils/same-file.ts", role: "shared-primitive", rawFilesystemAccess: true },
   { path: "src/utils/scanned-leaf-bytes.ts", role: "shared-primitive", rawFilesystemAccess: false },
   // The shared page-read window that atomic-write.ts drops a written path from.
   { path: "src/utils/shared-read-window.ts", role: "shared-primitive", rawFilesystemAccess: false },

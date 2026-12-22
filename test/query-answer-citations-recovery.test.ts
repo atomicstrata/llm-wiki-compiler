@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import { mocked } from "./mocked.js";
 import { restoreEnv, stubEnv } from "./stubs.js";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createWiki } from "../src/sdk/wiki.js";
 import { generateAnswer } from "../src/commands/query.js";
@@ -14,11 +14,20 @@ import { reportAnswerCitations } from "../src/citations/answer-report.js";
 import { callClaude } from "../src/utils/llm.js";
 import * as activityLog from "../src/utils/activity-log.js";
 import { setQuerySaveTestHookForTest } from "../src/commands/query-publication.js";
+import { allowRead, denyRead, expectRenameOverDirectoryRefused } from "./fixtures/platform-file-errors.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { stageCitationWorkspace, citationWorkspaceBytes } from "./fixtures/query-answer-citations.js";
 
 vi.mock("../src/utils/llm.js", () => ({ callClaude: vi.fn() }));
+// Bun runs afterEach hooks in registration order, so this one is registered BEFORE useTempRoot's: the denied files
+// are readable again while they still exist, and a failed restore is reported rather than swallowed.
+const unreadable: string[] = [];
+afterEach(async () => {
+  await Promise.all(unreadable.splice(0).map((file) => allowRead(file)));
+});
 const ctx = useTempRoot();
+// An unreadable file fails with EACCES on POSIX; Bun on Windows reports EPERM for the same denial.
+const UNREADABLE_CODE = process.platform === "win32" ? "EPERM" : "EACCES";
 const ANSWER = "The answer cites [[Alpha]].";
 beforeEach(async () => {
   stubEnv("LLMWIKI_PROVIDER", "anthropic");
@@ -40,20 +49,21 @@ afterEach(() => {
 async function unreadablePage(): Promise<string> {
   const file = path.join(ctx.dir, "wiki/concepts/unrelated.md");
   await writeFile(file, "---\ntitle: Unrelated\n---\nUnrelated body.\n");
-  await chmod(file, 0o000);
-  await expect(readFile(file)).rejects.toMatchObject({ code: "EACCES" });
+  await denyRead(file);
+  unreadable.push(file);
+  await expect(readFile(file)).rejects.toMatchObject({ code: UNREADABLE_CODE, syscall: "open" });
   return file;
 }
 
 it("preserves the paid answer and log but refuses saving when authoritative collection is unavailable", async () => {
   const file = await unreadablePage();
-  await chmod(file, 0o644);
+  await allowRead(file);
   const before = await citationWorkspaceBytes(ctx.dir);
   const indexBefore = await readFile(path.join(ctx.dir, "wiki/index.md"));
   const embeddings = path.join(ctx.dir, ".llmwiki/embeddings.json");
   await writeFile(embeddings, "sentinel embeddings");
-  await chmod(file, 0o000);
-  await expect(reportAnswerCitations(ctx.dir, ANSWER)).rejects.toMatchObject({ code: "EACCES" });
+  await denyRead(file);
+  await expect(reportAnswerCitations(ctx.dir, ANSWER)).rejects.toMatchObject({ code: UNREADABLE_CODE });
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const result = await createWiki({ root: ctx.dir }).query("Explain alpha", { save: true });
@@ -68,7 +78,7 @@ it("preserves the paid answer and log but refuses saving when authoritative coll
   expect(callClaude).toHaveBeenCalledTimes(2);
   expect(log).not.toHaveBeenCalled();
   expect(warn).not.toHaveBeenCalled();
-  await chmod(file, 0o644);
+  await allowRead(file);
   expect(await citationWorkspaceBytes(ctx.dir)).toEqual(before);
   expect(await readFile(path.join(ctx.dir, "wiki/index.md"))).toEqual(indexBefore);
   expect(await readFile(embeddings, "utf8")).toBe("sentinel embeddings");
@@ -76,7 +86,7 @@ it("preserves the paid answer and log but refuses saving when authoritative coll
 
 it("saves when advisory reporting fails but authoritative validation succeeds", async () => {
   const file = await unreadablePage();
-  setQuerySaveTestHookForTest(() => chmod(file, 0o644));
+  setQuerySaveTestHookForTest(() => allowRead(file));
   const result = await createWiki({ root: ctx.dir }).query("Explain alpha", { save: true });
   expect(result.answer).toBe(ANSWER);
   expect(result).not.toHaveProperty("answerCitations");
@@ -88,16 +98,16 @@ it("saves when advisory reporting fails but authoritative validation succeeds", 
 
 it("returns unavailable quietly without saving or changing page/candidate bytes", async () => {
   const file = await unreadablePage();
-  await chmod(file, 0o644);
+  await allowRead(file);
   const before = await citationWorkspaceBytes(ctx.dir);
-  await chmod(file, 0o000);
+  await denyRead(file);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const result = await createWiki({ root: ctx.dir }).query("Explain alpha");
   expect(result.answer).toBe(ANSWER);
   expect(result).not.toHaveProperty("answerCitations");
   expect(result.saved).toBeUndefined();
-  await chmod(file, 0o644);
+  await allowRead(file);
   expect(await citationWorkspaceBytes(ctx.dir)).toEqual(before);
   expect(await readFile(path.join(ctx.dir, "log.md"), "utf8")).toContain("query | Explain alpha");
   expect(callClaude).toHaveBeenCalledTimes(2);
@@ -119,11 +129,10 @@ it("distinguishes successful no-link collection from unavailable no-link collect
 
 it("propagates real save failures even after recovering a citation failure", async () => {
   const file = await unreadablePage();
-  setQuerySaveTestHookForTest(() => chmod(file, 0o644));
+  setQuerySaveTestHookForTest(() => allowRead(file));
   const target = path.join(ctx.dir, "wiki/queries/explain-alpha.md");
   await mkdir(target);
-  await expect(createWiki({ root: ctx.dir }).query("Explain alpha", { save: true }))
-    .rejects.toMatchObject({ code: "EISDIR" });
+  await expectRenameOverDirectoryRefused(createWiki({ root: ctx.dir }).query("Explain alpha", { save: true }), target);
   expect(callClaude).toHaveBeenCalledTimes(2);
   await expect(readFile(path.join(ctx.dir, "log.md"))).rejects.toMatchObject({ code: "ENOENT" });
 });

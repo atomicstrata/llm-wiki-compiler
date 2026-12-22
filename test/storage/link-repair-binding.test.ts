@@ -46,7 +46,7 @@ import type { LegacyLocalReads } from "../../src/storage/legacy-local-reads.js";
 import { CANDIDATES_DIR, CONCEPTS_DIR, QUERIES_DIR } from "../../src/utils/constants.js";
 import * as output from "../../src/utils/output.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, pageScanOf, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, mintOnceThenRemove, pageScanOf, slashed, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "link-repair-";
@@ -136,7 +136,7 @@ function passOver(copy: Copy, replaced: Replaced = () => ({})): Pass {
   const pages: LegacyLocalReads = {
     listNames: (relDir) => scan(relDir).listNames(),
     readConfinedPage: (relDir, slug) => scan(relDir).readPage(slug),
-    statNoFollow: async (rel) => { log.push(`stat ${rel}`); if (!copy.files.has(rel)) throw enoent(); return "file"; },
+    statNoFollow: async (rel) => { log.push(`stat ${rel}`); if (!copy.files.has(slashed(rel))) throw enoent(); return "file"; },
     readText: unasked("readText"), exists: unasked("exists"), realDirectory: unasked("realDirectory"),
     readConfinedFile: unasked("readConfinedFile"), locate: unasked("locate"),
   };

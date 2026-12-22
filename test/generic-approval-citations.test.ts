@@ -4,7 +4,8 @@
  */
 import { expect, it, vi } from "bun:test";
 import { mocked } from "./mocked.js";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import approve from "../src/commands/review-approve.js";
 import { usePublicationRoot, generic, candidateBytes, retained, expectApprovalRefused } from "./fixtures/publication-review.js";
@@ -63,11 +64,16 @@ it("refuses a broken citation when a corrupted record names an unknown target di
 
 it("warns and preserves generic approval when the new check is unavailable", async () => {
   const candidate = await generic(root.dir, "imported", "[[Missing]]", true);
-  await chmod(path.join(root.dir, "wiki/concepts/alpha.md"), 0o000);
-  await approve(candidate.id);
-  expect(process.exitCode).toBe(0);
-  expect(await readFile(path.join(root.dir, "wiki/queries/imported.md"), "utf8")).toBe(candidate.body);
-  expect(mocked(console.log).mock.calls.flat().join(" ")).toContain("citation check unavailable");
+  const alpha = path.join(root.dir, "wiki/concepts/alpha.md");
+  await denyRead(alpha);
+  try {
+    await approve(candidate.id);
+    expect(process.exitCode).toBe(0);
+    expect(await readFile(path.join(root.dir, "wiki/queries/imported.md"), "utf8")).toBe(candidate.body);
+    expect(mocked(console.log).mock.calls.flat().join(" ")).toContain("citation check unavailable");
+  } finally {
+    await allowRead(alpha);
+  }
 });
 
 it("leaves typed candidates on their existing policy despite broken default wikilinks", async () => {

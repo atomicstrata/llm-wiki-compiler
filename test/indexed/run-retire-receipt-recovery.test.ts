@@ -41,6 +41,7 @@ import { serializeAnyScaleRecord } from "../../src/scale/record-v2-schema.js";
 import { runWithLockedMetadataReads } from "../../src/segments/reader-lease.js";
 import { newScratchBatchRun } from "../batch/scratch-run.js";
 import { copyProjectTemplate, privateRoots, withOwnPidOwnerSeam as withOwnerSeam } from "../fixtures/scoped-test-roots.js";
+import { wrongPrivateMode } from "../fixtures/private-mode.js";
 
 /** Durable commits on the test volume. */
 const CASE_TIMEOUT_MS = 120_000;
@@ -168,7 +169,7 @@ function arrayToken(bytes: string): string {
 type Layout = (root: string) => Promise<void>;
 const REFUSED: readonly (readonly [string, Layout])[] = [
   ["a truncated W", async (root) => plantReceipt(root, stores[0]!, "W", (await receiptBytes(root, stores[0]!)).slice(0, 60))],
-  ["a wrong-mode R", async (root) => plantReceipt(root, stores[0]!, "R", await receiptBytes(root, stores[0]!), 0o644)],
+  ["a wrong-mode R", async (root) => plantReceipt(root, stores[0]!, "R", await receiptBytes(root, stores[0]!), wrongPrivateMode(0o644))],
   ["an R whose token is a one-element array", async (root) => plantReceipt(root, stores[0]!, "R", arrayToken(await receiptBytes(root, stores[0]!)))],
   ["another project's R", async (root) => plantReceipt(root, stores[0]!, "R", await receiptBytes(root, stores[0]!, { rootDigest: "f".repeat(64) }))],
   ["an R whose store changed", async (root) => { await plantReceipt(root, stores[0]!, "R", await receiptBytes(root, stores[0]!)); await appendFile(path.join(root, ".llmwiki/indexed", stores[0]!, "manifest.json"), "\n"); }],

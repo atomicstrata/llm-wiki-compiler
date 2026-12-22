@@ -30,6 +30,7 @@ import { runCLI } from "./fixtures/run-cli.js";
 import { connectMcpClient } from "./fixtures/mcp-test-env.js";
 import { buildServer, callTool } from "./fixtures/mcp-test-server.js";
 import { assertGolden } from "./parity/golden.js";
+import { tokenizeRoot } from "./parity/root-tokens.js";
 
 /** Every deterministic, no-LLM surface the profile refactor must reproduce. */
 const DETERMINISTIC_SURFACES = [
@@ -83,13 +84,13 @@ function rootVariants(): string[] {
 /**
  * Deep-rewrite every string in `value` that mentions the temp `root` so the
  * absolute path becomes the stable token `<ROOT>`. Keeps the informative
- * relative tail of paths like lint `file`, viewer `filePath`, export `path`.
+ * relative tail of paths like lint `file`, viewer `filePath`, export `path`. On
+ * Windows the tail that follows the root is respelled with slashes (and only
+ * that tail), so the goldens recorded with `/` still compare; see `root-tokens.ts`.
  */
 function replaceRoot(value: unknown): unknown {
   if (typeof value === "string") {
-    let out = value;
-    for (const variant of rootVariants()) out = out.split(variant).join("<ROOT>");
-    return out;
+    return tokenizeRoot(value, rootVariants(), path.sep === "\\");
   }
   if (Array.isArray(value)) return value.map(replaceRoot);
   if (value !== null && typeof value === "object") {
@@ -110,9 +111,7 @@ function capture(name: string, value: unknown, opts?: Parameters<typeof assertGo
 function normalizeCliText(text: string): string {
   // eslint-disable-next-line no-control-regex
   const noAnsi = text.replace(/\[[0-9;]*m/g, "");
-  let out = noAnsi;
-  for (const variant of rootVariants()) out = out.split(variant).join("<ROOT>");
-  return out;
+  return tokenizeRoot(noAnsi, rootVariants(), path.sep === "\\");
 }
 
 /**

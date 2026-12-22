@@ -39,6 +39,7 @@
  * no links and confine nothing.
  */
 
+import path from "node:path";
 import { beforeAll, beforeEach, afterAll, describe, expect, it, vi, setSystemTime } from "bun:test";
 import { mocked } from "../mocked.js";
 import { restoreEnv, stubEnv } from "../stubs.js";
@@ -50,7 +51,7 @@ import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 import { evaluateCitationSupport, evaluateCitationSupportFrom, type CitationJudgeCacheFiles, type CitationSupportSources } from "../../src/eval/citation-support.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
 import type { CitationJudgement, CitationSupportResult } from "../../src/eval/types.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import type { SourceFileReads } from "../../src/eval/source-path.js";
 import { tempRootTracker } from "../temp-roots.js";
 
@@ -58,7 +59,8 @@ const PREFIX = "citation-support-";
 const EVAL_DIR = ".llmwiki/eval";
 const CACHE = `${EVAL_DIR}/citation-cache.jsonl`;
 const AT = "2026-03-04T05:06:07.000Z";
-const MEMORY_ROOT = "/memory-project";
+// A fully native absolute root: the resolver checks containment on resolved paths, which a drive-less slash literal is not on Windows.
+const MEMORY_ROOT = path.resolve("/memory-project");
 const DEFAULT_SAMPLE_SIZE = 20;
 const page = (...paragraphs: string[]): string => `---\ntitle: T\n---\n\n${paragraphs.join("\n\n")}\n`;
 const claim = (n: number): string => `Claim ${n}. ^[src.md:${n}-${n}]`;
@@ -135,27 +137,27 @@ mintOnceThenRemove(tracker, async () => {
 
 /** The resolver's facts and the whole-text read over a copy with no links: a held path resolves to itself, anything else rejects. */
 function sourceReadsOver(copy: Copy): SourceFileReads {
-  const held = (location: string): string => location.slice(MEMORY_ROOT.length + 1);
+  const held = (location: string): string => slashed(location.slice(MEMORY_ROOT.length + 1)); // the copy is keyed with slashes
   return {
     locations: {
-      sourcesDir: `${MEMORY_ROOT}/sources`,
+      sourcesDir: path.join(MEMORY_ROOT, "sources"),
       realPath: async (location) => (copy.files.has(held(location)) || copy.listings.has(held(location)) ? location : Promise.reject(enoent())),
     },
     readText: async (location) => { log.push(`source ${held(location)}`); return heldText(copy, held(location)); },
   };
 }
 
-/** The cache file over a map of texts, every call logged. A removal is never asked. */
+/** The cache file over a map of texts keyed (and logged) with slashes; the judge joins its path natively. A removal is never asked. */
 function cacheFilesOver(texts: Map<string, string>): CitationJudgeCacheFiles {
   const noted = <Value>(call: string, value: Value): Value => { log.push(call); return value; };
   return {
     reads: {
-      existsSync: (rel) => noted(`exists ${rel}`, texts.has(rel)),
-      readText: async (rel) => noted(`read ${rel}`, texts.get(rel)) ?? Promise.reject(enoent()),
+      existsSync: (rel) => noted(`exists ${slashed(rel)}`, texts.has(slashed(rel))),
+      readText: async (rel) => noted(`read ${slashed(rel)}`, texts.get(slashed(rel))) ?? Promise.reject(enoent()),
     },
     writes: {
-      makeDirectoryTree: async (relDir) => { log.push(`mkdir ${relDir}`); },
-      appendText: async (rel, text) => { texts.set(rel, noted(`append ${rel}`, (texts.get(rel) ?? "") + text)); },
+      makeDirectoryTree: async (relDir) => { log.push(`mkdir ${slashed(relDir)}`); },
+      appendText: async (rel, text) => { texts.set(slashed(rel), noted(`append ${slashed(rel)}`, (texts.get(slashed(rel)) ?? "") + text)); },
       removeFile: unasked("writes.removeFile"),
     },
   };

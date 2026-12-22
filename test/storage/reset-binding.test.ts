@@ -39,9 +39,15 @@ import * as lock from "../../src/utils/lock.js";
 import * as output from "../../src/utils/output.js";
 import * as pathConfine from "../../src/utils/path-confine.js";
 import { tempRootTracker } from "../temp-roots.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 const tracker = tempRootTracker();
 const MEM = path.resolve("/memory/project");
+/** The state path's memory roots, as native absolute paths: the body compares resolved paths, so a slash literal is not "inside" a Windows root. */
+const REAL_ROOT = path.resolve("/memory/real");
+const REAL_LLMWIKI = path.join(REAL_ROOT, ".llmwiki");
+const ELSEWHERE_LLMWIKI = path.resolve("/memory/elsewhere/.llmwiki");
+const CONFINED_DIR = path.resolve("/memory/confined");
 /** The files of the one layout both the real project and the memory tree hold. */
 const FILES = [
   path.join("wiki", "concepts", "alpha.md"), path.join("wiki", "top.md"), path.join("raw", "source.txt"), "log.md",
@@ -92,12 +98,12 @@ function memoryPlanReads(log: string[], files: readonly string[], escapes: Recor
   return {
     realRoot: async () => { log.push("root"); return MEM; },
     realPathOf: async (relative) => {
-      log.push(`real ${relative}`);
+      log.push(`real ${portableMemoryPath(relative)}`);
       const target = path.join(MEM, relative);
       return escapes[relative] ?? (real.some((file) => under(file, target)) ? target : null);
     },
     filesUnder: async (target) => {
-      log.push(`files ${path.relative(MEM, target)}`);
+      log.push(`files ${portableMemoryPath(path.relative(MEM, target))}`);
       return real.filter((file) => under(file, target)).map((file) => path.relative(MEM, file)).reverse();
     },
   };
@@ -110,13 +116,13 @@ const fault = (code: string): NodeJS.ErrnoException => Object.assign(new Error(c
 function memoryLeaves(log: string[], looks: Record<string, string> = {}, unlinks: Record<string, string> = {}): ResetDeleteLeaves {
   return {
     kindNoFollow: async (relative) => {
-      log.push(`look ${relative}`);
+      log.push(`look ${portableMemoryPath(relative)}`);
       const code = looks[relative];
       if (code !== undefined) throw fault(code);
       return "file";
     },
     unlinkConfined: async (relative) => {
-      log.push(`unlink ${relative}`);
+      log.push(`unlink ${portableMemoryPath(relative)}`);
       const code = unlinks[relative];
       if (code !== undefined) throw fault(code);
     },
@@ -132,13 +138,13 @@ function memorySteps(log: string[], world: StateWorld = {}): StateResetSteps {
     statePresent: () => { log.push("present"); return world.state ?? true; },
     realLlmwikiDir: async () => {
       log.push("dir");
-      return world.dir === "absent" ? null : world.dir === "escape" ? "/memory/elsewhere/.llmwiki" : "/memory/real/.llmwiki";
+      return world.dir === "absent" ? null : world.dir === "escape" ? ELSEWHERE_LLMWIKI : REAL_LLMWIKI;
     },
-    realRoot: async () => { log.push("root"); return "/memory/real"; },
+    realRoot: async () => { log.push("root"); return REAL_ROOT; },
     acquireLock: async () => { log.push("lock"); return world.locked !== true; },
     releaseLock: async () => { log.push("release"); },
     exists: (location) => { log.push(`exists ${location}`); return world.state ?? true; },
-    confineUnderRoot: async (location) => { log.push(`confine ${location}`); return `/memory/confined/${path.basename(location)}`; },
+    confineUnderRoot: async (location) => { log.push(`confine ${location}`); return path.join(CONFINED_DIR, path.basename(location)); },
     kindNoFollow: async (location) => {
       log.push(`look ${location}`);
       if (world.bak === undefined || world.bak instanceof Error) throw world.bak ?? fault("ENOENT");
@@ -265,8 +271,8 @@ function registerTheStateResetAs1(): void {
  */
 function registerTheStateResetAs2(): void {
   it("S4 moves the raw state over an absent or regular backup, and a faulted look counts as absent", async () => {
-    const STATE = path.join("/memory/real/.llmwiki", path.basename(STATE_FILE));
-    const CONFINED = `/memory/confined/${path.basename(STATE_FILE)}`;
+    const STATE = path.join(REAL_LLMWIKI, path.basename(STATE_FILE));
+    const CONFINED = path.join(CONFINED_DIR, path.basename(STATE_FILE));
     for (const bak of [undefined, "file", fault("EACCES")]) {
       const log: string[] = [];
       await resetStateFileWith(memorySteps(log, { bak }));

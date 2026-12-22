@@ -21,7 +21,8 @@
 
 import { appendFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach } from "bun:test";
+import { afterAll, afterEach, beforeEach } from "bun:test";
+import { disposeCompiledLauncher } from "./fixtures/fake-codex-launcher.js";
 
 process.env.TZ ||= "UTC";
 
@@ -34,3 +35,6 @@ if (traceDir) {
 afterEach(() => {
   process.exitCode = 0;
 });
+
+// The compiled fake-Codex launcher (Windows) is built once per test file and removed with it.
+afterAll(disposeCompiledLauncher);

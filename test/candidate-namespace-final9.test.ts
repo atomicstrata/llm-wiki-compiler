@@ -5,7 +5,7 @@
  * atomic publication still refuses a symlinked immediate parent.
  */
 
-import { chmod, lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import {
@@ -24,6 +24,7 @@ import { CandidateCustodyUnavailableError } from "../src/compiler/candidate-cust
 import { readCandidateEntryForMutation } from "../src/compiler/candidate-read.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { CandidatePublicationUnavailableError } from "../src/compiler/candidate-publication.js";
+import { allowListing, allowRead, denyDirectoryAccess, denyRead } from "./fixtures/platform-file-errors.js";
 
 const root = useTempRoot();
 
@@ -50,19 +51,32 @@ async function plantInProjectAlias(id = "planted"): Promise<string> {
   return path.join(alternate, `${id}.json`);
 }
 
-/** Run one assertion while the real pending namespace is unreadable. */
+/**
+ * Run one assertion while the real pending namespace is unreadable. POSIX denies the whole directory (`chmod 000`
+ * also withholds traversal). A Windows ACL cannot withhold traversal that way, so there the listing is denied and
+ * the candidate's own file is denied a read as well; each denial is proven by a real failing call and undone.
+ */
 async function withUnreadablePending(
   assertion: (candidateId: string) => Promise<void>,
 ): Promise<string> {
   const candidate = await writeCandidate(root.dir, draft());
   const dir = path.join(root.dir, ".llmwiki", "candidates");
-  await chmod(dir, 0o000);
+  const file = path.join(dir, `${candidate.id}.json`);
+  const mode = (await lstat(file)).mode & 0o777;
+  if (process.platform === "win32") await denyRead(file);
+  try {
+    await denyDirectoryAccess(dir);
+  } catch (error) {
+    await allowRead(file, mode);
+    throw error;
+  }
   try {
     await assertion(candidate.id);
   } finally {
-    await chmod(dir, 0o700);
+    await allowListing(dir);
+    if (process.platform === "win32") await allowRead(file, mode);
   }
-  return path.join(dir, `${candidate.id}.json`);
+  return file;
 }
 
 describe("Confined candidate namespaces", () => {

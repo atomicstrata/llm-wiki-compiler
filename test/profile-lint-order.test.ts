@@ -6,6 +6,7 @@ import { expect, it } from "bun:test";
 import { mkdir, writeFile, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { lint } from "../src/linter/index.js";
+import { tokenizeRoot } from "./parity/root-tokens.js";
 import { useLintTempRoot } from "./fixtures/lint-temp-root.js";
 import { buildParityCorpus } from "./fixtures/parity-corpus.js";
 import { researchArtifactPreconditionProfile } from "./fixtures/artifact-precondition-profiles.js";
@@ -33,7 +34,7 @@ it("preserves the exact default flat golden", async () => {
   const root = await realpath(env.dir);
   await buildParityCorpus(root);
   const expected = JSON.parse(await readFile(new URL("./parity/__golden__/sdk.lint.json", import.meta.url), "utf8"));
-  expect(JSON.parse(JSON.stringify(await lint(root)).replaceAll(root, "<ROOT>"))).toEqual(expected);
+  expect(JSON.parse(tokenizeRoot(JSON.stringify(await lint(root)), [root], path.sep === "\\"))).toEqual(expected);
 });
 
 it("preserves ordered structure, content, lifecycle, relation, event and artifact findings", async () => {
@@ -45,6 +46,6 @@ it("preserves ordered structure, content, lifecycle, relation, event and artifac
   for (const kind of ["relation", "event"]) {
     await writeFile(path.join(root, `wiki/graph/${kind}s.jsonl`), `{"kind":"${kind}-store-header","schemaVersion":99}\n`);
   }
-  const found = JSON.parse(JSON.stringify((await lint(root)).results).replaceAll(root, "<ROOT>"));
+  const found = JSON.parse(tokenizeRoot(JSON.stringify((await lint(root)).results), [root], path.sep === "\\"));
   expect(found).toEqual(EXPECTED_PROFILE);
 });

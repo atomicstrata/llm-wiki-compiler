@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, link, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { isPrivateMode } from "../fixtures/private-mode.js";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { mintBundleId, mintOperationRunId, mutationId } from "../../src/operation-bundles/ids.js";
@@ -68,7 +69,7 @@ describe("operation key epoch", () => {
     await expect(createOperationKeyForEmptyEpochLocked(root, { ...EMPTY_INVENTORY, orphans: { count: 1, bytes: 0, health: "ok" } })).rejects.toThrow(/empty epoch/);
     const created = await createOperationKeyForEmptyEpochLocked(root, EMPTY_INVENTORY);
     const keyFile = path.join(root, ".llmwiki", "operation-bundles.runkey");
-    expect((await stat(keyFile)).mode & 0o777).toBe(0o600);
+    expect(isPrivateMode((await stat(keyFile)).mode)).toBe(true);
     const stored = Buffer.from(await readFile(keyFile, "utf8"), "base64");
     expect(stored).toHaveLength(32);
     expect(created.key).toEqual(stored);
@@ -164,8 +165,13 @@ describe("operation key epoch", () => {
     expect(firstResult.status).toBe("fulfilled");
     expect(secondResult).toMatchObject({ status: "rejected", reason: { message: expect.stringMatching(/collision/) } });
     const keyFile = path.join(root, ".llmwiki", "operation-bundles.runkey");
+    // POSIX: an over-permissive key (0644) is unreadable. Windows has no permission bits to be too permissive with
+    // (the key health policy there checks owner and links only; ACLs are not inspected), so the same chmod leaves
+    // the key healthy and the honest expectation is that it still reads.
     await chmod(keyFile, 0o644);
-    expect(await readOperationKey(root)).toEqual({ status: "unavailable" });
+    const read = await readOperationKey(root);
+    if (process.platform === "win32") expect(read).toMatchObject({ status: "ok" });
+    else expect(read).toEqual({ status: "unavailable" });
   });
 });
 
@@ -190,7 +196,7 @@ describe("operation run durable store", () => {
     const { binding, input, paths } = await runFixture();
     const written = await createOperationRunLocked(root, input);
     expect(written.integrity).toMatch(/^[0-9a-f]{64}$/);
-    expect((await stat(paths.runFile(binding.runId))).mode & 0o777).toBe(0o600);
+    expect(isPrivateMode((await stat(paths.runFile(binding.runId))).mode)).toBe(true);
     await expect(readOperationRun(root, binding)).resolves.toMatchObject({ status: "ok", run: { runId: binding.runId } });
     expect(await readdir(paths.runsRoot)).toEqual([`${binding.runId}.json`]);
   });

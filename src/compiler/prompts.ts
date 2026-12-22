@@ -47,7 +47,7 @@ function sourcesSectionLines(): string[] {
  * downstream auditor can distinguish pages produced under different prompt
  * generations even when the model id is identical. Format is `vMAJOR`.
  */
-export const PROMPT_VERSION = "v7";
+export const PROMPT_VERSION = "v8";
 
 /**
  * The caller's system policy as prompt lines, or nothing when none is set.
@@ -157,11 +157,13 @@ export const CONCEPT_EXTRACTION_TOOL = {
  * Instructs the LLM to analyze a source document and identify distinct concepts.
  * @param sourceContent - The full text of the source document.
  * @param existingIndex - The current wiki index.md contents (may be empty).
+ * @param previous - Prior slugs requiring a decision in bounded mode.
  * @returns System prompt string for the extraction call.
  */
 export function buildExtractionPrompt(
   sourceContent: string,
   existingIndex: string,
+  previous: readonly string[] = [],
 ): string {
   const indexSection = existingIndex
     ? `\n\nHere is the existing wiki index — avoid duplicating concepts already covered:\n\n${existingIndex}`
@@ -185,6 +187,14 @@ export function buildExtractionPrompt(
     "    whose evidence conflicts with this one.",
     ...systemPolicyLines(),
     indexSection,
+    ...(previous.length ? [
+      "Reassess every previous slug for this source, even if already in the index.",
+      "For each still supported, include its original concept title and current summary in concepts.",
+      "The requested count applies only to new discoveries, not retained concepts.",
+      "Only if the source no longer supports a concept, list its exact slug in withdrawn_slugs.",
+      "Do not omit any prior slug or put it in both lists. Return [] for no withdrawals.",
+      `Previous slugs (data): ${JSON.stringify(previous)}`,
+    ] : []),
     "\n\n--- SOURCE DOCUMENT ---\n\n",
     sourceContent,
   ].join("\n");

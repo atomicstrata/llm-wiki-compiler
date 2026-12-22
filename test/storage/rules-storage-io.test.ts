@@ -80,7 +80,8 @@ async function linkedRoot(): Promise<{ link: string; real: string }> {
   const link = path.join(root(), "linked-root");
   await mkdir(real);
   await symlink(real, link);
-  expect(await realpath(link)).toBe(real);
+  // Both sides resolved: on Windows the temp root keeps its short (8.3) spelling while realpath answers the long one.
+  expect(await realpath(link)).toBe(await realpath(real));
   expect(link).not.toBe(real);
   return { link, real };
 }

@@ -7,7 +7,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
-  chmod,
   mkdir,
   readFile,
   rename,
@@ -16,6 +15,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { describe, expect, it, vi } from "bun:test";
 import { archivePath, candidatePath } from "../../src/compiler/candidate-paths.js";
@@ -128,11 +128,17 @@ describe("Final6 connector candidate custody", () => {
   it("refuses an unreadable source before any archive move", async () => {
     await plantConnectorCandidate(root.dir, FILE_ID);
     const entries = await selectFixture();
-    await chmod(await candidatePath(root.dir, FILE_ID), 0o000);
+    const source = await candidatePath(root.dir, FILE_ID);
+    await denyRead(source); // only reading is denied: the source is still a regular file that can be listed and statted
     const move = vi.fn(async () => true);
     const mover: CandidateMovePort = { move };
 
-    const result = await archiveCandidatesWithUndo(root.dir, entries, mover);
+    let result: Awaited<ReturnType<typeof archiveCandidatesWithUndo>>;
+    try {
+      result = await archiveCandidatesWithUndo(root.dir, entries, mover);
+    } finally {
+      await allowRead(source);
+    }
 
     expect(result).toEqual({ kind: "recovery-required", candidateIds: [FILE_ID] });
     expect(move).not.toHaveBeenCalled();

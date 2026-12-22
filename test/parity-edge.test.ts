@@ -26,6 +26,7 @@ import os from "node:os";
 import { collectRawWikiPages, scanEntityDir, type RawWikiPage } from "../src/wiki/collect.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../src/utils/constants.js";
 import { assertGolden } from "./parity/golden.js";
+import { tokenizeRoot } from "./parity/root-tokens.js";
 
 /** Number of files written into the bulk directory to exercise readdir order. */
 const BULK_FILE_COUNT = 25;
@@ -87,11 +88,9 @@ function sortPages(pages: RawWikiPage[]): RawWikiPage[] {
  */
 function stripRoots(pages: RawWikiPage[]): RawWikiPage[] {
   const variants = [...new Set([root, realRoot].filter(Boolean))].sort((a, b) => b.length - a.length);
-  return pages.map((page) => {
-    let filePath = page.filePath;
-    for (const variant of variants) filePath = filePath.split(variant).join("<ROOT>");
-    return { ...page, filePath };
-  });
+  // tokenizeRoot also respells the path tail after the root with `/` where the host separator is a backslash, so the
+  // golden recorded on POSIX (`<ROOT>/wiki/concepts/bulk-00.md`) compares equal on Windows; only `filePath` is touched.
+  return pages.map((page) => ({ ...page, filePath: tokenizeRoot(page.filePath, variants, path.sep === "\\") }));
 }
 
 describe("collector edge-input golden", () => {

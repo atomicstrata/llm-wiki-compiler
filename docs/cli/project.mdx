@@ -52,6 +52,26 @@ The CLI sets protocol headers itself. `project scoped` serves registered local d
 
 `portable-detached/2` types and constants are published as a contract only. No detached-compile runtime ships in this release.
 
+## Resolving a parked operation
+
+An operation that could not finish or roll back cleanly stays parked. Check its state with `llmwiki project status <operation> --project <ref>`. To request recovery, choose a decision and supply a reason. You need the `operation.resolve` permission.
+
+```bash
+llmwiki project resolve <operation> --project <ref> --decision retry-recovery --reason "retry after restart"
+```
+
+| `--decision` | What it does |
+|---|---|
+| `retry-recovery` | Run recovery again, then report the operation's status. The operation can remain parked. |
+| `roll-back-own-writes` | Restore the files the operation wrote. Allowed only when every target still holds the operation's own bytes or its retained pre-image, and every pre-image verifies. |
+| `accept-external-bytes` | Record the operation as `abandoned`, keeping the bytes now on disk. Allowed only when rollback cannot safely complete and every target file can be read. It overwrites nothing. |
+
+For `roll-back-own-writes` and `accept-external-bytes`, llmwiki checks each target twice. The exact bytes must match across both checks, or the file must be absent both times. If a target changes, llmwiki returns `targets_changed` without writing or closing the operation. If a file is unreadable, make it readable before trying to accept external bytes.
+
+These two decisions return `not_parked` if the operation is no longer parked and `decision_not_allowed` if the target state rules out your choice. On success, llmwiki closes the operation and records the outcome with your reason.
+
+These checks narrow, but cannot close, the window against a program that edits project files without cooperating with llmwiki. A change made after the final read is not detected, and a rollback may overwrite it.
+
 ## Limits
 
 - The path is experimental and its interfaces may change between releases.

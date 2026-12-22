@@ -3,7 +3,7 @@
  * @description Exact static-tree enumeration with retained inode and ctime
  * guards that remain live through the publisher verification verdict.
  */
-import type { BigIntStats, Stats } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import { opendir, realpath, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { openConfinedLeaf } from "../../../utils/confined-read.js";
@@ -17,7 +17,7 @@ import {
 
 type DirectoryMutationGuard = {
   handle: FileHandle;
-  info: Stats;
+  info: BigIntStats;
   path: string;
   ctimeNs: bigint;
   /**
@@ -31,7 +31,7 @@ type DirectoryMutationGuard = {
    */
   tracksCtime: boolean;
 };
-type AnchoredDirectory = { handle: FileHandle; info: Stats; ctimeNs: bigint };
+type AnchoredDirectory = { handle: FileHandle; info: BigIntStats; ctimeNs: bigint };
 type HeldDirectoryGuard = {
   directory: string;
   anchor: AnchoredDirectory;
@@ -209,13 +209,13 @@ async function openDirectoryMutationGuard(
   const handle = await openDirectoryNoFollow(parentPath).catch(() => null);
   if (!handle) throw new Error(`${label} parent cannot be anchored for enumeration`);
   try {
-    const [info, precise] = await Promise.all([handle.stat(), handle.stat({ bigint: true })]);
-    if (!info.isDirectory() || !precise.isDirectory()) {
+    const info = await handle.stat({ bigint: true });
+    if (!info.isDirectory()) {
       throw new Error(`${label} parent cannot be anchored for enumeration`);
     }
     await assertPathMatchesHandle(parentPath, info, `${label} parent`);
     const tracksCtime = isInsideDistribution(paths, parentPath);
-    return { handle, info, path: parentPath, ctimeNs: precise.ctimeNs, tracksCtime };
+    return { handle, info, path: parentPath, ctimeNs: info.ctimeNs, tracksCtime };
   } catch (error) {
     await handle.close().catch(() => {});
     throw error;
@@ -243,15 +243,12 @@ async function openAnchoredDirectory(
   await assertRootBound(paths);
   const handle = await openDirectoryNoFollow(directory).catch(() => null);
   if (!handle) throw new Error(`${label} must be a non-symlink directory`);
-  const [info, precise] = await Promise.all([
-    handle.stat().catch(() => null),
-    handle.stat({ bigint: true }).catch(() => null),
-  ]);
-  if (!info?.isDirectory() || !precise?.isDirectory()) {
+  const info = await handle.stat({ bigint: true }).catch(() => null);
+  if (!info?.isDirectory()) {
     await handle.close().catch(() => {});
     throw new Error(`${label} must be a non-symlink directory`);
   }
-  return bindAnchoredDirectory(paths, directory, label, handle, info, precise.ctimeNs);
+  return bindAnchoredDirectory(paths, directory, label, handle, info, info.ctimeNs);
 }
 
 async function bindAnchoredDirectory(
@@ -259,7 +256,7 @@ async function bindAnchoredDirectory(
   directory: string,
   label: string,
   handle: FileHandle,
-  info: Stats,
+  info: BigIntStats,
   ctimeNs: bigint,
 ): Promise<AnchoredDirectory> {
   const canonical = await realpath(directory).catch(() => null);

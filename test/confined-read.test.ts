@@ -8,7 +8,8 @@
  */
 
 import { describe, it, expect } from "bun:test";
-import { writeFile, symlink, rename, realpath, chmod } from "fs/promises";
+import { writeFile, symlink, rename, realpath } from "fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "path";
 import { makeTempRoot } from "./fixtures/temp-root.js";
 import { makeOutsideDir } from "./fixtures/outside-dir.js";
@@ -117,13 +118,14 @@ describe("readConfinedPageOutcome — discriminated absence vs I/O fault", () =>
     const leaf = path.join(root, "wiki/concepts/a.md");
     await writeFile(leaf, "blocked");
     const { dir, real } = await captured(root, "a.md");
-    await chmod(leaf, 0o000);
+    await denyRead(leaf); // a regular file: chmod 000 on POSIX, a real read-data ACL deny on Windows
     try {
       const out = await readConfinedPageOutcome(real, dir);
       expect(out.kind).toBe("unreadable");
-      expect(out.kind === "unreadable" && out.cause.code).toBe("EACCES");
+      // POSIX reports EACCES; Windows reports an access-denied open as EPERM (libuv maps ERROR_ACCESS_DENIED to it).
+      expect(out.kind === "unreadable" && out.cause.code).toBe(process.platform === "win32" ? "EPERM" : "EACCES");
     } finally {
-      await chmod(leaf, 0o644);
+      await allowRead(leaf);
     }
   });
 });

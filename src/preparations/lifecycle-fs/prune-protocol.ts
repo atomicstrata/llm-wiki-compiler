@@ -30,6 +30,7 @@ import {
   type PruneReceiptV1,
 } from "../receipts.js";
 import { lifecycleStagedDeleteName } from "../paths.js";
+import { namesOneRegularFile } from "../../utils/same-file.js";
 import {
   assertPreparationLifecycleNamespaceCurrent,
   openPreparationLifecycleNamespace,
@@ -174,7 +175,7 @@ async function openPruneStaging(
  * Locate a planned leaf across source and staging. The create-only link commit
  * briefly permits both names to hold the same inode; different objects conflict.
  */
-async function classifyDeleteEnds(
+export async function classifyDeleteEnds(
   source: string,
   staging: string,
   logicalPath: string,
@@ -193,8 +194,8 @@ async function classifyDeleteEnds(
       stagingPresent: stagingLeaf.kind,
     };
   }
-  if (sourceLeaf.stats.dev !== stagingLeaf.stats.dev ||
-      sourceLeaf.stats.ino !== stagingLeaf.stats.ino) {
+  // EXACT identity (bigint): Number ids round on NTFS, and the next line unlinks the staging name.
+  if (!(await namesOneRegularFile(source, staging))) {
     throw new Error(
       `prune target present at both its source and staging slot: ${logicalPath}`,
     );

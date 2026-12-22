@@ -181,6 +181,7 @@ export const EXPECTED_MODULE_ROLES = [
   "src/utils/run-history-projection.ts :: shared-primitive",
   "src/utils/run-store-io.ts :: shared-primitive",
   "src/utils/runtime-capture.ts :: shared-primitive",
+  "src/utils/same-file.ts :: shared-primitive",
   "src/utils/scanned-leaf-bytes.ts :: shared-primitive",
   "src/utils/shared-read-window.ts :: shared-primitive",
   "src/utils/stream-digest.ts :: shared-primitive",

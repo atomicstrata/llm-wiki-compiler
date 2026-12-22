@@ -19,11 +19,14 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { acquireLock, releaseLock } from "../src/utils/lock.js";
 import { LLMWIKI_DIR } from "../src/utils/constants.js";
 import { psLstart } from "./fixtures/ps-lstart.js";
+import { startIdleChild } from "./fixtures/idle-child.js";
+
+/** Windows records and compares no start identity (lock-owner.ts), so its leaves carry the pid alone. */
+const NO_IDENTITY_PLATFORM = process.platform === "win32";
 
 /** The pre-fix leaf shape: a live pid plus a HUMAN-READABLE rendered start time. */
 const LEGACY_RENDERING = "Thu Jul 23 11:16:28 2026";
@@ -35,9 +38,8 @@ let livePid = 0;
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "llmwiki-identity-consumer-"));
   await mkdir(path.join(root, LLMWIKI_DIR), { recursive: true });
-  child = spawn("sleep", ["120"], { stdio: "ignore" });
+  child = await startIdleChild();
   livePid = child.pid ?? 0;
-  await new Promise((resolve) => setTimeout(resolve, 100));
   // The holder must be genuinely live and genuinely foreign, or "the lock was not
   // stolen" is true for a reason that has nothing to do with the fix.
   expect(livePid).toBeGreaterThan(0);
@@ -56,7 +58,9 @@ async function leaf(): Promise<string | null> {
 
 /** Plant a lock leaf naming a LIVE holder in the pre-fix identity format. */
 async function plantLegacyHeldLock(): Promise<string> {
-  const startTime = await psLstart(livePid);
+  // No `ps` exists to render a live pid's start time on Windows; the legacy rendering stands in for what an old
+  // build wrote there, and the holder is still live and must still not be stolen.
+  const startTime = NO_IDENTITY_PLATFORM ? LEGACY_RENDERING : await psLstart(livePid);
   const content = JSON.stringify({ pid: livePid, startTime });
   await writeFile(path.join(root, LLMWIKI_DIR, "lock"), content, "utf-8");
   return content;
@@ -84,7 +88,7 @@ describe("consumer 1: project-lock reclamation", () => {
     // It took the lock and wrote its own identity in the NEW format.
     const held = await leaf();
     expect(held).toContain(String(process.pid));
-    expect(held).toContain("unix:");
+    if (!NO_IDENTITY_PLATFORM) expect(held).toContain("unix:");
     await releaseLock(root);
   });
 
@@ -92,9 +96,13 @@ describe("consumer 1: project-lock reclamation", () => {
     expect(await acquireLock(root, { quiet: true })).toBe(true);
     const parsed = JSON.parse(await leaf() ?? "{}") as { pid: number; startTime?: string; identity?: string };
     expect(parsed.pid).toBe(process.pid);
-    // VERSIONED, which is the whole reason the migration is detectable at all.
-    expect(parsed.identity).toMatch(/^unix:\d+$/u);
-    expect(parsed.startTime).toBe(await psLstart(process.pid));
+    if (NO_IDENTITY_PLATFORM) {
+      expect([parsed.identity, parsed.startTime]).toEqual([undefined, undefined]);
+    } else {
+      // VERSIONED, which is the whole reason the migration is detectable at all.
+      expect(parsed.identity).toMatch(/^unix:\d+$/u);
+      expect(parsed.startTime).toBe(await psLstart(process.pid));
+    }
     await releaseLock(root);
   });
 });

@@ -19,7 +19,7 @@
  * is exactly the move the frozen-corpus rules forbid.
  */
 
-import { chmod } from "node:fs/promises";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { useTempRoot } from "../fixtures/temp-root.js";
@@ -34,9 +34,14 @@ const AT = "2026-07-20T07:00:00.000Z";
 const AFTER_FLOOR: LifecycleClock = { now: () => new Date("2026-07-01T00:00:00.000Z") };
 
 /** Make the epoch key unreadable, which is the only way to fail the key read. */
-async function blindTheKey(root: string): Promise<void> {
-  await chmod(path.join(root, ".llmwiki", "preparation-runs.runkey"), 0o000);
+async function blindTheKey(root: string): Promise<string> {
+  const key = path.join(root, ".llmwiki", "preparation-runs.runkey");
+  await denyRead(key); // POSIX chmod 000; a real ACL read deny on Windows, proven by a read attempt
+  return key;
 }
+
+/** Give the key back its private 0600 mode (a real ACL removal on Windows). */
+const restoreTheKey = (key: string): Promise<void> => allowRead(key, 0o600);
 
 describe("prune and sweep authority preconditions", () => {
   const root = useTempRoot();
@@ -46,15 +51,18 @@ describe("prune and sweep authority preconditions", () => {
     // successfully and therefore proves nothing about this branch.
     const { binding } = await stagePreparation(root.dir);
     await driveToFailed(root.dir, binding);
-    await blindTheKey(root.dir);
-    await expect(prunePreparationRunLocked(root.dir, {
-      // A FRESH PRUNE OF THIS RUN: no unit is pending, so the gate authorizes with
-      // a null ticket, and the target is DERIVED -- omitting it names a decision
-      // the gate refuses outright.
-      authorization: gateDecision("prune", pruneUnitIdFor(binding.runId)),
-      target: { kind: "run" as const, binding }, actor: LIFECYCLE_ACTOR, at: AT, clock: AFTER_FLOOR,
-    })).rejects.toMatchObject({ code: "key-unavailable" });
-    await chmod(path.join(root.dir, ".llmwiki", "preparation-runs.runkey"), 0o600);
+    const key = await blindTheKey(root.dir);
+    try {
+      await expect(prunePreparationRunLocked(root.dir, {
+        // A FRESH PRUNE OF THIS RUN: no unit is pending, so the gate authorizes with
+        // a null ticket, and the target is DERIVED -- omitting it names a decision
+        // the gate refuses outright.
+        authorization: gateDecision("prune", pruneUnitIdFor(binding.runId)),
+        target: { kind: "run" as const, binding }, actor: LIFECYCLE_ACTOR, at: AT, clock: AFTER_FLOOR,
+      })).rejects.toMatchObject({ code: "key-unavailable" });
+    } finally {
+      await restoreTheKey(key);
+    }
   });
 
   it("sweeps nothing at all when the key cannot classify owners", async () => {
@@ -64,12 +72,15 @@ describe("prune and sweep authority preconditions", () => {
     // caller could not tell an empty project from an unreadable key; a surface
     // reporting the first for the second tells an operator something false.
     await stagePreparation(root.dir);
-    await blindTheKey(root.dir);
-    const swept = await sweepPreparationOrphansLocked(root.dir, {
-      actor: LIFECYCLE_ACTOR, at: AT, authorization: gateDecision("sweep"),
-    });
-    expect(swept.status).toBe("key-unavailable");
-    await chmod(path.join(root.dir, ".llmwiki", "preparation-runs.runkey"), 0o600);
+    const key = await blindTheKey(root.dir);
+    try {
+      const swept = await sweepPreparationOrphansLocked(root.dir, {
+        actor: LIFECYCLE_ACTOR, at: AT, authorization: gateDecision("sweep"),
+      });
+      expect(swept.status).toBe("key-unavailable");
+    } finally {
+      await restoreTheKey(key);
+    }
   });
 
   it("returns the identical completed receipt on a repeated prune instead of re-deleting", async () => {

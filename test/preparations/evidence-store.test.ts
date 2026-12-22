@@ -6,11 +6,11 @@
  * that returns immediately (nonblocking) instead of hanging the reader.
  */
 
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF } from "../fixtures/fifo.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { readPreparationEvidence, writePreparationEvidenceCreateOnly } from "../../src/preparations/evidence-store.js";
 import { preparationPaths } from "../../src/preparations/paths.js";
@@ -55,10 +55,10 @@ describe("preparation evidence store", () => {
     await expect(readPreparationEvidence(root.dir, location, digest(bytes), 1024)).resolves.toEqual({ status: "unavailable" });
   });
 
-  it("returns immediately on a planted FIFO leaf instead of blocking", async () => {
+  it(`returns immediately on a planted ${NON_REGULAR_LEAF} leaf instead of blocking`, async () => {
     const dir = await evidenceDir(root.dir);
     const name = digest(Buffer.from("fifo"));
-    execFileSync("mkfifo", [path.join(dir, name)]);
+    await makeNonRegularLeaf(path.join(dir, name));
     await expect(readPreparationEvidence(root.dir, location, name)).resolves.toEqual({ status: "unavailable" });
   });
 });

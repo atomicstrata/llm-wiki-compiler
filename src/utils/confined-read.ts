@@ -163,15 +163,18 @@ function classifyLeafOpenError(err: unknown): "absent" | "unavailable" {
  * HANDLE'S OWN inode (held open, so never reused), so its size and link count are
  * the handle's, as of this check.
  */
-export async function passesPostOpenChecks(leaf: string, expectedReal: string, canonicalLeaf: string, opened: { dev: number; ino: number }): Promise<Stats | null> {
+export async function passesPostOpenChecks(leaf: string, expectedReal: string, canonicalLeaf: string, opened: { dev: number; ino: number; physicalId: string }): Promise<Stats | null> {
   const parentReal = await realpath(path.dirname(leaf)).catch(() => null);
   if (parentReal !== expectedReal) return null;
   return canonicalLeafOf(canonicalLeaf, opened);
 }
 
-async function canonicalLeafOf(canonicalLeaf: string, opened: { dev: number; ino: number }): Promise<Stats | null> {
+async function canonicalLeafOf(canonicalLeaf: string, opened: { dev: number; ino: number; physicalId: string }): Promise<Stats | null> {
   const canonical = await lstat(canonicalLeaf).catch(() => null);
-  return canonical !== null && canonical.dev === opened.dev && canonical.ino === opened.ino ? canonical : null;
+  if (canonical === null) return null;
+  // This binding fails closed: an exact look that faults is "not proven the same file", like a failed lstat above.
+  const same = await sameFileIdentity(canonical, opened, () => lstat(canonicalLeaf, { bigint: true })).catch(() => false);
+  return same ? canonical : null;
 }
 
 /** The canonical form of the in-root `lexicalPath` when `observedReal` (a realpath just taken of it) equals that form, else null. */
@@ -187,7 +190,10 @@ export type ConfinedLeafOpen = { kind: "absent" } | { kind: "unavailable" } | Co
 
 /** A confined open that passed both post-open checks, its handle still open and owned by the caller. */
 export type ConfirmedLeafOpen = {
-  kind: "confirmed"; handle: FileHandle; size: number; dev: number; ino: number; mode: number; uid: number; nlink: number;
+  kind: "confirmed"; handle: FileHandle; size: number; dev: number; ino: number;
+  /** The leaf's physical identity, `<dev>:<ino>` spelled from a BIGINT fstat of this handle: exact where `dev`/`ino` (Numbers) round above 2^53 (NTFS file ids). */
+  physicalId: string;
+  mode: number; uid: number; nlink: number;
   mtimeMs: number; ctimeMs: number; leaf: string; expectedReal: string; canonicalLeaf: string;
   beforePostReadCheckForTest?: () => Promise<void>;
 };
@@ -232,6 +238,42 @@ export async function openConfinedLeaf(root: string, leaf: string, expectedDir: 
   }
 }
 
+/** Whether both numbers are integers a Number holds exactly (below 2^53), so a Number `dev`/`ino` compare is already exact. */
+function isExactIdentity(stats: { dev: number; ino: number }): boolean {
+  return Number.isSafeInteger(stats.dev) && Number.isSafeInteger(stats.ino);
+}
+
+/**
+ * `<dev>:<ino>` of the open HANDLE, exact. Number `dev`/`ino` lose precision above 2^53, and NTFS file ids (a 64-bit file
+ * reference) are routinely larger, so two distinct files can share one Number identity. When both numbers are safe
+ * integers they ARE the exact values and no further stat is made; otherwise a bigint `fstat` of the same handle (no
+ * second pathname lookup) spells it. A failing `fstat` THROWS: it is an I/O fault, not an identity answer, and each
+ * caller classifies it (unreadable, or unavailable when it fails closed).
+ */
+async function physicalIdOf(handle: FileHandle, stats: { dev: number; ino: number }): Promise<string> {
+  if (isExactIdentity(stats)) return `${stats.dev}:${stats.ino}`;
+  const exact = await handle.stat({ bigint: true });
+  return `${exact.dev}:${exact.ino}`;
+}
+
+/**
+ * Whether `current` (a path's Number stat) is the very file whose handle reported `opened`. Unequal Numbers are never
+ * the same file. Equal Numbers are decided at once when they are exact; when they round (above 2^53) they could be two
+ * different files, so `exactLook` re-reads the path with a bigint stat and its `<dev>:<ino>` must equal the handle's
+ * `physicalId`: a different id is `false` (a mismatch). A failing look THROWS, so a fault is never mistaken for a
+ * mismatch; callers classify it (readable-vs-absent callers as unreadable, fail-closed callers as unavailable).
+ */
+export async function sameFileIdentity(
+  current: { dev: number; ino: number },
+  opened: { dev: number; ino: number; physicalId: string },
+  exactLook: () => Promise<{ dev: bigint; ino: bigint }>,
+): Promise<boolean> {
+  if (current.dev !== opened.dev || current.ino !== opened.ino) return false;
+  if (isExactIdentity(current)) return true;
+  const exact = await exactLook();
+  return `${exact.dev}:${exact.ino}` === opened.physicalId;
+}
+
 /** The INODE BINDING that ends every confined open, once the parent proof that followed the open is in: `expectedReal` is the parent's canonical in-root path, or null when that proof failed. */
 export async function confirmOpenedLeaf(
   handle: FileHandle, opened: Stats, leaf: string, expectedReal: string | null,
@@ -239,8 +281,14 @@ export async function confirmOpenedLeaf(
 ): Promise<ConfinedLeafOpen> {
   if (expectedReal === null) return closeReturning(handle, { kind: "unavailable" });
   const canonicalLeaf = path.join(expectedReal, path.basename(leaf));
-  if ((await canonicalLeafOf(canonicalLeaf, opened)) === null) return closeReturning(handle, { kind: "unavailable" });
-  return { kind: "confirmed", handle, size: opened.size, dev: opened.dev, ino: opened.ino,
+  let physicalId: string;
+  try {
+    physicalId = await physicalIdOf(handle, opened);
+  } catch {
+    return closeReturning(handle, { kind: "unavailable" });
+  }
+  if ((await canonicalLeafOf(canonicalLeaf, { dev: opened.dev, ino: opened.ino, physicalId })) === null) return closeReturning(handle, { kind: "unavailable" });
+  return { kind: "confirmed", handle, size: opened.size, dev: opened.dev, ino: opened.ino, physicalId,
     mode: opened.mode, uid: opened.uid, nlink: opened.nlink, mtimeMs: opened.mtimeMs, ctimeMs: opened.ctimeMs, leaf, expectedReal, canonicalLeaf,
     beforePostReadCheckForTest };
 }
@@ -417,7 +465,9 @@ export async function readConfinedPageWith<T>(
   }
   try {
     if (opts.afterOpenForTest) await opts.afterOpenForTest();
-    if (!(await stillBoundToHandle(capturedRealpath, expectedCanonicalDir, opened, opts))) return { kind: "absent" };
+    // A failing exact look (EIO, EACCES) throws out of here to classifyConfinedError: unreadable, never absent.
+    const physicalId = await physicalIdOf(handle, opened);
+    if (!(await stillBoundToHandle(capturedRealpath, expectedCanonicalDir, { dev: opened.dev, ino: opened.ino, physicalId }, opts))) return { kind: "absent" };
     return { kind: "ok", value: await read(handle, opened) };
   } catch (err) {
     return classifyConfinedError(err as NodeJS.ErrnoException);
@@ -450,11 +500,10 @@ export async function readConfinedPage(
 async function stillBoundToHandle(
   capturedRealpath: string,
   expectedCanonicalDir: string,
-  opened: { dev: bigint | number; ino: bigint | number },
+  opened: { dev: number; ino: number; physicalId: string },
   opts: StrictIoOptions = {},
 ): Promise<boolean> {
   const real = await safeRealpath(capturedRealpath, opts);
   if (real !== capturedRealpath || !isInsideDir(real, expectedCanonicalDir)) return false;
-  const post = await stat(real);
-  return post.dev === opened.dev && post.ino === opened.ino;
+  return sameFileIdentity(await stat(real), opened, () => stat(real, { bigint: true }));
 }

@@ -33,6 +33,8 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const READERS = () => path.join(root, ".llmwiki", "indexed-readers");
 /** The permission bits of a file mode. */
 const PERMISSION_BITS = 0o777;
+/** The mode Node reports on Windows for a writable file or directory. */
+const WINDOWS_WRITABLE_MODE = 0o666;
 
 /** The lease leaves under `root`. */
 async function leases(): Promise<string[]> {
@@ -60,7 +62,10 @@ describe("registration", () => {
     expect(more).toEqual([]);
     const record = JSON.parse(await readFile(path.join(READERS(), lease!), "utf8")) as { format: string; owner: { pid: number } };
     expect([record.format, record.owner.pid]).toEqual(["llmwiki-indexed-reader-lease", process.pid]);
-    expect((await readerCensus(root)).live).toEqual([lease]);
+    // A Windows process has no readable start identity, so its own lease is recorded without one and the census
+    // keeps it `uncertain` (never `stale`, never `live`): the conservative answer that refuses a collection.
+    const census = await readerCensus(root);
+    expect(census).toEqual(process.platform === "win32" ? { live: [], stale: [], uncertain: [lease] } : { live: [lease], stale: [], uncertain: [] });
   });
 
   it("leaves exactly one 0600 lease in a 0700 directory and no scratch leaf", async () => {
@@ -68,7 +73,8 @@ describe("registration", () => {
     const names = await leases();
     expect(names).toEqual([expect.stringMatching(/^[0-9a-f]{8}-\d+-[0-9a-f]{8}\.lease$/)]);
     const modes = [(await stat(READERS())).mode & PERMISSION_BITS, (await stat(path.join(READERS(), names[0]!))).mode & PERMISSION_BITS];
-    expect(modes).toEqual([0o700, 0o600]);
+    // Node reports only the write bit on Windows (0o666 for any writable entry), so the private modes are POSIX facts.
+    expect(modes).toEqual(process.platform === "win32" ? [WINDOWS_WRITABLE_MODE, WINDOWS_WRITABLE_MODE] : [0o700, 0o600]);
   });
 });
 
