@@ -29,28 +29,16 @@ Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The su
 
 [What's in 1.7.0](#current-release) · [Changelog](CHANGELOG.md#170---2026-12-22)
 
-## New in 1.6 — Grow your wiki on one machine.
+## New in 1.6.0 — Grow your wiki on one machine
 
-`1.6.0` is the previous stable release. Record how large you expect a wiki to become, and llmwiki prepares a matching layout on the same machine, with a resumable batch compile for the largest one. Both are optional: a wiki with no expected-scale record keeps the simple local layout unchanged. Existing wikis need no migration.
+- **Plan for growth.** Choose a local layout based on your expected wiki size, with resumable batch compilation for the largest layout.
+- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server for a proxy or tunnel, with an optional bearer token.
+- **Try it without an API key.** Run `llmwiki proof` to retrieve a fact and its source lines from a sample wiki.
+- **More providers.** Use Runcrate or Morse for chat and tool calls.
 
-**Try it without an API key:** `llmwiki proof` builds a small sample wiki and shows a fact and its source lines coming back through the same retrieval path agents use. It demonstrates evidence retrieval on a sample. It is not model-free compilation, and it does not verify how large a wiki you can build.
-
-- **Choose the size you expect.** Set `--expected-size` or `--expected-documents` when creating a wiki, or change the estimate later with `llmwiki scale set`. A small wiki with no estimate keeps the familiar local layout. Larger local layouts prepare files on the same machine; they do not deploy a service or require another computer. [Scale and catalog](#expected-scale-on-one-machine).
-- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server at `127.0.0.1:<port>/mcp` for a proxy or tunnel, with an optional bearer token, and `--read-only` registers only tools that never write a project file. [Serve docs](docs/cli/serve.mdx).
-- **Prove retrieval with no credentials.** `llmwiki proof` uses no API key and makes no model calls; see [`llmwiki proof`](docs/cli/proof.mdx).
-- **More providers.** `runcrate` and `morse` providers, an AssetFeed embeddings example, and `LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto` for Anthropic models that reject forced tool selection, such as Claude Sonnet 5.5.
-- **Better ingest.** A URL that serves a PDF is read as a PDF, web pages convert to cleaner Markdown, and `LLMWIKI_MAX_SOURCE_CHARS` raises the 100,000-character source limit. Ingest now refuses blank PDFs, binary bodies and login-prompt pages instead of saving them.
-- **For SDK hosts.** `runCompilerOperation` runs compile and strict read-only query with your own model callbacks, and opt-in usage receipts report observed model usage to a host that runs `llmwiki` as a child process.
-- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160---2026-12-09) for the precise behavior and limits.
-- **Less work at startup.** The CLI loads command implementations only when needed, profile schema validation is compiled ahead of time, and compile, lint and status reuse a page's read when the file is unchanged.
-- **Upgrade an existing wiki without a storage migration.** The expected-scale record is optional. Published-1.5.0 fixture tests cover unchanged original file bytes and read fields across the local layouts, but they do not establish compatibility for every historical wiki. Back up an important wiki before upgrading and verify it with your own CLI or SDK integration.
-- **Bun for contributors, Node for users.** Repository builds and tests use Bun and `bun.lock`; the installed CLI and SDK still run on Node.js 24 or newer.
-
-[What's in 1.6.0](CHANGELOG.md#160---2026-12-09) · [Changelog](CHANGELOG.md)
+[What's in 1.6.0](CHANGELOG.md#160---2026-12-09)
 
 ## New in 1.5 — Wiki behavior separated from storage.
-
-`1.5.0` is the previous stable release.
 
 - **Same wiki, cleaner foundation.** Compilation, retrieval and review now describe what they need from storage instead of touching files directly. Your existing wiki keeps its layout and works as before, with no migration.
 - **Converse gateways.** Use a bearer-authenticated Converse endpoint as your provider.
