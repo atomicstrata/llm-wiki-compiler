@@ -20,12 +20,13 @@ llmwiki is a Node.js CLI that you install once globally with npm. After installa
 
 ### Platform limitations
 
-Windows support is still under validation and is not full support. The CLI has been built and a selected set of tests has run on native Windows with Node 24 on NTFS; the full test suite has not been qualified there. Use Linux for untrusted projects until [the Windows validation work](https://github.com/atomicstrata/llm-wiki-compiler/issues/217) is complete.
+llmwiki runs natively on Windows; WSL is not required. The qualified configuration is Windows with Node.js 24 on NTFS. A hosted CI job on a GitHub-hosted Windows runner passed the full test suite, the package-boundary tests and all five packing checks there, after first proving that the runner can create real file symlinks, directory symlinks and junctions. This is not blanket Windows support: other Windows versions, filesystems and Node.js versions were not qualified, and the checks below limit what llmwiki will do. Use Linux for untrusted projects. [The Windows validation issue](https://github.com/atomicstrata/llm-wiki-compiler/issues/217) remains open.
 
 Windows does not provide the `O_NOFOLLOW`, `O_DIRECTORY` or `O_NONBLOCK` open flags, so llmwiki checks files and directories differently there:
 
-- **Files:** private-file reads and append-only stores use a portable check. The file must be regular and keep the same exact filesystem identity before and after opening, and missing stores are created exclusively. Filesystems that cannot supply a nonzero file ID are refused.
+- **Files:** private-file reads and append-only stores use a portable check. The file must be regular and keep the same exact filesystem identity before and after opening, and missing stores are created exclusively. Filesystems that cannot supply a nonzero file ID are refused. File IDs are filesystem specific, and Windows does not guarantee that they stay unique or unchanged over time.
 - **Directories:** a directory must be a real directory (not a symbolic link or junction) before it is opened. Its exact device and nonzero file ID are compared and rechecked before each use, and a change detected on recheck is refused. This detects a swap; it does not guarantee that one cannot happen.
+- **Durable writes:** a strict durable write first proves the directory can be opened read-write and synced, and refuses before creating anything when it cannot.
 
 On POSIX systems, native no-follow, directory and nonblocking opens are used. Directory anchoring is refused on a non-Windows platform that lacks those flags. These checks do not establish full Windows support or confinement guarantees.
 
@@ -35,15 +36,17 @@ Install the `llm-wiki-compiler` package globally. The package registers the `llm
 npm install -g llm-wiki-compiler
 ```
 
-### Upgrading to 1.6.0
+### Upgrading to 1.7.0
 
-To install `1.6.0` and its pinned supporting packages, use its exact version:
+To install `1.7.0` and its pinned supporting packages, use its exact version:
 
 ```bash
-npm install -g llm-wiki-compiler@1.6.0
+npm install -g llm-wiki-compiler@1.7.0
 ```
 
-`1.6.0` adds optional [expected-scale layouts and a catalog](/cli/scale), [`llmwiki serve --http`](/cli/serve), [`llmwiki proof`](/cli/proof), the Runcrate and Morse [providers](/configuration/providers), PDF-aware web ingest, and a faster CLI. Existing projects open without a migration or new setting. Ingest, SDK source delete and `schema init` now take the project lock, and ingest refuses blank PDFs, binary bodies and login-prompt pages instead of saving them. Back up a wiki you care about before upgrading. See the [upgrade notes](/guides/sdk-upgrade) for details.
+`1.7.0` adds native Windows support on the configuration above, the Nodecode, Atlara and Hopscotch [providers](/configuration/providers), and wildcard [viewer](/cli/view) binds. Existing projects open without a migration or new setting.
+
+**Review before upgrading:** `llmwiki ingest <url>` now refuses private and loopback destinations, including on redirects. If you ingest from an internal site, pass `--allow-private-origin <origin>` ([ingest docs](/cli/ingest)). Back up a wiki you care about before upgrading. See the [upgrade notes](/guides/sdk-upgrade) for details.
 
 Verify the installation:
 

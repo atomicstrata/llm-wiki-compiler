@@ -5,41 +5,51 @@
 [![docs](https://img.shields.io/badge/docs-llmwiki.atomicstrata.ai-blue)](https://llmwiki.atomicstrata.ai)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Start with a few sources. Grow your wiki on one machine.
+<!-- Maintainers: keep this LLMWiki Cloud status banner in this slot, between the badges and the intro, on every release. It is not tied to a version or date. -->
+<p align="center"><a href="https://wiki.atomicstrata.ai/#beta-access"><img src="docs/images/llmwiki-cloud-banner.png" alt="LLMWiki Cloud — Invite-only beta. Join the free beta." width="100%"></a></p>
 
-**New in 1.6.** Record how large you expect a wiki to become, and llmwiki prepares a matching layout on the same machine, with a resumable batch compile for the largest one. Both are optional: a wiki with no expected-scale record keeps the simple local layout unchanged. Existing wikis need no migration.
+## What llmwiki does
 
-**Try it without an API key:** `llmwiki proof` builds a small sample wiki and shows a fact and its source lines coming back through the same retrieval path agents use. It demonstrates evidence retrieval on a sample. It is not model-free compilation, and it does not verify how large a wiki you can build.
+llmwiki turns your notes, PDFs, transcripts, and web pages into a local Markdown wiki. It links related topics and cites the original sources so you and your AI agents can check where an answer came from.
 
-Install by exact version: `npm install --global llm-wiki-compiler@1.6.0`. The supporting packages are pinned to the same version.
+Run it on macOS, Linux, or Windows. [Quick start](#quick-start)
 
-- **Choose the size you expect.** Set `--expected-size` or `--expected-documents` when creating a wiki, or change the estimate later with `llmwiki scale set`. A small wiki with no estimate keeps the familiar local layout. Larger local layouts prepare files on the same machine; they do not deploy a service or require another computer. [Scale and catalog](#expected-scale-on-one-machine).
-- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server at `127.0.0.1:<port>/mcp` for a proxy or tunnel, with an optional bearer token, and `--read-only` registers only tools that never write a project file. [Serve docs](docs/cli/serve.mdx).
-- **Prove retrieval with no credentials.** `llmwiki proof` uses no API key and makes no model calls; see [`llmwiki proof`](docs/cli/proof.mdx).
-- **More providers.** `runcrate` and `morse` providers, an AssetFeed embeddings example, and `LLMWIKI_ANTHROPIC_TOOL_CHOICE=auto` for Anthropic models that reject forced tool selection, such as Claude Sonnet 5.5.
-- **Better ingest.** A URL that serves a PDF is read as a PDF, web pages convert to cleaner Markdown, and `LLMWIKI_MAX_SOURCE_CHARS` raises the 100,000-character source limit. Ingest now refuses blank PDFs, binary bodies and login-prompt pages instead of saving them.
-- **For SDK hosts.** `runCompilerOperation` runs compile and strict read-only query with your own model callbacks, and opt-in usage receipts report observed model usage to a host that runs `llmwiki` as a child process.
-- **Review integration changes.** Ingest, SDK source delete and `schema init` now take the project lock. `ScaleReadiness` adds `restoring`, and hand-written full `WikiCore` or `Wiki` implementations need `compileReport`, `scale` and `catalog`. See the [changelog](CHANGELOG.md#160---2026-12-09) for the precise behavior and limits.
-- **Less work at startup.** The CLI loads command implementations only when needed, profile schema validation is compiled ahead of time, and compile, lint and status reuse a page's read when the file is unchanged.
-- **Upgrade an existing wiki without a storage migration.** The expected-scale record is optional. Published-1.5.0 fixture tests cover unchanged original file bytes and read fields across the local layouts, but they do not establish compatibility for every historical wiki. Back up an important wiki before upgrading and verify it with your own CLI or SDK integration.
-- **Bun for contributors, Node for users.** Repository builds and tests use Bun and `bun.lock`; the installed CLI and SDK still run on Node.js 24 or newer.
+## New in 1.7.0 — Native Windows support
 
-[What's in 1.6.0](#current-release) · [Changelog](CHANGELOG.md#160---2026-12-09)
+You can now run llmwiki on Windows without WSL. We tested Node.js 24 on NTFS with the full test suite and package checks. For filesystem requirements and limitations, see [Windows notes](docs/installation.mdx#platform-limitations). Use Linux for untrusted projects.
+
+Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The supporting packages are pinned to the same version.
+
+- **Web ingest is public-only by default.** `llmwiki ingest <url>` now refuses private and loopback destinations, including on redirects, and limits downloads to 32 MiB, five redirects and 30 seconds. For a trusted intranet site, pass its exact origin with `--allow-private-origin <origin>` (SDK: `allowedPrivateOrigins`). `quickstart` and MCP cannot grant that exception. Scripts that ingest private addresses must add the flag. [Upgrade notes](CHANGELOG.md#security-and-upgrade-notes).
+- **More providers.** `nodecode`, `atlara` and `hopscotch`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
+- **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` works, with repeated `--allowed-host <name>` for names you control. [Viewer docs](docs/cli/view.mdx).
+- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it.
+- **Fixes.** Digits-only SRT captions are kept, CRLF-frontmatter pages get their orphan marker, and oversized chunks no longer split an emoji's surrogate pair (affected chunks can be re-embedded at the next embedding refresh).
+- **Existing wikis need no migration.** Back up a wiki you care about first. Compilation prompt version is now `v8`.
+
+[What's in 1.7.0](CHANGELOG.md#170---2026-12-22)
+
+## New in 1.6.0 — Grow your wiki on one machine
+
+- **Plan for growth.** Choose a local layout based on your expected wiki size, with resumable batch compilation for the largest layout.
+- **Serve MCP over HTTP.** `llmwiki serve --http <port>` publishes the MCP server for a proxy or tunnel, with an optional bearer token.
+- **Try it without an API key.** Run `llmwiki proof` to retrieve a fact and its source lines from a sample wiki.
+- **More providers.** Use Runcrate or Morse for chat and tool calls.
+
+[What's in 1.6.0](CHANGELOG.md#160---2026-12-09)
 
 ## New in 1.5 — Wiki behavior separated from storage.
-
-`1.5.0` is the previous stable release.
 
 - **Same wiki, cleaner foundation.** Compilation, retrieval and review now describe what they need from storage instead of touching files directly. Your existing wiki keeps its layout and works as before, with no migration.
 - **Converse gateways.** Use a bearer-authenticated Converse endpoint as your provider.
 - **Pages that fit the source.** `llmwiki compile --no-pages-limit` drops the fixed concept count.
 - **A viewer that keeps up.** `llmwiki view` refreshes after a compile without a restart and reads its port from `LLMWIKI_VIEW_PORT`.
 
-[What's in 1.5.0](CHANGELOG.md#150---2026-10-19) · [Changelog](CHANGELOG.md)
+[What's in 1.5.0](CHANGELOG.md#150---2026-10-19)
 
 ## New in 1.4 — Review answers before publishing.
 
-Review generated answers and their citations before they become pages, approve a batch of pages in one operation, and trace an answer back to the pages that informed it. [Release notes](https://github.com/atomicstrata/llm-wiki-compiler/releases/tag/v1.4.0) · [Upgrade guide](docs/guides/sdk-upgrade.mdx)
+Review generated answers and their citations before they become pages, approve a batch of pages in one operation, and trace an answer back to the pages that informed it. [Release notes](CHANGELOG.md#140---2026-10-01) · [Upgrade guide](docs/guides/sdk-upgrade.mdx)
 
 ## New in 1.3 — A fresh look for your wiki.
 
@@ -73,7 +83,7 @@ Create signed template distributions, discover them through explicitly trusted c
 
 ---
 
-## What llmwiki does
+## How llmwiki works
 
 Compile raw sources into an interlinked, citation-traceable markdown wiki that agents and humans can browse, query, lint, export, and reuse. The default profile preserves the classic concepts-and-queries layout; optional profiles add domain-specific types and workflows without adding domain branches to the compiler.
 
@@ -160,8 +170,6 @@ own reasoning. A one-off file read or live web search does not need a wiki.
 
 The npm package includes an [Agent Skill](skills/llmwiki/SKILL.md). See the
 [MCP setup guide](docs/guides/mcp-agent-integration.mdx) for installation.
-The MCP Registry identifier is `io.github.atomicstrata/llmwiki`; the npm package
-is `llm-wiki-compiler` and the executable is `llmwiki`.
 
 Choose the entry point that matches the task:
 
@@ -318,6 +326,8 @@ MCP clients can ingest sources, compile, query, search pages, read pages, lint, 
 
 See [`docs/guides/mcp-agent-integration.mdx`](docs/guides/mcp-agent-integration.mdx).
 
+The MCP Registry identifier is `io.github.atomicstrata/llmwiki`; the npm package is `llm-wiki-compiler` and the executable is `llmwiki`. For a stable release, the MCP Registry entry is updated after its npm release.
+
 ### SDK
 
 ```ts
@@ -363,11 +373,11 @@ Provider selection is environment-driven:
 | GitHub Copilot | `LLMWIKI_PROVIDER=copilot`, `GITHUB_TOKEN=$(gh auth token)` |
 | Atlas Cloud | `LLMWIKI_PROVIDER=atlascloud`, `ATLASCLOUD_API_KEY` |
 | OrcaRouter | `LLMWIKI_PROVIDER=orcarouter`, `ORCAROUTER_API_KEY` |
-| Runcrate (on main) | `LLMWIKI_PROVIDER=runcrate`, `RUNCRATE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Morse (on main) | `LLMWIKI_PROVIDER=morse`, `MORSE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Nodecode (on main) | `LLMWIKI_PROVIDER=nodecode`, `NODECODE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Atlara (on main) | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Hopscotch (on main) | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Runcrate | `LLMWIKI_PROVIDER=runcrate`, `RUNCRATE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Morse | `LLMWIKI_PROVIDER=morse`, `MORSE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Nodecode | `LLMWIKI_PROVIDER=nodecode`, `NODECODE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 
 See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx).
 
@@ -460,63 +470,6 @@ Preview the docs locally with Node 24:
 cd docs
 volta run --node 24 npx mint dev --port 3001
 ```
-
-## Current release
-
-**Stable release `1.6.0`:** Expected-scale layouts and a paged catalog for wikis you expect to grow, batch compile, an experimental portable project path, `llmwiki serve --http` and `--read-only`, `llmwiki proof`, the Runcrate and Morse providers, `LLMWIKI_ANTHROPIC_TOOL_CHOICE`, `LLMWIKI_MAX_SOURCE_CHARS`, PDF and Markdown fidelity for web ingest, opt-in usage receipts, `runCompilerOperation`, generated wikilinks that resolve in Obsidian (`canonicalizeWikilinks`), and a faster CLI.
-
-```bash
-npm install --global llm-wiki-compiler@1.6.0
-```
-
-The supporting packages are pinned to the same version and install with it. The MCP Registry entry `io.github.atomicstrata/llmwiki` is updated for a stable release after its npm release; release candidates do not update it. Existing projects need no migration; read the [upgrade notes](CHANGELOG.md#160---2026-12-09) for the lock, SDK interface and web-ingest changes.
-
-**Released `1.5.0`:**
-
-- **Wiki behavior is separated from local file I/O.** The code that decides what a wiki does, such as which sources changed, what a page links to, or whether a review candidate can be approved, used to open, lock and rename files inline. Those rules now work through focused storage boundaries, and the current local-disk layout is their first implementation. Locking, atomic writes, path confinement, symlink handling and recovery stay in the local implementation. For you, nothing changes: the same directory layout, file formats, defaults, and CLI, SDK and MCP entry points, with no migration or storage setting. This is groundwork for alternative storage and for testing wiki logic independently of the disk; it does not add hosted storage, a remote backend, role-based permissions, or a public storage-plugin API. See [`ARCHITECTURE.md`](ARCHITECTURE.md#storage-separation).
-- **Converse gateway provider.** `LLMWIKI_PROVIDER=converse` connects to a bearer-authenticated endpoint speaking the Converse protocols, with streaming and structured extraction. Its AWS protocol packages are optional and load only when you select it. See [provider setup](docs/configuration/providers.mdx).
-- **`--no-pages-limit` extraction.** `llmwiki compile --no-pages-limit` removes the requested 3–8 concepts per source, so a source yields the pages it supports.
-- **Viewer refresh and port.** `llmwiki view` rebuilds its snapshot in the background after a compile, stops refreshing cleanly on close, and reads `LLMWIKI_VIEW_PORT` when `--port` is not given.
-- **Correctness fixes.** Wikilink markup in an extracted concept name no longer creates a duplicate page, and GPT-6 Luna models work with the OpenAI provider. MCP wiki tools keep progress output off the stdio protocol stream, and a named pipe in `sources/` no longer hangs freshness checks.
-- **Prompt version `v7`.** Every newly generated page records prompt version `v7`, including pages from default runs. Unchanged sources are not recompiled by upgrading alone.
-
-Existing projects needed no migration; the [upgrade notes](CHANGELOG.md#150---2026-10-19) cover the prompt-version change and the opt-in Converse dependencies.
-
-**Released `1.4.2`:** Fixes `llmwiki compile` with the `codex-agent` provider and carries the `1.4.0` features: answer review before publishing, batch approval, extraction reuse, page-level answer citations, and the split-package SDK with matching supporting dependencies.
-
-Experimental artifact types and workflow statuses can require source updates; read the [SDK upgrade notes](docs/guides/sdk-upgrade.mdx) before upgrading from `1.3`. See the [1.4.0 release summary](https://github.com/atomicstrata/llm-wiki-compiler/releases/tag/v1.4.0) and [changelog](CHANGELOG.md) for migration details, contributor credits, and limits.
-
-**Released `1.3.0`:**
-
-- Four viewer themes, with Scientific Clay as the new default and Minimal following your system setting. Saved light/dark preferences migrate to Nebula Light/Dark.
-- Recursive source discovery, literal path exclusions, and explicit project-specific compile instructions.
-- Bounded binary storage for larger embedding indexes, configurable completion budgets, and protected gateway request extensions.
-- OrcaRouter embedding routing, retryable rule-language changes, and a public test type-check ratchet.
-
-See the [1.3.0 release summary](https://github.com/atomicstrata/llm-wiki-compiler/releases/tag/v1.3.0) and [changelog](CHANGELOG.md) for migration details, contributor credits, and limits.
-
-**Released `1.2.0`:**
-
-- Profile-aware viewer with document categories, record relationships, provenance, source previews, verified local artifact access, responsive navigation and fitted graphs.
-- Additional providers and OpenAI-compatible reasoning-model controls, independent embedding configuration, and SDK embedding opt-out.
-- Optional Sources sections and additive SDK system policies with prompt-change invalidation and per-page provenance.
-- Shared-page recovery after source removal, citation line-list fixes, and conservative abbreviated-wikilink repair.
-
-Windows path fixes are included, and Windows support is still under validation. Use a supported Linux environment for untrusted projects; see [#217](https://github.com/atomicstrata/llm-wiki-compiler/issues/217).
-
-**Released `1.1.0`:**
-
-- Template distribution ecosystem: publishers author signed, offline distributions with `template publish init | add | build | rotate | revoke` (Ed25519 signing, key rotation, package revocation) and verify them with `template publish verify`.
-- Consumers configure explicitly trusted template taps, discover and inspect signed catalogs, and install or update templates with continuity, revocation, and compatibility checks under lock.
-- `llmwiki status` command: a readable snapshot of page and source counts, last compile, stale and orphaned pages, pending changes, the review queue, active profile, and state-file health.
-
-**Released `1.0.0`:**
-
-- Configurable Lifecycle Profiles across CLI, SDK, MCP, viewer, context, lint, status, export, and profile-aware OKF exchange.
-- Built-in `autosci` and `newsroom` templates, typed workflows and actions, first-class artifacts, typed relations and runtime lifecycle gates, plus a hardened first-party connector substrate with Crossref.
-- Typed-page semantic search and retrieval controls, batch embeddings, parallel compile, and fail-closed state recovery.
-
-See [`CHANGELOG.md`](CHANGELOG.md) for release history.
 
 ## Companion: Atomic Memory
 
