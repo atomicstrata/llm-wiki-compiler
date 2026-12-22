@@ -444,8 +444,8 @@
         "file": "src/utils/kernel-start-time.ts",
         "construct": "createRequire",
         "expression": "import { createRequire } from \"node:module\";",
-        "sourceSha256": "92a19f5d03aef4cd30e32020e17a7aec2981f9f3a17f66166b6131d8ea443f49",
-        "reason": "unchanged public 3811599e source: the upstream literal createRequire(import.meta.url)(\"bun:ffi\") route that binds libc sysctl under Bun on macOS and otherwise returns undefined so callers fall back to ps. SOURCE-METADATA allocation only, admitted ONLY while the whole module has this exact SHA-256; it does not qualify or approve native, FFI, ABI or runtime behaviour, which stay held"
+        "sourceSha256": "e14bd0c3f4fa1b0d0a2ef0f095132149aeeb063bde2bbbcc68b7bd0467f646ad",
+        "reason": "reviewed whole-module delta from the 1.6.0 source (92a19f5d, itself the unchanged public 3811599e source): the only change is an early return of undefined on Windows, so no ps fallback is consulted there; the upstream literal createRequire(import.meta.url)(\"bun:ffi\") route that binds libc sysctl under Bun on macOS is unchanged and elsewhere still returns undefined so callers fall back to ps. SOURCE-METADATA allocation only, admitted ONLY while the whole module has this exact SHA-256; it does not qualify or approve native, FFI, ABI or runtime behaviour, which stay held"
       }
     ]
   },
