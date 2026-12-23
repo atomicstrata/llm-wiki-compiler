@@ -32,6 +32,8 @@ import { releaseLock } from "../utils/lock.js";
 import { acquireMutationLock } from "../operation-bundles/lock-gate.js";
 import { parseConcepts } from "./prompts.js";
 import { withRunNoPagesLimit, withRunSystemPolicy } from "./prompt-modifiers.js";
+import { assertConceptBudget, withConceptBudget } from "./concept-policy.js";
+import { checkedRebuildSources } from "./rebuild-sources.js";
 import {
   freezeFailedExtractions,
   findWithdrawnConcepts,
@@ -151,6 +153,8 @@ export async function compile(root: string, options: CompileOptions & BatchRunOp
  * meaningful data without scraping terminal output. A project whose segmented
  * compile state is the authority takes the bounded batch body (`./batch/`),
  * whose result keeps the arrays empty and carries `mode: "batch"` and the run.
+ * A `rebuildSources` selection is normalized and refused (unknown, escaping,
+ * linked, excluded or unreadable ids) before either body has any effect.
  * @param root - Project root directory.
  * @param options - Optional pipeline overrides (e.g. --review mode), plus the batch options.
  * @returns Structured result describing what was compiled.
@@ -159,9 +163,14 @@ export async function compileAndReport(
   root: string,
   options: CompileOptions & BatchRunOptions = {},
 ): Promise<CompileResult> {
+  // An invalid concept budget refuses before any lock, page, state or run effect.
+  assertConceptBudget(options.maxConceptsPerSource);
+  // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
+  const rebuildSources = await checkedRebuildSources(root, options.rebuildSources);
+  const checked = rebuildSources === undefined ? options : { ...options, rebuildSources };
   // A project whose segmented compile state is the authority compiles through the bounded batch body.
-  if (await routesToBatch(root, options)) return compileBatch(root, options);
-  return runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, options));
+  if (await routesToBatch(root, checked)) return compileBatch(root, checked);
+  return runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked));
 }
 
 /**
@@ -204,7 +213,8 @@ export async function compileAndReportWith(
     // the modifier digest it contributes is visible to the invalidation check
     // rather than only to the prompt builders further down.
     const result = await withRunSystemPolicy(options.systemPolicy, () =>
-      withRunNoPagesLimit(options.noPagesLimit, () => runCompilePipeline(steps, root, options)),
+      withRunNoPagesLimit(options.noPagesLimit, () =>
+        withConceptBudget(options.maxConceptsPerSource, () => runCompilePipeline(steps, root, options))),
     );
     await steps.reconcileCatalog?.(root);
     return result;

@@ -16,7 +16,8 @@
  * then every compile-state source missing from the listing as `deleted` (in
  * insertion order), `deselected` when the selection no longer takes it. Each
  * row also carries the status this run acts on: the incumbent prompt-modifier
- * promotion. (The incumbent pending-candidate rule never applies: a batch
+ * promotion, and the promotion of an explicitly rebuilt (`--rebuild-source`)
+ * unchanged source. (The incumbent pending-candidate rule never applies: a batch
  * compile refuses before any effect while a review candidate is pending.)
  */
 
@@ -58,8 +59,8 @@ async function walkSelected(directory: StreamingLocalDirectory, prefix: string, 
   }
 }
 
-/** Walk every selected source of the project at `root` (nothing when the sources directory is absent). */
-async function walkSources(root: string, reads: LegacyLocalReads, record: (id: string) => Promise<void>): Promise<void> {
+/** Walk every selected source of the project at `root` (nothing when the sources directory is absent); also the segmented dry run's walk. */
+export async function walkSources(root: string, reads: LegacyLocalReads, record: (id: string) => Promise<void>): Promise<void> {
   const directory = await diskStreamingDirectory(root, SOURCES_DIR);
   if (directory !== null) await walkSelected(directory, "", await loadSourceSelectionFrom(reads), 0, record);
 }
@@ -121,7 +122,7 @@ export async function sourceSetDigest(run: BatchRun): Promise<string> {
 }
 
 /** Classify one listed source against its previous hash. */
-function classify(previous: string | undefined, hash: string): SourceChange["status"] {
+export function classify(previous: string | undefined, hash: string): SourceChange["status"] {
   if (previous === undefined) return "new";
   return previous === hash ? "unchanged" : "changed";
 }
@@ -135,17 +136,24 @@ async function detectedRow(run: BatchRun, seq: number, row: DetectedRowV1): Prom
 /**
  * The detection phase: listed sources against the state, then the state's
  * missing sources. A source detected `unchanged` is acted on as `changed`
- * when the prompt-modifier selection changed, as the classic compile promotes it.
+ * when the prompt-modifier selection changed, as the classic compile promotes
+ * it, and when it was explicitly rebuilt (`--rebuild-source`); every selected
+ * source must be in the listing (the run's identity binds the selection, so a
+ * resume replays the same promotion).
  */
-export async function runDetection(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads): Promise<void> {
+export async function runDetection(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads, rebuildSources: readonly string[] = []): Promise<void> {
   const promote = promptModifiersChanged(state.meta.promptModifiers ?? undefined);
+  const forced = new Set(rebuildSources);
   let seq = 0;
+  let forcedListed = 0;
   for await (const row of run.scan("f:")) {
     const file = row.k.slice(2);
     const detected = classify((await state.source(file))?.hash, (row.v as ListedSourceV1).hash as string);
-    const promoted = detected === "unchanged" && promote;
+    if (forced.has(file)) forcedListed += 1;
+    const promoted = detected === "unchanged" && (promote || forced.has(file));
     await detectedRow(run, seq++, { file, detected, scoped: promoted ? "changed" : detected });
   }
+  if (forcedListed !== forced.size) listingChanged("a --rebuild-source selection (one of its sources is not in the run's listing)");
   const selection = await loadSourceSelectionFrom(reads);
   for await (const file of state.sourcesInOrder()) {
     if ((await run.get(`f:${file}`)) !== undefined) continue;

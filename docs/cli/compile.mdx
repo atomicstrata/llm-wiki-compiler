@@ -36,6 +36,9 @@ source even without another edit and reconciles any confirmed withdrawals.
 |------|-------------|
 | `--review` | Write generated pages to `.llmwiki/candidates/` instead of `wiki/`. Pages are held for human review and don't appear in the live wiki until you approve them with `llmwiki review approve <id>`. |
 | `--no-pages-limit` | Opt into extraction without the default requested 3–8 concepts per source, including zero concepts. Changing or removing this flag recompiles affected sources; see [Extraction without a requested page count](#extraction-without-a-requested-page-count). |
+| `--max-concepts <n>` | Explicit per-source concept budget for extraction, from `1` to `20`. See [Concept budget](#concept-budget). |
+| `--rebuild-source <ids...>` | Extract the named sources again even when unchanged. Additive: every other pending change is still compiled. See [Rebuilding named sources](#rebuilding-named-sources). |
+| `--dry-run` | Print the next compile's plan as JSON, with no model call, no provider check and no project write. See [Planning with `--dry-run`](#planning-with---dry-run). |
 | `--provider <name>` | Override `LLMWIKI_PROVIDER` for this compile only. Use `codex-agent` to delegate both compile phases to non-interactive `codex exec`. |
 | `--instructions <path>` | Read an explicit UTF-8 instruction file (maximum 64 KiB) and append it to the built-in compile instructions. Changing or omitting the file option regenerates affected pages. |
 | `--lang <code>` | Override the output language for this compile run (e.g. `zh-CN`, `Chinese`, `ja`, `Japanese`). Wins over the `LLMWIKI_OUTPUT_LANG` environment variable. Unset preserves the model's default behaviour. Changing it regenerates already-compiled pages — see [Prompt modifiers and recompilation](#prompt-modifiers-and-recompilation). |
@@ -89,6 +92,36 @@ the affected source is extracted again when it participates in compilation.
 This does not rename existing pages or migrate their ownership and review
 records. Existing duplicate pages need a separately reviewed recovery.
 
+## Concept budget
+
+```bash
+llmwiki compile --max-concepts 5
+```
+
+`--max-concepts <n>` (SDK: `maxConceptsPerSource`) replaces the default 3–8 request with an explicit ceiling from 1 to 20. The extraction prompt and the tool schema's `maxItems` state it. An answer with more concepts fails the compile before any page is generated; it is never trimmed to fit. On a source that already has concepts, retained and new concepts count together, so a smaller budget needs the model to list the excess in `withdrawn_slugs`, which orphans those pages.
+
+Omitting the flag leaves the prompt, the schema and the project state exactly as they were. The budget is a [prompt modifier](#prompt-modifiers-and-recompilation): setting, changing or clearing it recompiles affected sources once, and repeating it recompiles nothing. A value outside 1–20 is refused before any provider check. It cannot be combined with `--report`.
+
+## Rebuilding named sources
+
+```bash
+llmwiki compile --rebuild-source notes/a.md notes/b.md
+```
+
+Each id is a source-relative path as compile output names it (`notes/a.md`, not `sources/notes/a.md`). The named sources are extracted again even when their bytes are unchanged, never from a stored extraction snapshot, and sources that share a concept with them follow. The request only adds work: every other new, changed or deleted source is still compiled.
+
+The ids are checked before any provider check or write. A malformed or escaping id, more than 1,000 ids, a non-Markdown file, a source your source selection excludes, and a file that is absent, a link, under a linked directory or not a regular file are all refused. On a batch compile the canonical selection is part of the run's identity: re-run with the same selection to resume.
+
+## Planning with `--dry-run`
+
+```bash
+llmwiki compile --dry-run --rebuild-source notes/a.md
+```
+
+Prints the plan the next compile would follow as JSON: the selected sources and what detection found, counts, sources affected by shared concepts, the pages current ownership names, call estimates with their basis, unpriced costs, and a verdict (including why a compile would refuse). It needs no credentials and calls no model.
+
+The plan reads and hashes every selected source, writes no page, state, candidate or run store, and takes no lock. On a project with segmented compile state, it registers only the standard transient reader lease under `.llmwiki/indexed-readers/`. Page figures are estimates from current ownership and can move either way once extraction runs. A pending journal batch is reported and not reverted. `--dry-run` refuses `--batch-size`, `--restart` and `--report`.
+
 ## Batch compile on an indexed project
 
 On a project whose segmented compile state is ready (see [Scale and catalog](/cli/scale#batch-compile-on-an-indexed-project)), `llmwiki compile` runs as a resumable batch run that works through the project in bounded, checkpointed batches under explicit limits; a project that exceeds a limit is refused rather than processed unbounded. On every other project these flags are refused and compile behaves as described on the rest of this page.
@@ -120,9 +153,7 @@ These refusals are answered before any provider credential is asked for, so you 
 
 A run resumes only under the same prompt modifiers, schema, profile, provider, model and review policy it started with. If one of them changed, re-run with `--restart`.
 
-### Not in this release
-
-`llmwiki compile` has no `--dry-run` and no `--rebuild-source` option in this release, on any project. A planned-compile preview and a forced re-extraction of selected sources are deferred work, not shipped behaviour. To re-extract a source today, change it or use `llmwiki refresh --stale`.
+`--dry-run`, `--rebuild-source` and `--max-concepts` also work on these projects. Changing the budget or the rebuild selection stops an interrupted run from resuming; re-run with the original value or with `--restart`.
 
 ## Nested source folders
 
@@ -404,8 +435,9 @@ To regenerate an existing source, edit its content before compiling again.
 
 A **prompt modifier** is a setting that changes what the page prompt asks for
 without changing llmwiki's own prompt wording. Today that is the output
-language, set by `--lang` or `LLMWIKI_OUTPUT_LANG`, and the Sources-section
-preference, set by `--no-sources-section` or `LLMWIKI_SOURCES_SECTION=off`.
+language, set by `--lang` or `LLMWIKI_OUTPUT_LANG`, the Sources-section
+preference, set by `--no-sources-section` or `LLMWIKI_SOURCES_SECTION=off`,
+and an explicit concept budget, set by `--max-concepts <n>`.
 
 The Sources flag only disables the request. To restore the default, omit the
 flag and unset `LLMWIKI_SOURCES_SECTION` (or set it to `on`). Setting or clearing

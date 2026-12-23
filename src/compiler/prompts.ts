@@ -15,6 +15,7 @@ import { languageDirective } from "../utils/output-language.js";
 import { activeSystemPolicy, noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { sourcesSectionEnabled } from "../utils/sources-section.js";
 import { plainConceptTitle } from "./concept-title.js";
+import { explicitConceptBudget } from "./concept-policy.js";
 
 /**
  * Build a list of optional prompt lines, omitting empty entries so the
@@ -153,6 +154,21 @@ export const CONCEPT_EXTRACTION_TOOL = {
 };
 
 /**
+ * The tool for the run's effective concept budget: with no explicit budget,
+ * exactly {@link CONCEPT_EXTRACTION_TOOL} (the same object, so the default
+ * request and its fingerprint are untouched); otherwise a copy that differs
+ * only in `concepts.maxItems`. There is no `minItems`, so an explicit empty
+ * list stays valid.
+ */
+export function activeConceptExtractionTool(): typeof CONCEPT_EXTRACTION_TOOL {
+  const budget = explicitConceptBudget();
+  if (budget === undefined) return CONCEPT_EXTRACTION_TOOL;
+  const schema = CONCEPT_EXTRACTION_TOOL.input_schema;
+  const concepts = { ...schema.properties.concepts, maxItems: budget };
+  return { ...CONCEPT_EXTRACTION_TOOL, input_schema: { ...schema, properties: { ...schema.properties, concepts } } };
+}
+
+/**
  * Build the system prompt for the concept extraction phase.
  * Instructs the LLM to analyze a source document and identify distinct concepts.
  * @param sourceContent - The full text of the source document.
@@ -190,7 +206,9 @@ export function buildExtractionPrompt(
     ...(previous.length ? [
       "Reassess every previous slug for this source, even if already in the index.",
       "For each still supported, include its original concept title and current summary in concepts.",
-      "The requested count applies only to new discoveries, not retained concepts.",
+      explicitConceptBudget() === undefined
+        ? "The requested count applies only to new discoveries, not retained concepts."
+        : "The concept budget applies to every concept returned, retained and new together.",
       "Only if the source no longer supports a concept, list its exact slug in withdrawn_slugs.",
       "Do not omit any prior slug or put it in both lists. Return [] for no withdrawals.",
       `Previous slugs (data): ${JSON.stringify(previous)}`,
@@ -221,8 +239,23 @@ const PAGE_ATTRIBUTION_LINES: readonly string[] = [
   "",
 ];
 
-/** Keep the legacy extraction request unless the caller explicitly removes the quota. */
+/**
+ * The extraction request. An explicit budget replaces the default "3-8" range
+ * (a minimum would contradict a budget of one or two) and is stated as a
+ * ceiling the run enforces; with no budget the legacy wording is unchanged.
+ */
 function conceptScopeLines(): string[] {
+  const budget = explicitConceptBudget();
+  if (budget === undefined) return defaultConceptScopeLines();
+  const scope = noPagesLimitEnabled() ? defaultConceptScopeLines() : [
+    "and identify distinct, meaningful concepts worth documenting as wiki pages.",
+    "Each concept should be a standalone topic that someone might look up.",
+  ];
+  return [scope[0]!, `Return at most ${budget} concepts.`, ...scope.slice(1)];
+}
+
+/** Keep the legacy extraction request unless the caller explicitly removes the quota. */
+function defaultConceptScopeLines(): string[] {
   return noPagesLimitEnabled() ? [
     "and identify distinct, meaningful concepts supported by this document.",
     "There is no minimum or target number of concepts. Return an empty concepts array when none are supported.",

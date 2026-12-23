@@ -307,6 +307,34 @@
       "initWiki": {
         "allocation": "public-scaling-addition",
         "feature": "expected wiki scale at creation (Root ruling)"
+      },
+      "CompileDryRunPlanV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type, the compileDryRun result (approved public allocation)"
+      },
+      "DryRunCountsV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "DryRunEstimatesV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "DryRunListV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "SelectedSourceV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "checkedRebuildSources": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile --rebuild-source validation, exported on the compiler-cli entry (approved public allocation)"
+      },
+      "MAX_CONCEPT_BUDGET": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile --max-concepts upper bound, exported on the compiler-cli entry (approved public allocation)"
       }
     },
     "cli": {
@@ -347,7 +375,7 @@
       }
     },
     "shapePolicies": {
-      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog) were accepted by Root at the checkpoint-13 review within their stated scope. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the three members.",
+      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog; the PROPOSED addition compileDryRun awaits the same Root review) were accepted by Root at the checkpoint-13 review within their stated scope. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the four members.",
       "libraryOutputTypes": [
         {
           "facade": "core",
@@ -356,11 +384,12 @@
             "module": "src/sdk/core-types.ts",
             "name": "WikiCore"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the three members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the four members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
-            "catalog"
+            "catalog",
+            "compileDryRun"
           ]
         },
         {
@@ -370,11 +399,12 @@
             "module": "src/sdk/types.ts",
             "name": "Wiki"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's three additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the three members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's four additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the four members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
-            "catalog"
+            "catalog",
+            "compileDryRun"
           ]
         }
       ]
@@ -576,14 +606,6 @@
   "deferredFromSource": {
     "note": "Features the internal branch's public composition carries that this candidate deliberately does not (Root ruling, checkpoint 8). They are recorded debt, not parity: this candidate does not claim the full source roadmap.",
     "items": [
-      {
-        "feature": "compile --dry-run / compileDryRun",
-        "reason": "built on the source branch's classic-compile contract (completed-empty extraction, rebuild selection); this tree keeps the public baseline's compile contract"
-      },
-      {
-        "feature": "compile --rebuild-source / rebuildSources",
-        "reason": "same: it changes the classic compile's change detection and run identity"
-      },
       {
         "feature": "batch compile under --no-pages-limit",
         "reason": "the public baseline's concept withdrawal is not implemented for a batch run; the batch driver refuses the option before any effect"

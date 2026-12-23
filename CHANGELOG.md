@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Compile
+
+- Add `llmwiki compile --dry-run` and SDK `compileDryRun()`: the next compile's plan as JSON with no model call, no credentials and no page, state, candidate or run-store write.
+- Add `llmwiki compile --rebuild-source <ids...>` and SDK `rebuildSources`: extract named unchanged sources again without a stored snapshot. The request is additive and is bound to a batch run's identity.
+- Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
+- `WikiCore` and `Wiki` gain one more member, `compileDryRun`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the four members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.

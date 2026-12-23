@@ -244,6 +244,24 @@ export interface CompileOptions {
    * pending-embedding retries.
    */
   embeddings?: boolean;
+  /**
+   * Explicit per-source concept budget, an integer from 1 to 20 (CLI:
+   * `compile --max-concepts <n>`). The extraction prompt and the tool schema's
+   * `maxItems` state it, and an extraction answer over it fails before page
+   * generation instead of being trimmed. Retained and new concepts count
+   * together. Omitted ⇒ the default request and no change to any prompt.
+   * Changing or clearing it recompiles the pages it shaped.
+   */
+  maxConceptsPerSource?: number;
+  /**
+   * Explicitly rebuild these sources (source-relative ids) even when their
+   * bytes are unchanged: each is extracted again, never from a committed
+   * extraction snapshot, and its shared-owner closure follows. Other detected
+   * changes are processed as usual. Normalized, and each refused unless it is
+   * a selected Markdown source and a confined regular file, before any effect
+   * (see compiler/rebuild-sources.ts). Omitted ⇒ an ordinary compile.
+   */
+  rebuildSources?: readonly string[];
 }
 
 /**

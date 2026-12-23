@@ -38,7 +38,7 @@ export type {
 export type { RecordIntentV1 } from "./operation-bundles/record-intent.js";
 export type { PreparedEffectRefV1 } from "./operation-bundles/prepare-record.js";
 export type { SdkOperationOptions, WikiOperationSurface, RecordPreparationResultV1 } from "./sdk/operations-facade.js";
-export type { CreateWikiOptions, SdkCompileOptions, ContextPackOptions } from "./sdk/core-types.js";
+export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, ContextPackOptions } from "./sdk/core-types.js";
 export type { IngestResult, CompileResult, QueryResult } from "./utils/types.js";
 export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-types.js";
 export type { IngestTextInput } from "./commands/ingest.js";
@@ -206,3 +206,4 @@ export { openFederation, type OpenFederationOptions } from "./portable/federatio
 export { FEDERATION_CAPABILITY, FEDERATION_LIMITS, FEDERATION_PROTOCOL_V2 } from "./portable/federation/contracts.js";
 export type * from "./portable/federation/contracts.js";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "./compiler/batch/contracts.js";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";
