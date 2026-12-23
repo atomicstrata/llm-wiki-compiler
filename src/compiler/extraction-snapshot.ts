@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { slugify } from "../utils/markdown.js";
 import { requireOnUse } from "../utils/require-on-use.js";
-import { getActiveProviderName, resolveActiveModelId } from "../utils/provider.js";
+import { extractionProviderIdentity } from "../utils/extraction-provider.js";
 import type { ExtractedConcept, SourceState, SourceChange, WikiState } from "../utils/types.js";
 import type { ExtractionResult } from "./deps.js";
 import { buildExtractionPrompt, CONCEPT_EXTRACTION_TOOL, PROMPT_VERSION } from "./prompts.js";
@@ -54,7 +54,7 @@ export function extractionSourceHash(content: string): string {
 export function extractionFingerprint(): string {
   const host = compilerModelScope()?.models.extraction;
   return extractionSourceHash(JSON.stringify([
-    PROMPT_VERSION, host?.provider ?? getActiveProviderName(), host?.model ?? resolveActiveModelId(),
+    PROMPT_VERSION, ...(host ? [host.provider, host.model] : extractionProviderIdentity()),
     buildExtractionPrompt("", ""), CONCEPT_EXTRACTION_TOOL,
   ]));
 }

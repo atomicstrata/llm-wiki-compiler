@@ -88,6 +88,20 @@ Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - 
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate base URL for embeddings requests. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for embeddings requests. When unset, embeddings reuse `OPENAI_API_KEY` - set this whenever the embeddings endpoint belongs to someone else |
 
+## Dedicated concept extraction
+
+Concept extraction can use its own OpenAI-compatible endpoint while a different provider writes pages and answers queries. This is opt-in: with none of these variables set, extraction uses the provider selected by `LLMWIKI_PROVIDER` exactly as before.
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_EXTRACTION_MODEL` | With the group | Model id served by the extraction endpoint |
+| `LLMWIKI_EXTRACTION_BASE_URL` | With the group | HTTP(S) base URL of the extraction endpoint, without embedded credentials. **Must include `/v1`** |
+| `LLMWIKI_EXTRACTION_API_KEY` | With the group | Credential for the extraction endpoint only. llmwiki never substitutes `OPENAI_API_KEY` for it |
+
+Set all three or none. A partial group fails before any request and names the missing variables. See [Dedicated extraction endpoint](/configuration/providers#dedicated-extraction-endpoint) for behavior and trust boundaries.
+
+---
+
 ## Converse gateway
 
 `LLMWIKI_CONVERSE_TOOL_CHOICE` accepts `any` (default) or `auto`. Unset or

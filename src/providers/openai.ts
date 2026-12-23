@@ -12,8 +12,10 @@ import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
 import { EMBEDDING_MODELS, OPENAI_DEFAULT_TIMEOUT_MS } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import { assertVectorValid, normalizeEmbeddingData } from "../utils/embeddings-validate.js";
-import { reasoningParams, tokenLimitParams } from "./openai-request.js";
+import { OpenAIRequestConfigError, reasoningParams, tokenLimitParams } from "./openai-request.js";
 import { extraBodyParams } from "./openai-extra-body.js";
+import { isolatedCredentialOptions } from "./openai-isolated-credentials.js";
+import { schemaToolRequest, validatedSchemaOutput, type OpenAIToolMode } from "./openai-structured-output.js";
 
 /**
  * Load the OpenAI SDK when the first client is built. The provider factory
@@ -29,6 +31,18 @@ function loadOpenAI(): typeof OpenAI {
 interface OpenAIProviderOptions {
   baseURL?: string;
   apiKey?: string;
+  /**
+   * `json_schema` sends the one tool's schema as a strict `response_format` for
+   * endpoints that cannot call functions, and validates the reply locally.
+   * Defaults to `function`.
+   */
+  toolMode?: OpenAIToolMode;
+  /**
+   * Use only `apiKey`: ignore the SDK's environment-derived custom headers,
+   * admin key, organization and project, so a dedicated endpoint never receives
+   * the writing provider's account metadata.
+   */
+  isolateCredentials?: boolean;
   embeddingsBaseURL?: string;
   /**
    * Credential for the EMBEDDINGS endpoint, when it differs from the chat one.
@@ -162,10 +176,12 @@ export class OpenAIProvider implements LLMProvider {
   protected readonly embeddingsClient: OpenAI;
   protected readonly model: string;
   protected readonly configuredEmbeddingModel?: string;
+  private readonly toolMode: OpenAIToolMode;
 
   constructor(model: string, options: OpenAIProviderOptions = {}) {
     usageEnabled();
     this.model = model;
+    this.toolMode = options.toolMode ?? "function";
     this.configuredEmbeddingModel = options.embeddingModel;
     // The OpenAI SDK (v6+) throws on a missing/empty key at construction. Real
     // credential validation is owned by the provider guard, so pass a
@@ -176,6 +192,7 @@ export class OpenAIProvider implements LLMProvider {
       apiKey: resolvedKey,
       baseURL: options.baseURL ?? null,
       timeout,
+      ...(options.isolateCredentials ? isolatedCredentialOptions(resolvedKey) : {}),
     });
     this.embeddingsClient = this.buildEmbeddingsClient(options, resolvedKey, timeout);
   }
@@ -192,12 +209,14 @@ export class OpenAIProvider implements LLMProvider {
    */
   private buildEmbeddingsClient(options: OpenAIProviderOptions, chatKey: string, timeout: number): OpenAI {
     if (!options.embeddingsBaseURL && !options.embeddingsApiKey) return this.client;
+    const apiKey = this.resolveEmbeddingsKey(options, chatKey);
     return new (loadOpenAI())({
-      apiKey: this.resolveEmbeddingsKey(options, chatKey),
+      apiKey,
       // Falls back to the chat base URL: when only the credential differs, the
       // endpoint is unchanged.
       baseURL: options.embeddingsBaseURL ?? options.baseURL ?? null,
       timeout,
+      ...(options.isolateCredentials ? isolatedCredentialOptions(apiKey) : {}),
     });
   }
 
@@ -297,6 +316,7 @@ export class OpenAIProvider implements LLMProvider {
     tools: LLMTool[],
     maxTokens: number,
   ): Promise<string> {
+    if (this.toolMode === "json_schema") return this.schemaToolCall(system, messages, tools, maxTokens);
     const openaiTools = tools.map(translateToolToOpenAI);
 
     const response = await this.client.chat.completions.create({
@@ -314,6 +334,20 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     return response.choices[0]?.message?.content ?? "";
+  }
+
+  /** Use the endpoint's schema decoder, then independently verify what it returned. */
+  private async schemaToolCall(system: string, messages: LLMMessage[], tools: LLMTool[], maxTokens: number): Promise<string> {
+    const { validate, responseFormat } = schemaToolRequest(tools);
+    // The reply is validated against this contract, so an operator body must not replace it.
+    if ("response_format" in extraBodyParams()) {
+      throw new OpenAIRequestConfigError("LLMWIKI_OPENAI_EXTRA_BODY cannot override response_format in json_schema tool mode.");
+    }
+    const response = await this.client.chat.completions.create({
+      ...this.requestBase(system, messages, maxTokens), response_format: responseFormat,
+    });
+    recordUsage(() => ({ provider: "openai", model: response?.model || this.model, requestId: response?._request_id, responseId: response?.id, operation: "toolCall", usage: openaiUsage(response?.usage) }));
+    return validatedSchemaOutput(response, validate);
   }
 
   /** Produce a single embedding vector via the OpenAI embeddings API. */
