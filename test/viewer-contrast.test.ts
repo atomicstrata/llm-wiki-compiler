@@ -36,21 +36,18 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readFile } from "fs/promises";
-import path from "path";
 import { contrast } from "./fixtures/color-contrast.js";
+import { servedThemeTokens } from "./fixtures/viewer-theme-css.js";
 
-const TOKENS = path.resolve("src/viewer/assets/themes/nebula.css");
-
-/** Read a token's value from a given theme block in the tokens stylesheet. */
+/**
+ * Read a public token as the viewer serves it under a Nebula theme. The public
+ * names are aliases in the theme package's llmwiki adapter, so the value is
+ * resolved through the served cascade rather than read from one file.
+ */
 async function token(name: string, theme: "dark" | "light"): Promise<string> {
-  const css = await readFile(TOKENS, "utf-8");
-  const blockStart =
-    theme === "dark" ? css.indexOf('[data-theme="nebula-light"] {') : css.lastIndexOf('[data-theme="nebula-light"]');
-  const block = css.slice(blockStart, css.indexOf("}", blockStart));
-  const match = block.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
-  if (!match) throw new Error(`token ${name} not found in the ${theme} block`);
-  return match[1];
+  const value = (await servedThemeTokens(`nebula-${theme}`, theme)).get(name.replace(/^--/, ""));
+  if (!value || !/^#[0-9a-fA-F]{6}$/.test(value)) throw new Error(`token ${name} not found in the ${theme} theme`);
+  return value;
 }
 
 type ThemeName = "dark" | "light";
