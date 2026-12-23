@@ -42,6 +42,7 @@ import { collectStatus } from "../status/collect.js";
 import { pickSearchRefs, loadSelectedRefs } from "../search/retrieval.js";
 import { getPage } from "../pages/list.js";
 import { getSource } from "../sources/store.js";
+import { attestPageSources } from "../sources/attest.js";
 import { deleteSourceRouted, routedListPages, routedListSources } from "../catalog/routes.js";
 import { withCooperativeWriterLock } from "../operation-bundles/registered-project-lock.js";
 import { runOkfExport } from "../export/okf/run.js";
@@ -160,6 +161,9 @@ export function createWikiCoreAtRoot(root: string, options: CreateWikiOptions): 
 
     // Under the project lock on every project; the gated lock once registered.
     deleteSource: (id) => runQuiet(() => withCooperativeWriterLock(root, "source delete", () => deleteSourceRouted(root, id))),
+
+    // Takes the project mutation lock itself, so no extra gate here.
+    attestPageSources: (input) => runQuiet(() => attestPageSources(root, input)),
 
     status: () => runQuiet(() => collectStatus(root)),
 

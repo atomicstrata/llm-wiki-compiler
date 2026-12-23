@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Sources
+
+- Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page.
+- `WikiCore` and `Wiki` gain one more member, `attestPageSources`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the four members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.

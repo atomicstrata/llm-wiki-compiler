@@ -67,6 +67,8 @@ export type { EvalReport } from "@atomicstrata/llmwiki-core";
 export type { WikiStatus } from "@atomicstrata/llmwiki-core";
 export type { PageRecord } from "@atomicstrata/llmwiki-core";
 export type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "@atomicstrata/llmwiki-core";
+export { AttestationRefusedError } from "@atomicstrata/llmwiki-core";
+export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "@atomicstrata/llmwiki-core";
 // WriteStatus is part of IngestResult — re-exported so callers needn't deep-import utils/types.
 export type { WriteStatus } from "@atomicstrata/llmwiki-core";
 

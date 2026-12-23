@@ -168,7 +168,8 @@ function classifyConceptPages(
  */
 function lastCompileTime(sources: Record<string, { compiledAt: string }>): string | null {
   const safe = isPlainObject(sources) ? sources : {};
-  const times = Object.values(safe).map((s) => s.compiledAt);
+  // An empty time marks a source recorded without a compile (an attestation).
+  const times = Object.values(safe).map((s) => s.compiledAt).filter((time) => time !== "");
   return times.length > 0 ? times.sort().slice(-1)[0] : null;
 }
 

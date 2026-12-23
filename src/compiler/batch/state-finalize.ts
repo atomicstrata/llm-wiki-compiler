@@ -24,6 +24,7 @@ import { compileStateMetaOf, CompileStateError, FROZEN_ORDER_PREFIX, ORDINAL_LIM
 import { assertLegacyUnchanged, openCompileState } from "../../cstate/store.js";
 import type { SegmentRow } from "../../segments/contracts.js";
 import type { SourceState } from "../../utils/types.js";
+import { keepAttestations } from "../../utils/state.js";
 import { promptModifiersDigest } from "../prompt-modifiers.js";
 import { BatchCompileError } from "./contracts.js";
 import type { ExtractionRowV1 } from "./extract.js";
@@ -49,7 +50,7 @@ async function changeStored(run: BatchRun, file: string, old: SourceRowV1<Source
     await change(run, orderKey(old.o), undefined);
     deltas.sources -= 1;
   } else {
-    await change(run, sourceKey(file), { o: old.o, v: next.entry });
+    await change(run, sourceKey(file), { o: old.o, v: keepAttestations(next.entry, old.v) });
   }
 }
 

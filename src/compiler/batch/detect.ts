@@ -26,7 +26,7 @@ import { diskStreamingDirectory, type StreamingLocalDirectory } from "../../stor
 import type { LegacyLocalReads } from "../../storage/legacy-local-reads.js";
 import { isSourceExcluded, isSourceSelected, loadSourceSelectionFrom, type SourceSelection } from "../../sources/selection.js";
 import { SOURCES_DIR } from "../../utils/constants.js";
-import type { SourceChange } from "../../utils/types.js";
+import type { SourceChange, SourceState } from "../../utils/types.js";
 import { CompileStateError, ORDINAL_LIMIT } from "../../cstate/contracts.js";
 import { BatchCompileError, seqKey } from "./contracts.js";
 import { inheritPublished } from "./inherit.js";
@@ -126,6 +126,14 @@ function classify(previous: string | undefined, hash: string): SourceChange["sta
   return previous === hash ? "unchanged" : "changed";
 }
 
+/** Row key of a slug some source attests an authored page for (read at extraction, by point lookup). */
+export const authoredSlugKey = (slug: string): string => `au:${slug}`;
+
+/** Remember the slugs `entry` attests, so extraction can protect those pages without rescanning the state. */
+async function recordAuthored(run: BatchRun, entry: SourceState | undefined): Promise<void> {
+  for (const slug of Object.keys(entry?.authored ?? {})) await run.put(authoredSlugKey(slug), 1);
+}
+
 /** Append one detected row. */
 async function detectedRow(run: BatchRun, seq: number, row: DetectedRowV1): Promise<void> {
   await run.put(seqKey("d:", seq), row);
@@ -142,13 +150,16 @@ export async function runDetection(run: BatchRun, state: StateSnapshot, reads: L
   let seq = 0;
   for await (const row of run.scan("f:")) {
     const file = row.k.slice(2);
-    const detected = classify((await state.source(file))?.hash, (row.v as ListedSourceV1).hash as string);
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    const detected = classify(entry?.hash, (row.v as ListedSourceV1).hash as string);
     const promoted = detected === "unchanged" && promote;
     await detectedRow(run, seq++, { file, detected, scoped: promoted ? "changed" : detected });
   }
   const selection = await loadSourceSelectionFrom(reads);
   for await (const file of state.sourcesInOrder()) {
     if ((await run.get(`f:${file}`)) !== undefined) continue;
+    await recordAuthored(run, await state.source(file));
     await detectedRow(run, seq++, { file, detected: "deleted", scoped: "deleted", ...(isSourceSelected(file, selection) ? {} : { reason: "deselected" as const }) });
     await report(run, { kind: "deleted", file });
   }

@@ -52,7 +52,7 @@ export async function writeSources(root: string, sources: Readonly<Record<string
 export const sourceNaming = (title: string, ...concepts: string[]): string => `# ${title}\n\n${title} discusses things.\n\nConcepts: ${concepts.join(", ")}\n`;
 
 /** A fresh project root with the standard directories. */
-async function freshRoot(label: string): Promise<string> {
+export async function freshRoot(label: string): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), `llmwiki-batch-${label}-`));
   for (const dir of ["sources", "wiki/concepts", "wiki/queries", ".llmwiki"]) await mkdir(path.join(root, dir), { recursive: true });
   return root;

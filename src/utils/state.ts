@@ -115,6 +115,17 @@ export async function writeStateTo(records: LegacyLocalRecords, state: WikiState
 }
 
 /**
+ * `entry` carrying the attestations of the entry it replaces. A compile or
+ * review write replaces a source entry wholesale, but attestations belong to
+ * authored pages, not to that write, so they survive it unless the caller
+ * supplies its own map. Shared by the classic and the segmented state writers.
+ */
+export function keepAttestations(entry: SourceState, previous: SourceState | undefined): SourceState {
+  const authored = entry.authored ?? previous?.authored;
+  return authored ? { ...entry, authored } : entry;
+}
+
+/**
  * Pure in-memory transform: set a single source's entry on `state` (mutating it
  * in place) and return it. The SINGLE source of truth for the per-source merge,
  * shared by the incremental on-disk {@link updateSourceState} and the in-memory
@@ -125,7 +136,7 @@ export function applySourceState(
   sourceFile: string,
   entry: SourceState,
 ): WikiState {
-  state.sources[sourceFile] = entry;
+  state.sources[sourceFile] = keepAttestations(entry, state.sources[sourceFile]);
   return state;
 }
 
