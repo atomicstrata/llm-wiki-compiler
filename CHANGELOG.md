@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Context
+
+- Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.
