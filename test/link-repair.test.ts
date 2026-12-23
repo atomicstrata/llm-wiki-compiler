@@ -50,6 +50,13 @@ describe("repairLinks", () => {
     );
   });
 
+  it("never redirects an explicit identity to a page with a flattened prefix", async () => {
+    await writePage("alpha", "Intended target.");
+    await writePage("conceptsalpha-guide", "Unrelated page.");
+    await writePage("deployment", "See [[concepts/alpha]] and [[queries/alpha]].");
+    expect(await repairLinks(tmpDir)).toEqual([]);
+  });
+
   // Publication approval waives a broken link that repair can resolve, and the
   // viewer reads links in HTML blocks as live; repair must honour that promise.
   it("repairs a link inside an HTML block that publication approval accepts", async () => {

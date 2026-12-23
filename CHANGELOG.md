@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Query and links
+
+- Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.

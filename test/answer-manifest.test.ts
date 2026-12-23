@@ -16,6 +16,8 @@ it.each([
   ["missing citations", { citations: undefined }],
   ["unknown status", { citations: [{ target: "x", status: "other" }] }],
   ["non-normalized target", { citations: [{ target: "Two Words", status: "broken" }] }],
+  ["traversal target", { citations: [{ target: "concepts/../x", status: "broken" }] }],
+  ["typed target", { citations: [{ target: "papers/x", status: "resolved", pageId: "concepts/x" }] }],
   ["duplicate target", { citations: [{ target: "x", status: "broken" }, { target: "x", status: "broken" }] }],
   ["missing page identity", { citations: [{ target: "x", status: "resolved" }] }],
   ["typed page identity", { citations: [{ target: "x", status: "resolved", pageId: "papers/x" }] }],
@@ -36,6 +38,7 @@ it("preserves all supported observations including the normalized empty broken t
   const candidate = await writeFreshCandidate(root.dir, answerDraft());
   const citationManifest = { ...answerDraft().citationManifest, citations: [
     { target: "alias", status: "resolved", pageId: "queries/Raw Name" },
+    { target: "queries/Raw Name", status: "resolved", pageId: "queries/Raw Name" },
     { target: "pending", status: "pending", candidateIds: ["pending-01", "pending-02"] },
     { target: "", status: "broken" },
   ] };
