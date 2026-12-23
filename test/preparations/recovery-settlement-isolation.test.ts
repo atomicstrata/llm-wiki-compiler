@@ -11,7 +11,8 @@
  * permission fails. Nothing is mocked and no record is planted.
  */
 
-import { chmod, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { allowCreate, denyCreate } from "../fixtures/platform-file-errors.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -70,7 +71,7 @@ describe("cancellation re-drive isolation", () => {
   let root: string | undefined;
   let unwritable: string | undefined;
   afterEach(async () => {
-    if (unwritable !== undefined) await chmod(unwritable, 0o700);
+    if (unwritable !== undefined) await allowCreate(unwritable);
     if (root !== undefined) await rm(root, { recursive: true, force: true });
     root = undefined; unwritable = undefined;
   });
@@ -90,7 +91,7 @@ describe("cancellation re-drive isolation", () => {
     // leave this passing for the wrong reason.
     const [first, second] = (await scanPreparationInventory(root)).manifests.map((manifest) => manifest.workspaceId);
     unwritable = preparationPaths(root, first!).runsRoot;
-    await chmod(unwritable, 0o500);
+    await denyCreate(unwritable);
     await acquireMutationLockBlocking(root, "ordinary");
     await releaseLock(root);
     expect((await readRun(staged.get(second!)!)).state).toBe("cancelled");
@@ -102,7 +103,7 @@ describe("cancellation re-drive isolation", () => {
     const faulted = await stageInWorkspace(root, FAULT_WORKSPACE);
     await leaveCancelling(faulted);
     unwritable = preparationPaths(root, FAULT_WORKSPACE).runsRoot;
-    await chmod(unwritable, 0o500);
+    await denyCreate(unwritable);
     expect(await acquireMutationLock(root, "ordinary")).toBe(true);
     await releaseLock(root);
     expect((await readRun(faulted)).state).toBe("cancelling");
@@ -113,10 +114,10 @@ describe("cancellation re-drive isolation", () => {
     const faulted = await stageInWorkspace(root, FAULT_WORKSPACE);
     await leaveCancelling(faulted);
     const runsRoot = preparationPaths(root, FAULT_WORKSPACE).runsRoot;
-    await chmod(runsRoot, 0o500);
+    await denyCreate(runsRoot);
     await acquireMutationLockBlocking(root, "ordinary");
     await releaseLock(root);
-    await chmod(runsRoot, 0o700);
+    await allowCreate(runsRoot);
     await acquireMutationLockBlocking(root, "ordinary");
     await releaseLock(root);
     expect((await readRun(faulted)).state).toBe("cancelled");

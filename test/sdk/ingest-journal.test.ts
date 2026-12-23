@@ -28,20 +28,24 @@ describe("SDK ingest journaling is root-bound", () => {
     // >= MIN_SOURCE_CHARS (50) so ingest doesn't reject the content.
     await writeFile(srcFile, "Source body content for the SDK journaling regression test.", "utf-8");
 
-    process.chdir(foreignCwd); // cwd != root — the case the CLI test can't cover
-    await createWiki({ root }).ingest({ source: srcFile });
+    try {
+      process.chdir(foreignCwd); // cwd != root — the case the CLI test can't cover
+      await createWiki({ root }).ingest({ source: srcFile });
 
-    // Journal lands under ROOT, never under the foreign cwd.
-    expect(existsSync(path.join(root, LOG_FILE))).toBe(true);
-    expect(existsSync(path.join(foreignCwd, LOG_FILE))).toBe(false);
+      // Journal lands under ROOT, never under the foreign cwd.
+      expect(existsSync(path.join(root, LOG_FILE))).toBe(true);
+      expect(existsSync(path.join(foreignCwd, LOG_FILE))).toBe(false);
 
-    const log = await readFile(path.join(root, LOG_FILE), "utf-8");
-    expect(log).toMatch(/^## \[.+Z\] ingest \| /m);
-    expect(log).toContain("- Saved: sources/"); // root-relative, not an absolute path
-    expect(log).not.toMatch(/- Saved: \//); // never an absolute /... path
-
-    await rm(root, { recursive: true, force: true });
-    await rm(foreignCwd, { recursive: true, force: true });
+      const log = await readFile(path.join(root, LOG_FILE), "utf-8");
+      expect(log).toMatch(/^## \[.+Z\] ingest \| /m);
+      expect(log).toContain("- Saved: sources/"); // root-relative, not an absolute path
+      expect(log).not.toMatch(/- Saved: \//); // never an absolute /... path
+    } finally {
+      // Windows locks the process cwd against deletion: leave it before removing.
+      process.chdir(originalCwd);
+      await rm(root, { recursive: true, force: true });
+      await rm(foreignCwd, { recursive: true, force: true });
+    }
   });
 
   it("wiki.ingestText also journals the ingest under root with a relative Saved path", async () => {

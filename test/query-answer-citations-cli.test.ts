@@ -3,7 +3,8 @@
  * local aimock HTTP fixtures; losing the command's print call must fail these.
  */
 import { expect, it } from "bun:test";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import { mockClaudeEnv, useAimockLifecycle, type MockClaudeHandle } from "./fixtures/aimock-helper.js";
 import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
@@ -18,25 +19,31 @@ it.each([false, true])("reports unavailable and preserves the answer with reques
   const root = await workspace();
   const unreadable = path.join(root, "wiki/concepts/unrelated.md");
   await writeFile(unreadable, "---\ntitle: Unrelated\n---\nUnrelated body.\n");
-  await chmod(unreadable, 0o000);
-  await expect(readFile(unreadable)).rejects.toMatchObject({ code: "EACCES" });
-  const args = ["query", "Explain alpha", ...(save ? ["--save"] : [])];
-  const result = await runCLI(args, root, { ...mockClaudeEnv(handle), VOYAGE_API_KEY: "" });
-  expectCLIExit(result, save ? 1 : 0);
-  expect(result.stdout).toContain(CITED_ANSWER);
-  expect(result.stderr).toContain("Answer citations: unavailable");
-  expect(result.stderr).toContain("EACCES");
-  expect(result.stderr).toContain("unrelated.md");
-  expect(result.stdout).not.toContain("Answer citations: none recognized");
-  expect(result.stdout).not.toContain("Answer citations: 1 resolved");
-  expect(await readFile(path.join(root, "log.md"), "utf8")).toContain("query | Explain alpha");
-  const savedFile = path.join(root, "wiki/queries/explain-alpha.md");
-  await expect(readFile(savedFile)).rejects.toMatchObject({ code: "ENOENT" });
-  if (save) {
-    expect(result.stdout).toContain("Answer publication refused: citation validation unavailable");
-    expect(result.stdout).not.toContain("Tip: use --save");
+  await denyRead(unreadable);
+  try {
+    // The platform's own refusal code for a denied read: EACCES on POSIX, EPERM on Windows (access denied maps to it).
+    const denied = await readFile(unreadable).then(() => undefined, (error: NodeJS.ErrnoException) => error.code);
+    expect(denied).toBe(process.platform === "win32" ? "EPERM" : "EACCES");
+    const args = ["query", "Explain alpha", ...(save ? ["--save"] : [])];
+    const result = await runCLI(args, root, { ...mockClaudeEnv(handle), VOYAGE_API_KEY: "" });
+    expectCLIExit(result, save ? 1 : 0);
+    expect(result.stdout).toContain(CITED_ANSWER);
+    expect(result.stderr).toContain("Answer citations: unavailable");
+    expect(result.stderr).toContain(denied!);
+    expect(result.stderr).toContain("unrelated.md");
+    expect(result.stdout).not.toContain("Answer citations: none recognized");
+    expect(result.stdout).not.toContain("Answer citations: 1 resolved");
+    expect(await readFile(path.join(root, "log.md"), "utf8")).toContain("query | Explain alpha");
+    const savedFile = path.join(root, "wiki/queries/explain-alpha.md");
+    await expect(readFile(savedFile)).rejects.toMatchObject({ code: "ENOENT" });
+    if (save) {
+      expect(result.stdout).toContain("Answer publication refused: citation validation unavailable");
+      expect(result.stdout).not.toContain("Tip: use --save");
+    }
+    expect(handle.mock.getRequests()).toHaveLength(2);
+  } finally {
+    await allowRead(unreadable);
   }
-  expect(handle.mock.getRequests()).toHaveLength(2);
 }, 30_000);
 
 /** Register selection and exactly one answer handler on each fresh mock. */

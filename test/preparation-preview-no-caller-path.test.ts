@@ -38,9 +38,11 @@
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "bun:test";
+import { portableMemoryPath } from "./storage/logged-paths.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const SRC_PREFIX = path.join(REPO_ROOT, "src") + path.sep;
+/** TypeScript hands out file names normalized to forward slashes on every platform, so the prefix is compared in slash form. */
+const SRC_PREFIX = `${portableMemoryPath(path.join(REPO_ROOT, "src"))}/`;
 const SERVICE_STAGE = path.join(REPO_ROOT, "src/preparations/service-stage.ts");
 const REQUEST_TYPE = "PreviewRequestV1";
 /** Depth bound, so a cyclic request shape fails the assertion instead of hanging. */
@@ -114,7 +116,7 @@ function requestType(): { checker: ts.TypeChecker; type: ts.Type; source: ts.Sou
  */
 function declaredInSrc(type: ts.Type): boolean {
   const declarations = type.getSymbol()?.declarations ?? type.aliasSymbol?.declarations ?? [];
-  return declarations.some((node) => node.getSourceFile().fileName.startsWith(SRC_PREFIX));
+  return declarations.some((node) => portableMemoryPath(node.getSourceFile().fileName).startsWith(SRC_PREFIX));
 }
 
 /** A reader's payload is what it resolves to, so the walk follows through it. */

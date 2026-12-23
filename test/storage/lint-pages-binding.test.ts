@@ -44,7 +44,7 @@ import { describe, expect, it } from "bun:test";
 import { collectAllPages, collectAllPagesFrom, type LintPageSources } from "../../src/linter/rules-shared.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "lint-pages-";
@@ -94,12 +94,13 @@ mintOnceThenRemove(tracker, async () => {
  */
 function sourcesOver(minted: Minted<Collected>, log: string[], replaced: Partial<LintPageSources> = {}): LintPageSources {
   const { copy, dir } = minted;
-  const listing = (relDir: string) => { const held = copy.listings.get(relDir); if (held === undefined) throw enoent(); return held; };
+  // The copy is keyed in slash form; the collection hands native relative paths, so convert at each entry.
+  const listing = (relDir: string) => { const held = copy.listings.get(slashed(relDir)); if (held === undefined) throw enoent(); return held; };
   return {
-    exists: async (rel) => { log.push(`exists ${rel}`); return copy.listings.has(rel) || copy.files.has(rel); },
-    listNames: async (relDir) => { log.push(`names ${relDir}`); return listing(relDir).map((entry) => entry.name); },
-    listEntries: async (relDir) => { log.push(`entries ${relDir}`); return listing(relDir); },
-    readText: async (rel) => { log.push(`read ${rel}`); return heldText(copy, rel); },
+    exists: async (rel) => { log.push(`exists ${slashed(rel)}`); return copy.listings.has(slashed(rel)) || copy.files.has(slashed(rel)); },
+    listNames: async (relDir) => { log.push(`names ${slashed(relDir)}`); return listing(relDir).map((entry) => entry.name); },
+    listEntries: async (relDir) => { log.push(`entries ${slashed(relDir)}`); return listing(relDir); },
+    readText: async (rel) => { log.push(`read ${slashed(rel)}`); return heldText(copy, rel); },
     locate: (rel) => path.join(dir, rel),
     ...replaced,
   };
@@ -114,7 +115,7 @@ const collectedInMemory = async (minted: Minted<Collected>): Promise<Collected> 
 });
 
 /** The pages' paths relative to the wiki project, in the order given. */
-const relative = (pages: readonly Page[]): string[] => pages.map((page) => path.relative(wiki.dir, page.filePath));
+const relative = (pages: readonly Page[]): string[] => pages.map((page) => slashed(path.relative(wiki.dir, page.filePath)));
 /** The `.md` names the copy's listing of `relDir` holds, in the order the disk listed them. */
 const listedPages = (relDir: string): string[] => wiki.copy.listings.get(relDir)!.map((entry) => entry.name).filter((name) => name.endsWith(".md")).map((name) => `${relDir}/${name}`);
 
@@ -183,18 +184,18 @@ describe("the order, the calls and the failures of a lint page collection", () =
     const [listingFault, readFault] = [planted(), planted()];
     const failingList = sourcesOver(wiki, [], { listNames: async () => { throw listingFault; } });
     await expect(collectAllPagesFrom(failingList)).rejects.toBe(listingFault);
-    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (rel.endsWith("/q.md")) throw readFault; return heldText(wiki.copy, rel); } });
+    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (slashed(rel).endsWith("/q.md")) throw readFault; return heldText(wiki.copy, rel); } });
     await expect(collectAllPagesFrom(failingRead)).rejects.toBe(readFault);
   });
 
   it("P9 wiki-wide swallows one directory's listing failure and returns the other pages, but rejects with the very error a page read rejects with", async () => {
     const base = sourcesOver(wiki, []);
     const research = `${WIKI}/research`;
-    const pages = await collectAllPagesFrom({ ...base, listEntries: async (relDir) => { if (relDir === research) throw planted(); return base.listEntries(relDir); } }, "wiki-wide");
-    expect(pages).toEqual(wiki.onDisk.wide.filter((page) => !path.relative(wiki.dir, page.filePath).startsWith(`${research}/`)));
+    const pages = await collectAllPagesFrom({ ...base, listEntries: async (relDir) => { if (slashed(relDir) === research) throw planted(); return base.listEntries(relDir); } }, "wiki-wide");
+    expect(pages).toEqual(wiki.onDisk.wide.filter((page) => !slashed(path.relative(wiki.dir, page.filePath)).startsWith(`${research}/`)));
     expect(pages.length).toBe(WIDE_PAGES.length - 1);
     const readFault = planted();
-    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (rel.endsWith("/p.md")) throw readFault; return heldText(wiki.copy, rel); } });
+    const failingRead = sourcesOver(wiki, [], { readText: async (rel) => { if (slashed(rel).endsWith("/p.md")) throw readFault; return heldText(wiki.copy, rel); } });
     await expect(collectAllPagesFrom(failingRead, "wiki-wide")).rejects.toBe(readFault);
   });
 

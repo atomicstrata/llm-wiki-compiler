@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
-  comparableFile, comparableLink, comparableOutput, comparablePath,
+  approvalPathToken, comparableFile, comparableLink, comparableOutput, comparablePath, droppedReadPathToken,
   EMBEDDING_MODEL, expectedEmbeddingFingerprint, type RunIdentity,
 } from "./fixtures/t1-journey-compare.js";
 
@@ -76,6 +76,45 @@ describe("T1 comparison hides only named generated metadata", () => {
     expect(comparableOutput(output, IDENTITY)).toBe(output.replace("ready: existing-topic-ab12cd34", "ready: existing-topic-<ID>"));
     expect(comparableLink("/tmp/run-a/outside/secret.md", IDENTITY)).toBe("<BASE>/outside/secret.md");
     expect(comparableLink("/elsewhere/tmp/run-a/secret.md", IDENTITY)).toBe("/elsewhere/tmp/run-a/secret.md");
+  });
+});
+
+describe("T1 comparison respells the approval path of a Windows run", () => {
+  const green = (target: string): string => `+ \u001b[32mApproved \u2192 \u001b[36m${target}\u001b[0m\u001b[0m`;
+
+  it("turns a native base and tail into <BASE> plus a slash tail, as the recorded incumbent has it", () => {
+    const base = "D:\\a\\run-1";
+    const windows = green(`${base}\\project\\wiki\\concepts\\existing-topic.md`);
+    expect(approvalPathToken(windows, base, "\\")).toBe(green("<BASE>/project/wiki/concepts/existing-topic.md"));
+  });
+
+  it("changes nothing on POSIX, and nothing when the base is only a prefix of another directory or absent", () => {
+    const posix = green("/tmp/run-a/project/wiki/concepts/existing-topic.md");
+    expect(approvalPathToken(posix, "/tmp/run-a", "/")).toBe(green("<BASE>/project/wiki/concepts/existing-topic.md"));
+    expect(approvalPathToken(green("/tmp/run-ab/x.md"), "/tmp/run-a", "/")).toBe(green("/tmp/run-ab/x.md"));
+    expect(approvalPathToken(green("/elsewhere/x.md"), "/tmp/run-a", "/")).toBe(green("/elsewhere/x.md"));
+  });
+});
+
+describe("T1 comparison respells native links and dropped-read paths of a Windows run", () => {
+  const WIN: RunIdentity = { ...IDENTITY, base: "C:\\Users\\runneradmin\\Temp\\llmwiki-t1-x" };
+  const dropped = (shown: string): string => `! Dropped wiki read (escapes-dir): ${shown} — its content does not resolve under the project root.`;
+
+  it("turns a native link target under the base into <BASE> plus a slash tail, and leaves a target that is only a prefix alone", () => {
+    expect(comparableLink(`${WIN.base}\\outside\\secret.md`, WIN, "\\")).toBe("<BASE>/outside/secret.md");
+    expect(comparableLink(`${WIN.base}-other\\secret.md`, WIN, "\\")).toBe(`${WIN.base}-other\\secret.md`);
+    expect(comparableLink("C:\\elsewhere\\secret.md", WIN, "\\")).toBe("C:\\elsewhere\\secret.md");
+  });
+
+  it("respells only the path a dropped-read warning names, and never a POSIX one", () => {
+    expect(droppedReadPathToken(dropped("wiki\\concepts\\escape.md"), "\\")).toBe(dropped("wiki/concepts/escape.md"));
+    // The command prints the warning with a colour code before the text, as the Windows journey log shows.
+    const coloured = (shown: string): string => `! \u001b[33mDropped wiki read (escapes-dir): ${shown} — its content does not resolve.\u001b[0m`;
+    expect(droppedReadPathToken(coloured("wiki\\concepts\\escape.md"), "\\")).toBe(coloured("wiki/concepts/escape.md"));
+    expect(comparableOutput(`${coloured("wiki/concepts/escape.md")}\n`, IDENTITY)).toBe(`${coloured("wiki/concepts/escape.md")}\n`);
+    expect(droppedReadPathToken("note wiki\\concepts\\escape.md", "\\")).toBe("note wiki\\concepts\\escape.md");
+    expect(droppedReadPathToken(dropped("wiki\\concepts\\escape.md"), "/")).toBe(dropped("wiki\\concepts\\escape.md"));
+    expect(comparableOutput(`${dropped("wiki/concepts/escape.md")}\n`, IDENTITY)).toBe(`${dropped("wiki/concepts/escape.md")}\n`);
   });
 });
 

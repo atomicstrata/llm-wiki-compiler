@@ -74,6 +74,8 @@ export interface OperationLeafObservation {
   bytes: number;
   dev: number;
   ino: number;
+  /** The open handle's exact `<dev>:<ino>` (bigint-spelled; `dev`/`ino` are Numbers and can round on NTFS). Set by the inventory walk. */
+  physicalId?: string;
   workspaceId?: string;
   bundleId?: string;
   runId?: string;

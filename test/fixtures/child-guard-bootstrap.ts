@@ -96,10 +96,31 @@ function guardUrl(value: string | undefined): string {
   return value as string;
 }
 
-/** Require a non-empty colon-separated list of existing absolute executables. */
-function deniedExecutables(value: string | undefined): string {
-  const entries = (value ?? "").split(":");
-  if (entries.some((entry) => !path.isAbsolute(entry) || !existsSync(entry))) {
+/**
+ * The entries of a colon-separated deny list.
+ *
+ * On Windows a colon also follows a drive letter, so a colon separates entries only when the next entry
+ * starts with its own drive (`D:\\a.exe:E:\\b.exe`); every other colon stays inside its entry, where the
+ * absolute-path check refuses it (a colon after the drive, such as a trailing one or an NTFS stream name,
+ * is rejected even when the filesystem would resolve that spelling). Nothing is dropped or rewritten: the value itself is passed on as is.
+ */
+function denyListEntries(value: string, platform: NodeJS.Platform): string[] {
+  return platform === "win32" ? value.split(/:(?=[A-Za-z]:[\\/])/u) : value.split(":");
+}
+
+/**
+ * Require a non-empty colon-separated list of existing absolute executables, for the given host's path flavour.
+ *
+ * @param value - The raw setting, which is returned unchanged when valid.
+ * @param platform - The path flavour of the host (the running platform unless a test pins it).
+ * @param exists - Whether a path exists (the filesystem unless a test supplies one).
+ * @returns `value`, verbatim.
+ * @throws When `value` is missing or any entry is empty, not absolute for the platform, or missing.
+ */
+export function deniedExecutables(value: string | undefined, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = existsSync): string {
+  const absolute = platform === "win32" ? (entry: string) => WINDOWS_DRIVE_ABSOLUTE.test(entry) && !entry.slice(2).includes(":") : path.posix.isAbsolute;
+  const entries = denyListEntries(value ?? "", platform);
+  if (entries.some((entry) => !absolute(entry) || !exists(entry))) {
     invalid(`${CHILD_GUARD_ENV.denyExec} must list existing absolute executables`);
   }
   return value as string;
@@ -211,20 +232,40 @@ export function runtimeOptionsVariable(runtime: ChildRuntime): "NODE_OPTIONS" | 
   return OPTIONS_VARIABLE[knownRuntime(runtime)];
 }
 
+/** A native Windows drive-absolute path (`C:\x` or `C:/x`); drive-relative, root-relative and UNC spellings are ambiguous. */
+const WINDOWS_DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
+
+/**
+ * The absolute path a preload `module` names, spelled as the options variable can carry it.
+ *
+ * On Windows a drive path's backslashes are separators, so they are rewritten to the forward slashes both
+ * runtimes accept; on POSIX a backslash is a literal filename character that cannot be carried, so it is refused.
+ */
+function preloadPath(module: string, platform: NodeJS.Platform): string {
+  const windows = platform === "win32";
+  const file = module.startsWith("file:") ? fileURLToPath(module, { windows }) : module;
+  if (windows) {
+    if (!WINDOWS_DRIVE_ABSOLUTE.test(file)) invalid("a preload module must be a drive-absolute path or a file: URL on Windows");
+    return file.replaceAll("\\", "/");
+  }
+  if (!path.posix.isAbsolute(file)) invalid("a preload module must be an absolute path or a file: URL");
+  return file;
+}
+
 /**
  * The flag that loads `module` before a `runtime` child's own code.
  *
  * @param runtime - The child's runtime.
  * @param module - The module, as an absolute path or a `file:` URL.
+ * @param platform - The path flavour of the child's host (the running platform unless a test pins it).
  * @returns `--import=<file: URL>` for Node, `--preload=<absolute path>` for Bun.
  */
-export function preloadFlag(runtime: ChildRuntime, module: string): string {
-  const file = module.startsWith("file:") ? fileURLToPath(module) : module;
-  if (!path.isAbsolute(file)) invalid("a preload module must be an absolute path or a file: URL");
+export function preloadFlag(runtime: ChildRuntime, module: string, platform: NodeJS.Platform = process.platform): string {
+  const file = preloadPath(module, platform);
   // BUN_OPTIONS and NODE_OPTIONS are split into arguments at whitespace, and Bun documents no quoting for
   // BUN_OPTIONS, so a path that would need quoting is refused rather than passed as something else.
   if (UNQUOTABLE.test(file)) invalid("a preload module path must not contain whitespace, quotes or backslashes");
-  return knownRuntime(runtime) === "node" ? `--import=${pathToFileURL(file).href}` : `--preload=${file}`;
+  return knownRuntime(runtime) === "node" ? `--import=${pathToFileURL(file, { windows: platform === "win32" }).href}` : `--preload=${file}`;
 }
 
 /** Characters a preload path cannot contain inside an options variable without quoting. */

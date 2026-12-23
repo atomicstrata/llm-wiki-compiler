@@ -8,7 +8,7 @@
  * fails in a later store reports exactly what earlier stores lost.
  */
 
-import { chmod, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { afterAll, afterEach, beforeAll } from "../config/storage-profile-hooks.js";
@@ -16,6 +16,7 @@ import { applyGc } from "../../src/indexed/gc.js";
 import { resolveStorageTestProfile } from "../config/storage-test-profile.js";
 import { catalogPin, catalogUnpin } from "../../src/indexed/maintenance.js";
 import { builtProject, gcMode as child, gcChild, savedPlan, storeLeaves, storePreview, removeBases } from "./gc-helpers.js";
+import { allowDeletion, denyDeletion } from "../fixtures/platform-file-errors.js";
 
 /**
  * The two cases below chain many durable child commits (seven commits plus an
@@ -167,7 +168,7 @@ describe("a deletion that fails part-way", () => {
     const root = await project("gcfix", "gcfiz");
     const { planFile } = await savedPlan(root);
     const later = path.join(root, ".llmwiki", "indexed", "gcfiz");
-    await chmod(later, 0o500);
+    await denyDeletion(later); // POSIX chmod 500; Windows needs delete denied on every file AND delete-child on the directory
     try {
       const failed = await child("apply", root, planFile);
       expect(failed.outcome).toBe("indexed_gc_partial");
@@ -176,7 +177,7 @@ describe("a deletion that fails part-way", () => {
       expect(partial.stores.some((entry) => entry.store === "gcfiz")).toBe(false);
       expect(partial.deletedLeaves).toBe(partial.stores.reduce((sum, entry) => sum + entry.deletedLeaves, 0));
     } finally {
-      await chmod(later, 0o700);
+      await allowDeletion(later);
     }
     const preview = (await savedPlan(root)).preview;
     expect([storePreview(preview, "gcfix").candidateBytes, storePreview(preview, "gcfiz").sample.length]).toEqual([0, 5]);

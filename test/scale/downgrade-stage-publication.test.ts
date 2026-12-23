@@ -13,6 +13,7 @@ import { buildDowngradePlan, parseDowngradePlan, serializeDowngradePlan } from "
 import { planScaleV2 } from "../../src/scale/plan-v2.js";
 import * as durability from "../../src/utils/atomic-write-durability.js";
 import { EVENTS_FILE, RELATIONS_FILE } from "../../src/utils/constants.js";
+import { isPrivateMode } from "../fixtures/private-mode.js";
 
 const expectedBytes = '{"synthetic":"staged"}\n';
 const incumbentBytes = '{"synthetic":"prior"}\n';
@@ -99,7 +100,7 @@ async function interrupt(fixture: Fixture): Promise<bigint> {
   const original = await lstat(target, { bigint: true });
   expect(original.nlink).toBe(2n);
   expect((await lstat(target + ".tmp", { bigint: true })).ino).toBe(original.ino);
-  expect((await lstat(target)).mode & 0o777).toBe(0o600);
+  expect(isPrivateMode((await lstat(target)).mode)).toBe(true);
   expect(await readFile(target, "utf8")).toBe(JSON.stringify({ format: "llmwiki-scale-downgrade-stage", version: 1, ...input }) + "\n");
   await expect(lstat(target + ".writing")).rejects.toMatchObject({ code: "ENOENT" });
   await expect(readStageOf(root, dir, 1, plan.digest)).rejects.toMatchObject({ code: "scale_downgrade_partial" });

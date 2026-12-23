@@ -8,7 +8,7 @@ orchestration platform.
 
 ## Compiler and query flow
 
-This document describes the architecture of the `1.6.0` release. The CLI, MCP server,
+This document describes the architecture of the `1.7.0` release. The CLI, MCP server,
 and standard SDK share compiler services rather than maintaining separate
 knowledge stores. Sources live under `sources/`, generated Markdown under
 `wiki/`, and compiler state, review candidates, and recovery metadata under

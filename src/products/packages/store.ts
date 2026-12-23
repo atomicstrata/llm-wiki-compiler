@@ -448,18 +448,32 @@ async function ensureRealDir(root: string, dir: string): Promise<void> {
   }
 }
 
+/**
+ * Whether a failed rename of the staged tree means "a digest directory is already there". POSIX reports that as
+ * EEXIST or ENOTEMPTY; Windows reports renaming a directory over an existing non-empty directory as EPERM, which is
+ * also what an unrelated permission failure looks like. So on Windows an EPERM counts as a collision only on
+ * positive evidence, a no-follow look finding a real directory at the destination; an absent destination, a link,
+ * any other kind, or a look that itself fails keeps the original error. A collision still converges only onto a
+ * package that re-validates, so this never turns an invalid directory into success.
+ */
+async function isDigestDirectoryCollision(error: unknown, destination: string): Promise<boolean> {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "EEXIST" || code === "ENOTEMPTY") return true;
+  if (code !== "EPERM" || process.platform !== "win32") return false;
+  return (await locationKindNoFollow(destination).catch(() => "unknown")) === "directory";
+}
+
 /** Atomically rename the staged tree into place, converging on an existing digest. */
 async function renameIntoPlace(root: string, paths: ProductStorePaths, token: string, hex: string): Promise<boolean> {
   await ensureRealDir(root, paths.sha256Root);
   try {
     // A DIRECTORY is renamed here, not a leaf. The helper's "replaces an existing
     // destination" does not hold for a non-empty directory: that rename REJECTS
-    // with EEXIST or ENOTEMPTY, and this commit RELIES on that rejection to
+    // with EEXIST or ENOTEMPTY (EPERM on Windows), and this commit RELIES on that rejection to
     // detect a colliding digest directory.
     await renameLeafUnguarded(paths.tmpPackageDir(token), paths.packageDir(hex));
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EEXIST" || code === "ENOTEMPTY") return false;
+    if (await isDigestDirectoryCollision(error, paths.packageDir(hex))) return false;
     throw error;
   }
   await syncDirectoryBestEffort(paths.sha256Root);

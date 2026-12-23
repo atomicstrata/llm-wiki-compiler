@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { relativeCall } from "./logged-paths.js";
 
 /** The calls the mocks saw, and at most one call they were told to fail. */
 const record = { calls: [] as string[], planted: null as { prefix: string; error: Error } | null };
@@ -90,7 +91,7 @@ async function lay(files: Record<string, string>): Promise<void> {
 
 /** Recorded calls of the named functions, project root removed, arguments kept. */
 function seen(...functions: string[]): string[] {
-  return record.calls.filter((call) => functions.includes(call.split(" ")[0]!)).map((call) => call.split(`${project}/`).join(""));
+  return record.calls.filter((call) => functions.includes(call.split(" ")[0]!)).map((call) => relativeCall(call, project));
 }
 
 beforeEach(async () => {
@@ -227,7 +228,7 @@ describe("the candidate report: exact bytes, written atomically, and nothing els
     expect(await bytesOf(REPORT)).toBe(JSON.stringify(report, null, 2));
     const written = seen("mkdir", "open", "rename").filter((call) => call.includes(".llmwiki/eval"));
     expect(written.map((call) => call.split(" ")[0])).toEqual(["mkdir", "open", "rename"]);
-    expect(written[2]).toMatch(/^rename \.llmwiki\/eval\/candidates-latest\.json\.\S+ \| "\S*\.llmwiki\/eval\/candidates-latest\.json"$/);
+    expect(written[2]).toMatch(/^rename \.llmwiki\/eval\/candidates-latest\.json\.\S+ \| "\S*\.llmwiki(?:\/|\\\\)eval(?:\/|\\\\)candidates-latest\.json"$/);
     expect(callClaude).not.toHaveBeenCalled();
   });
 

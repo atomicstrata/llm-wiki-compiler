@@ -41,7 +41,7 @@ import { encodeBinaryStore } from "../../src/utils/embeddings-binary.js";
 import type { StoredEmbeddingReads } from "../../src/utils/embeddings-storage.js";
 import { binaryFixture } from "../fixtures/binary-embedding-store.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { enoent, heldText, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { enoent, heldText, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
@@ -130,13 +130,13 @@ function mintedOf(name: Name): Minted<StatsResult> {
 /** The scan's two reads over the copy: the configuration text, and the sources directory's listings. */
 function scanReadsOver(copy: Copy, log: string[]): LegacyLocalReads {
   const listingUnder = (relDir: string) => async (relative: string) => {
-    const held = copy.listings.get(path.posix.join(relDir, relative));
+    const held = copy.listings.get(path.posix.join(slashed(relDir), slashed(relative)));
     if (held === undefined) throw enoent();
     return held;
   };
   return {
-    readText: async (rel) => { log.push(`config ${rel}`); return heldText(copy, rel); },
-    realDirectory: async (relDir) => { log.push(`sources ${relDir}`); return copy.listings.has(relDir) ? { listEntries: listingUnder(relDir) } : null; },
+    readText: async (rel) => { log.push(`config ${slashed(rel)}`); return heldText(copy, rel); },
+    realDirectory: async (relDir) => { log.push(`sources ${slashed(relDir)}`); return copy.listings.has(slashed(relDir)) ? { listEntries: listingUnder(relDir) } : null; },
     exists: unasked("sourceReads.exists"), statNoFollow: unasked("sourceReads.statNoFollow"), listNames: unasked("sourceReads.listNames"),
     locate: unasked("sourceReads.locate"), readConfinedFile: unasked("sourceReads.readConfinedFile"), readConfinedPage: unasked("sourceReads.readConfinedPage"),
   };
@@ -161,7 +161,7 @@ function sourcesOver(name: Name, log: string[] = []): StatsSources {
   const pages = lintSourcesOver({ ...project, onDisk: { real: project.dir } }, log, NO_ENTITIES).pages;
   return {
     sourceReads: scanReadsOver(project.copy, log),
-    pages: { ...pages, exists: async (rel) => { log.push(`exists ${rel}`); return pages.exists(rel); } },
+    pages: { ...pages, exists: async (rel) => { log.push(`exists ${slashed(rel)}`); return pages.exists(rel); } },
     embeddings: embeddingsOver(project.copy.listings.has(PRIVATE_DIR) ? PROJECTS[name].leaves : null, log),
   };
 }

@@ -32,6 +32,7 @@ import type { StoredEmbeddingReads, StoredEmbeddingWrites } from "../../src/util
 import { LLMWIKI_DIR } from "../../src/utils/constants.js";
 import * as output from "../../src/utils/output.js";
 import type { Copy, Minted } from "./copied-project.js";
+import { portableMemoryPath } from "./logged-paths.js";
 import { failureText } from "./scenario-mint.js";
 
 /** What a step's environment switches on, the frozen instant, and which witness forbids the network. */
@@ -157,9 +158,10 @@ export function privateLeafStoreOf(copy: Copy, log: string[], options: PrivateLe
   const writes: StoredEmbeddingWrites = { resolvePrivateDir, leafKind,
     createPrivateDir: async () => { log.push(`${prefix}create`); created = true; },
     replaceLeaf: async (relPath, content) => {
-      log.push(`${prefix}replace ${relPath}`);
+      // The caller joins the leaf natively; the held names and the log are slash form.
+      log.push(`${prefix}replace ${portableMemoryPath(relPath)}`);
       if (refusal) throw refusal;
-      put(path.posix.relative(LLMWIKI_DIR, relPath), content);
+      put(portableMemoryPath(path.relative(LLMWIKI_DIR, relPath)), content);
     } };
   const leaves = async (show: ShowLeaf): Promise<Leaves> => (created
     ? Object.fromEntries([...held].sort(([a], [b]) => a.localeCompare(b)).map(([name, leaf]) => [name, Buffer.isBuffer(leaf) ? show(name, leaf) : leaf]))
@@ -172,16 +174,18 @@ export interface PageReadHooks { onDirectory?(relDir: string): void; onStat?(rel
 
 /** The live page reads over a copied tree rooted at `memRoot`, POSIX project-relative. */
 export function copiedPageReadsOf(copy: Copy, memRoot: string, hooks: PageReadHooks = {}): EmbeddingPageReads {
-  const relOf = (locator: string): string => path.posix.relative(memRoot, locator);
+  // The copy and the hooks are keyed with slashes; production hands this double natively joined locators and paths.
+  const relOf = (locator: string): string => portableMemoryPath(path.relative(memRoot, locator));
   return {
     projectDirectory: async () => memRoot,
-    confinedDirectory: async (project, relDir) => { hooks.onDirectory?.(relDir); return copy.listings.has(relDir) ? path.posix.join(project, relDir) : null; },
+    confinedDirectory: async (project, relDir) => { hooks.onDirectory?.(portableMemoryPath(relDir)); return copy.listings.has(portableMemoryPath(relDir)) ? path.join(project, relDir) : null; },
     listNames: async (directory) => copy.listings.get(relOf(directory))!.map((found) => found.name),
     readConfinedEntry: async (directory, name) => {
       const text = copy.files.get(`${relOf(directory)}/${name}`);
       return text === undefined ? { dropped: "unreadable" } : { content: text };
     },
-    isRegularFile: async (relPath) => {
+    isRegularFile: async (native) => {
+      const relPath = portableMemoryPath(native);
       hooks.onStat?.(relPath);
       const code = hooks.statCodes?.[relPath];
       if (code !== undefined) throw Object.assign(new Error(code), { code });
@@ -189,7 +193,7 @@ export function copiedPageReadsOf(copy: Copy, memRoot: string, hooks: PageReadHo
       throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     },
     listRelativeNames: async (relDir) => {
-      const listing = copy.listings.get(relDir);
+      const listing = copy.listings.get(portableMemoryPath(relDir));
       if (listing === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       return listing.map((found) => found.name);
     },

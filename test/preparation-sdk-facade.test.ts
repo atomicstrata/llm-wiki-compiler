@@ -24,6 +24,7 @@ import { createWiki } from "../src/sdk/wiki.js";
 import { expectNoRecoveryAuthority } from "./preparation-sdk-fixture.js";
 import type { Wiki } from "../src/sdk/types.js";
 import { emptyWorkspace, initializedWorkspace } from "./preparation-cli-fixture.js";
+import { makeKeyUnusable } from "./fixtures/key-fault.js";
 import {
   CANCEL_RECOVERY_GRANTS, driveRunning, stagedProject,
 } from "./preparation-recovery-fixture.js";
@@ -190,13 +191,15 @@ describe("could-not-read stays distinct from does-not-qualify through the facade
     expect((await wiki.listPreparations()).runs.map((row) => row.runId))
       .toContain(binding.runId);
 
-    const { chmod } = await import("node:fs/promises");
     const { preparationKeyFile } = await import("../src/preparations/paths.js");
-    await chmod(preparationKeyFile(cwd), 0o644);
-
-    const listing = await wiki.listPreparations();
-    expect(listing.runs.find((candidate) => candidate.runId === binding.runId))
-      .toMatchObject({ runId: binding.runId, state: null, detail: expect.any(String) });
-    expect(listing.problems).not.toEqual([]);
+    const restore = await makeKeyUnusable(preparationKeyFile(cwd));
+    try {
+      const listing = await wiki.listPreparations();
+      expect(listing.runs.find((candidate) => candidate.runId === binding.runId))
+        .toMatchObject({ runId: binding.runId, state: null, detail: expect.any(String) });
+      expect(listing.problems).not.toEqual([]);
+    } finally {
+      await restore();
+    }
   });
 });

@@ -13,6 +13,8 @@ export interface HeldLeaf {
   canonicalLeaf: string;
   dev: number;
   ino: number;
+  /** Exact `<dev>:<ino>` from the handle the bytes were read through; later identity checks compare it, not the rounded Numbers. */
+  physicalId: string;
   nlink: number;
   size: number;
   mtimeMs: number;

@@ -50,6 +50,7 @@ import { sha256Hex } from "../segments/format.js";
 import { readManifestLeaf } from "../segments/io.js";
 import { parseManifest } from "../segments/manifest.js";
 import type { ParentBinding } from "../utils/atomic-write-durability.js";
+import { hasPrivateFileMode } from "../utils/atomic-write-no-replace-durable.js";
 import { fsyncConfinedDirectory, rmdirConfinedDurable, unlinkConfinedLeafIfIdentity, type DirIdentity } from "../utils/confined-delete.js";
 import { listConfinedDirBounded } from "../utils/confined-dir.js";
 import { discardProvenPublication, observePublicationGroup, type HeldPublication, type PublicationLeaf, type PublicationState } from "../utils/publication-group.js";
@@ -89,8 +90,13 @@ function sameStamp(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mode === b.mode && a.nlink === b.nlink && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
-/** Whether a parent binding (numeric identity) is exactly directory stamp `dir`; fails closed when `dir` is not exactly representable. */
-function isPlannedParent(parent: ParentBinding, dir: BigIntStats): boolean {
+/**
+ * Whether a parent binding is exactly directory stamp `dir`. A binding that carries its exact bigint identity (set where
+ * numeric ids can round, Windows) is compared on that. Otherwise the numeric identity is compared, and the check still
+ * fails closed when `dir` is not exactly representable as a Number.
+ */
+export function isPlannedParent(parent: ParentBinding, dir: BigIntStats): boolean {
+  if (parent.exact !== undefined) return parent.exact.dev === dir.dev && parent.exact.ino === dir.ino;
   const exact = dir.dev <= BigInt(Number.MAX_SAFE_INTEGER) && dir.ino <= BigInt(Number.MAX_SAFE_INTEGER);
   return exact && BigInt(parent.dev) === dir.dev && BigInt(parent.ino) === dir.ino;
 }
@@ -133,7 +139,7 @@ async function heldSettledCopy(root: string, plan: PlanScope, file: string, name
 /** Refuse unless the path still carries the held stamp `stat` with private file mode. */
 async function assertCopyUnchanged(plan: PlanScope, file: string, name: string, stat: BigIntStats): Promise<void> {
   const outer = await lstat(file, { bigint: true }).catch(() => null);
-  if (outer === null || !sameStamp(outer, stat) || (stat.mode & 0o7777n) !== BigInt(PRIVATE_FILE_MODE)) throw refusal(plan.label, `copy ${name} changed while it was read`);
+  if (outer === null || !sameStamp(outer, stat) || !hasPrivateFileMode(stat.mode, PRIVATE_FILE_MODE)) throw refusal(plan.label, `copy ${name} changed while it was read`);
 }
 
 /** Refuse unless `body` matches `entry` (when given) and parses as a manifest of `store`. */

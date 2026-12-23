@@ -27,17 +27,18 @@
 import type { AnswerCitationSources, StrictPageDirectory } from "../../src/citations/answer-index.js";
 import type { ProfileSummarySources } from "../../src/profile/block.js";
 import type { LegacyLocalReads } from "../../src/storage/legacy-local-reads.js";
-import { effectiveProfileOf, enoent, heldText, recordDirsOf, unasked, type Copy, type Note } from "./copied-project.js";
+import { effectiveProfileOf, enoent, heldText, recordDirsOf, slashed, unasked, type Copy, type Note } from "./copied-project.js";
 import { unaskedPreparationStore } from "./preparation-store-doubles.js";
 
 /** The ordinary local reads the source listing makes over the copy: the configuration text and the sources directory. */
 export function copiedSourceReadsOf(copy: Copy, note: Note): LegacyLocalReads {
-  const under = (relDir: string, relative: string): string => (relative === "" ? relDir : `${relDir}/${relative}`);
+  // The copy keys paths with slashes; production hands these doubles natively joined ones, so keys and logs are slash form.
+  const under = (relDir: string, relative: string): string => slashed(relative === "" ? relDir : `${relDir}/${relative}`);
   return {
-    readText: async (rel) => { note(`config ${rel}`); return heldText(copy, rel); },
+    readText: async (rel) => { note(`config ${slashed(rel)}`); return heldText(copy, rel); },
     realDirectory: async (relDir) => {
-      note(`directory ${relDir}`);
-      return copy.listings.has(relDir) ? { listEntries: async (relative) => copy.listings.get(under(relDir, relative))! } : null;
+      note(`directory ${slashed(relDir)}`);
+      return copy.listings.has(slashed(relDir)) ? { listEntries: async (relative) => copy.listings.get(under(relDir, relative))! } : null;
     },
     exists: unasked("reads.exists"), statNoFollow: unasked("reads.statNoFollow"), listNames: unasked("reads.listNames"),
     readConfinedPage: unasked("reads.readConfinedPage"), readConfinedFile: unasked("reads.readConfinedFile"),
@@ -48,26 +49,26 @@ export function copiedSourceReadsOf(copy: Copy, note: Note): LegacyLocalReads {
 /** Every ordinary local read over the copy: the source listing's two reads, and the presence, kind, listing and page reads. */
 export function copiedLocalReadsOf(copy: Copy, note: Note): LegacyLocalReads {
   const confined = async (rel: string) => {
-    note(`page ${rel}`);
-    const text = copy.files.get(rel);
+    note(`page ${slashed(rel)}`);
+    const text = copy.files.get(slashed(rel));
     return text === undefined ? { dropped: "missing" } : { content: text };
   };
   return {
     ...copiedSourceReadsOf(copy, note),
-    exists: async (rel) => { note(`exists ${rel}`); return copy.files.has(rel) || copy.listings.has(rel); },
+    exists: async (rel) => { note(`exists ${slashed(rel)}`); return copy.files.has(slashed(rel)) || copy.listings.has(slashed(rel)); },
     statNoFollow: async (rel) => {
-      note(`stat ${rel}`);
-      if (copy.listings.has(rel)) return "directory";
-      if (copy.files.has(rel)) return "file";
+      note(`stat ${slashed(rel)}`);
+      if (copy.listings.has(slashed(rel))) return "directory";
+      if (copy.files.has(slashed(rel))) return "file";
       throw enoent();
     },
     listNames: async (relDir) => {
-      note(`list ${relDir}`);
-      const held = copy.listings.get(relDir);
+      note(`list ${slashed(relDir)}`);
+      const held = copy.listings.get(slashed(relDir));
       if (held === undefined) throw enoent();
       return held.map((entry) => entry.name);
     },
-    readConfinedPage: (relDir, slug) => confined(`${relDir}/${slug}.md`),
+    readConfinedPage: (relDir, slug) => confined(`${slashed(relDir)}/${slug}.md`),
     readConfinedFile: (rel) => confined(rel),
   };
 }
@@ -87,8 +88,8 @@ export function defaultProfileSummaryOf(copy: Copy, note: Note): ProfileSummaryS
 /** One page directory of the copy as the strict citation index reads it: whole held text served as positional bytes. */
 function copiedCitationDirectoryOf(copy: Copy, relDir: string, note: Note): StrictPageDirectory {
   return {
-    listNames: async () => { note(`list ${relDir}`); return copy.listings.get(relDir)!.map((entry) => entry.name); },
-    resolveEntry: async (name) => (copy.files.has(`${relDir}/${name}`) ? `${relDir}/${name}` : null),
+    listNames: async () => { note(`list ${slashed(relDir)}`); return copy.listings.get(slashed(relDir))!.map((entry) => entry.name); },
+    resolveEntry: async (name) => (copy.files.has(`${slashed(relDir)}/${name}`) ? `${slashed(relDir)}/${name}` : null),
     readEntryThrough: async (entry, read) => {
       const bytes = Buffer.from(heldText(copy, entry));
       return { kind: "ok", value: await read({ read: async (buffer, offset, length, position) => {
@@ -106,7 +107,7 @@ export function copiedCitationSourcesOf(copy: Copy, note: Note, fault?: Error): 
     note("project");
     if (fault) throw fault;
     return {
-      openPageDirectory: async (relDir) => (copy.listings.has(relDir) ? copiedCitationDirectoryOf(copy, relDir, note) : null),
+      openPageDirectory: async (relDir) => (copy.listings.has(slashed(relDir)) ? copiedCitationDirectoryOf(copy, relDir, note) : null),
       candidateDirs: recordDirsOf(copy, note),
     };
   } };

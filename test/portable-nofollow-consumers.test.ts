@@ -9,7 +9,7 @@ import { readPendingMarker } from "../src/utils/pending-embeddings.js";
 import { loadProfile } from "../src/profile/load.js";
 import { loadBatch } from "../src/trust/journal.js";
 import { releaseLock } from "../src/utils/lock.js";
-import { openDirectoryNoFollow, resolveDistributionPaths } from "../src/profile/templates/publish/distribution-paths.js";
+import { closeDistributionPaths, openDirectoryNoFollow, resolveDistributionPaths } from "../src/profile/templates/publish/distribution-paths.js";
 
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
 const realFs = { ...(await import("node:fs")) };
@@ -47,10 +47,41 @@ it.each(cases)("$name reads an ordinary file but rejects the same bytes behind a
   expect(await entry.read()).toBe(entry.rejected);
 });
 
-it("refuses directory anchoring explicitly when the required native flags are missing", async () => {
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+
+it("refuses directory anchoring explicitly where the flags are missing and there is no portable binding", async () => {
+  if (process.platform === "win32") return expectWindowsAnchoring();
   const attempt = openDirectoryNoFollow(root).then(async (handle) => { await handle.close(); });
   await expect(attempt).rejects.toThrow(/directory anchoring.*not supported/i);
   await expect(resolveDistributionPaths(root)).rejects.toThrow(/directory anchoring.*not supported/i);
+});
+
+/** The supported Windows contract: real retained binding, with link and substitution refused before anything is read. */
+async function expectWindowsAnchoring(): Promise<void> {
+  await (await openDirectoryNoFollow(root)).close();
+  await closeDistributionPaths(await resolveDistributionPaths(root));
+  const target = path.join(root, "real");
+  const link = path.join(root, "link");
+  await mkdir(target);
+  await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+  expect((await lstat(link)).isSymbolicLink()).toBe(true);
+  await expect(resolveDistributionPaths(link)).rejects.toThrow(/distribution root/);
+  const moved = path.join(root, "moved");
+  let swapped = false;
+  await expect(resolveDistributionPaths(target, {
+    afterRootOpenForTest: async () => { await rename(target, moved); await mkdir(target); swapped = true; },
+  })).rejects.toThrow(/distribution root/);
+  expect(swapped).toBe(true);
+}
+
+it("binds directories portably on a Windows-like platform: real root retained, link and swapped root refused", async () => {
+  // The flags are missing in this file; a win32 platform selects the portable exact-identity binding on any host.
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await expectWindowsAnchoring();
+  } finally {
+    Object.defineProperty(process, "platform", realPlatform);
+  }
 });
 
 it("does not release a lock by following a link to this process id", async () => {

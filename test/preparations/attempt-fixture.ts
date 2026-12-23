@@ -76,16 +76,39 @@ export async function stagePreparationIn(root: string, plan: unknown = fixturePl
  */
 export async function stageRunningPreparation(plan: unknown = fixturePlan()): Promise<StagedPreparation> {
   const staged = await stagePreparation(plan);
-  const outcome = await executePhaseAttempt(attemptRequest(staged));
-  if (outcome.status !== "committed") throw new Error(`fixture attempt: ${outcome.status}`);
+  try {
+    const outcome = await executePhaseAttempt(attemptRequest(staged));
+    if (outcome.status !== "committed") throw new Error(`fixture attempt: ${outcome.status}`);
+  } catch (error) {
+    await rethrowAfterCleanup(error, staged.cleanup);
+  }
   return staged;
+}
+
+/**
+ * Run `cleanup` after a failed setup and rethrow `error`: unchanged when the cleanup succeeds, and together with
+ * the cleanup failure (as an AggregateError, original first) when both fail, so neither is hidden.
+ */
+export async function rethrowAfterCleanup(error: unknown, cleanup: () => Promise<unknown>): Promise<never> {
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    throw new AggregateError([error, cleanupError], "fixture setup failed and its cleanup failed too");
+  }
+  throw error;
 }
 
 /** Stage one durable preparation on a fresh temp root (honest, nonzero bounds). */
 export async function stagePreparation(plan: unknown = fixturePlan()): Promise<StagedPreparation> {
   const root = await mkdtemp(path.join(tmpdir(), "prep-attempt-"));
-  const staged = await stagePreparationIn(root, plan);
-  return { ...staged, cleanup: () => rm(root, { recursive: true, force: true }) };
+  const remove = () => rm(root, { recursive: true, force: true });
+  try {
+    const staged = await stagePreparationIn(root, plan);
+    return { ...staged, cleanup: remove };
+  } catch (error) {
+    // This root is the fixture's own: a failed stage must not leak it.
+    return rethrowAfterCleanup(error, remove);
+  }
 }
 
 /** A strictly increasing ISO clock so every transition timestamp is distinct. */

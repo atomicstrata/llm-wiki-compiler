@@ -20,7 +20,22 @@ import { preflightApplyRecord } from "../src/workflows/stage-output-internals.js
 import { createLocalWorkflowHost } from "../src/local-workflow-host/index.js";
 import { createLocalWorkflowRuntime } from "../src/workflows/runtime.js";
 
-const fault = { target: "" };
+/**
+ * One injected post-commit drift: the committed file's directory is renamed away and recreated. NTFS cannot rename
+ * a directory that holds an open file, so there the OS may refuse; that is recorded (never treated as drift) and
+ * each test then proves the exact refusal and that the write completed untouched.
+ */
+const fault: { target: string; outcome?: "swapped" | { refused: NodeJS.ErrnoException; path: string; dest: string } } = { target: "" };
+
+/** Require that the drift either really happened or was refused by NTFS with the exact rename error. */
+function expectDriftOutcome(): "swapped" | "refused" {
+  const outcome = fault.outcome;
+  if (outcome === undefined) throw new Error("the drift hook never ran");
+  if (outcome === "swapped") return "swapped";
+  expect(process.platform).toBe("win32");
+  expect(outcome.refused).toMatchObject({ code: "EPERM", syscall: "rename", path: outcome.path, dest: outcome.dest });
+  return "refused";
+}
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
 const realFsPromises = { ...(await import("fs/promises")) };
 
@@ -31,13 +46,19 @@ vi.mock("fs/promises", async () => {
     if (String(args[1]) !== fault.target) return;
     fault.target = "";
     const directory = path.dirname(String(args[1]));
-    await fs.rename(directory, directory + ".moved");
+    try {
+      await fs.rename(directory, directory + ".moved");
+    } catch (error) {
+      fault.outcome = { refused: error as NodeJS.ErrnoException, path: directory, dest: directory + ".moved" };
+      return;
+    }
     await fs.mkdir(directory);
+    fault.outcome = "swapped";
   } };
 });
 
 const ctx = useTempRoot(["wiki/concepts", ".llmwiki"]);
-afterEach(() => { fault.target = ""; });
+afterEach(() => { fault.target = ""; fault.outcome = undefined; });
 const BODY = "---\ntitle: New\n---\n\nNew body.\n";
 
 describe("post-commit filesystem drift", () => {
@@ -73,7 +94,13 @@ describe("post-commit filesystem drift", () => {
   it("rejects after publication without claiming that the bytes were not written", async () => {
     const target = path.join(ctx.dir, "wiki/concepts/page.md");
     fault.target = target;
-    await expect(atomicWrite(target, BODY, { confineRoot: ctx.dir })).rejects.toBeInstanceOf(AtomicWritePostCommitError);
+    const failure = await atomicWrite(target, BODY, { confineRoot: ctx.dir }).then(() => null, (error: unknown) => error);
+    if (expectDriftOutcome() === "refused") {
+      expect(failure).toBeNull();
+      expect(await readFile(target, "utf8")).toBe(BODY);
+      return;
+    }
+    expect(failure).toBeInstanceOf(AtomicWritePostCommitError);
     expect(await readFile(path.join(ctx.dir, "wiki/concepts.moved/page.md"), "utf8")).toBe(BODY);
     await expect(readFile(target, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -89,7 +116,15 @@ describe("post-commit filesystem drift", () => {
     expect(plan.planned).toHaveLength(1);
     fault.target = target;
     const writeOne = (file: string, body: string) => atomicWrite(file, body, { confineRoot: root });
-    await expect(applyApprovedMutations(root, plan.planned, { writeOne })).rejects.toThrow(/changed/);
+    const applied = await applyApprovedMutations(root, plan.planned, { writeOne }).then(() => null, (error: unknown) => error);
+    if (expectDriftOutcome() === "refused") {
+      // No drift happened: the mutation applied normally and left no pending journal.
+      expect(applied).toBeNull();
+      expect(await readFile(target, "utf8")).toBe(BODY);
+      expect(await journalFileCount(root)).toBe(0);
+      return;
+    }
+    expect((applied as Error).message).toMatch(/changed/);
     expect(await journalFileCount(root)).toBe(1);
     expect(await readFile(path.join(directory + ".moved", "page.md"), "utf8")).toBe(BODY);
     await rmdir(directory);
@@ -121,10 +156,17 @@ describe("post-commit filesystem drift", () => {
       return { decision: "allow" as const, outputRef: {} };
     };
     const host = createLocalWorkflowHost();
-    await expect(host.withMutation(root, transaction =>
+    const mutation = await host.withMutation(root, transaction =>
       preflightApplyRecord(root, run, stage, {}, apply, undefined,
-        (projectRoot, record) => host.records.write(transaction, projectRoot, record))))
-      .rejects.toBeInstanceOf(AtomicWritePostCommitError);
+        (projectRoot, record) => host.records.write(transaction, projectRoot, record)))
+      .then(() => null, (error: unknown) => error);
+    if (expectDriftOutcome() === "refused") {
+      // No drift happened: the write completed in place, so there is no post-commit failure to retain.
+      expect(mutation).toBeNull();
+      expect(await readFile(target, "utf8")).toBe(BODY);
+      return;
+    }
+    expect(mutation).toBeInstanceOf(AtomicWritePostCommitError);
     const stored = await readRun(root, run.runId);
     expect(stored.status).toBe("ok");
     if (stored.status !== "ok") throw new Error("run unreadable");

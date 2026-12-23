@@ -32,7 +32,8 @@ import { afterAll, beforeAll } from "../config/storage-profile-hooks.js";
 import { sourceHashOf } from "../../src/compiler/batch/sources.js";
 import { writeState } from "../../src/utils/state.js";
 import type { WikiState } from "../../src/utils/types.js";
-import { bundleChild, runChild } from "../helpers-child-process.js";
+import { bundleChild, childEnd, expectAbruptKillAt, startChild, type ChildEnd } from "../helpers-child-process.js";
+import { lastTraceLine, startHeartbeat, TRACE_ENV } from "./fixtures/frontier-trace.js";
 import { segment, sourceNaming, writeSources } from "./helpers.js";
 
 /**
@@ -41,6 +42,14 @@ import { segment, sourceNaming, writeSources } from "./helpers.js";
  * hashing 5,000 sources on the loaded test volume takes minutes per phase.
  */
 const FRONTIER_TIMEOUT_MS = 900_000;
+/**
+ * The case's own bound. Hosted Windows needs more for the SAME work: CI job 157075938723 (traced) took 295 s for the
+ * uninterrupted observation and 176 s to reach the kill, and the resumed observation was still steadily writing
+ * (13,000 closure writes at 410 s, no stall, no hang) when the shared 900 s ended, so the three sequential children
+ * need well over 900 s there. 25 minutes (1,500,000 ms) covers them with headroom inside the Windows job's 45 minute limit;
+ * the setup bound above and the POSIX bound stay 900 s, and nothing about the sources, the kill point or the checks changes.
+ */
+const CASE_TIMEOUT_MS = process.platform === "win32" ? 1_500_000 : FRONTIER_TIMEOUT_MS;
 const SOURCE_COUNT = 5_000;
 /** The closure write the kill lands on: well past the 4,096-row early-publication bound. */
 const KILL_AT_WRITE = 9_000;
@@ -75,9 +84,36 @@ async function sharedHubProject(): Promise<string> {
   return root;
 }
 
+/** Seconds between heartbeats while a traced child runs: rare enough for a 15-minute case, often enough to place a hang. */
+const HEARTBEAT_MS = 60_000;
+/** Tracing is for the platform whose hosted job timed out with no evidence; `LLMWIKI_FRONTIER_DIAGNOSTICS=1` turns it on elsewhere. */
+const TRACED = process.platform === "win32" || process.env.LLMWIKI_FRONTIER_DIAGNOSTICS === "1";
+let traceDir = "";
+
+/**
+ * Run `args` in a child to its end, as `runChild` does. When tracing is on the child also appends progress lines to a
+ * file (never stdout or stderr) and this process prints a heartbeat with the newest one, so a hang shows WHERE in the
+ * live log; the lines are printed once more when the child ends.
+ */
+async function runTraced(args: readonly string[], label: string): Promise<ChildEnd> {
+  if (!TRACED) return childEnd(startChild(script, args));
+  if (traceDir === "") {
+    traceDir = await mkdtemp(path.join(tmpdir(), "llmwiki-batch-frontier-trace-"));
+    owned.push(traceDir);
+  }
+  const file = path.join(traceDir, `${label}.log`);
+  const stop = startHeartbeat(label, file, HEARTBEAT_MS);
+  try {
+    return await childEnd(startChild(script, args, { ...process.env, [TRACE_ENV]: file }));
+  } finally {
+    stop();
+    process.stderr.write(`[frontier-trace] ${label} ended; last child line: ${lastTraceLine(file)}\n`);
+  }
+}
+
 /** What one child observed at the second visit. */
 async function observed(root: string): Promise<Record<string, unknown>> {
-  const end = await runChild(script, ["observe", root]);
+  const end = await runTraced(["observe", root], `observe-${path.basename(root)}`);
   expect(end.json?.outcome, end.stderr).toBe("observed");
   return end.json!.seen as Record<string, unknown>;
 }
@@ -86,9 +122,9 @@ describe("a process death inside the closure frontier", () => {
   it("resumes in a fresh process to exactly the uninterrupted frontier", async () => {
     const expected = await observed(whole);
     expect(expected).toMatchObject({ affected: { count: SOURCE_COUNT - 1 }, queue: { count: SOURCE_COUNT }, attempts: 1 });
-    const death = await runChild(script, ["kill", killed, String(KILL_AT_WRITE)]);
-    expect([death.signal, death.json]).toEqual(["SIGKILL", null]);
+    const death = await runTraced(["kill", killed, String(KILL_AT_WRITE)], "kill");
+    expectAbruptKillAt(death, `closure-write-${KILL_AT_WRITE}`); // the exact write, then an abrupt kill (POSIX SIGKILL; Windows code 1, no signal)
     const resumed = await observed(killed);
     expect(resumed).toEqual({ ...expected, attempts: 2 });
-  }, FRONTIER_TIMEOUT_MS);
+  }, CASE_TIMEOUT_MS);
 });

@@ -37,6 +37,7 @@
  */
 
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it, vi, afterAll, beforeAll, beforeEach, setSystemTime } from "bun:test";
 import { mocked } from "../mocked.js";
 import { restoreEnv, stubEnv } from "../stubs.js";
@@ -51,7 +52,7 @@ import { runEval, runEvalFrom, type EvalSources } from "../../src/eval/index.js"
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 import type { EvalFileWrites } from "../../src/eval/file-writes.js";
 import { callClaude } from "../../src/utils/llm.js";
-import { enoent, entityScansOf, heldText, mintCopied, mintOnceThenRemove, unasked, writeFiles, type Minted } from "./copied-project.js";
+import { enoent, entityScansOf, heldText, mintCopied, mintOnceThenRemove, slashed, unasked, writeFiles, type Minted } from "./copied-project.js";
 import type { LegacyLocalReads } from "../../src/storage/legacy-local-reads.js";
 
 const PREFIX = "eval-pipeline-";
@@ -140,27 +141,29 @@ mintOnceThenRemove(tracker, async () => {
 /** The evaluation files over a map of texts. Writes are logged; a removal is never asked. */
 function evalFilesOver(texts: Map<string, string>): { reads: EvalFileReads; writes: EvalFileWrites } {
   const reads: EvalFileReads = {
-    existsSync: (rel) => texts.has(rel),
+    // `texts` is keyed with slashes; the evaluation joins its file names natively (`thresholds.ts` uses path.join).
+    existsSync: (rel) => texts.has(slashed(rel)),
     async readText(rel) {
-      const text = texts.get(rel);
+      const text = texts.get(slashed(rel));
       if (text === undefined) throw enoent();
       return text;
     },
   };
   const writes: EvalFileWrites = {
     removeFile: unasked("writes.removeFile"),
-    async appendText(rel, text) { log.push(`append ${rel}`); texts.set(rel, `${texts.get(rel) ?? ""}${text}`); },
-    async makeDirectoryTree(relDir) { log.push(`mkdir ${relDir}`); },
+    async appendText(rel, text) { log.push(`append ${slashed(rel)}`); texts.set(slashed(rel), `${texts.get(slashed(rel)) ?? ""}${text}`); },
+    async makeDirectoryTree(relDir) { log.push(`mkdir ${slashed(relDir)}`); },
   };
   return { reads, writes };
 }
 
 /** The source scan's two reads over the copy: the configuration text (absent, so the default selection) and the listings under a directory. */
 function scanReadsOver(from: Minted<OnDisk>): LegacyLocalReads {
-  const listingUnder = (relDir: string) => async (relative: string) => from.copy.listings.get(relative === "" ? relDir : `${relDir}/${relative}`) ?? Promise.reject(enoent());
+  // The copy keys paths with slashes; production hands this double natively joined ones.
+  const listingUnder = (relDir: string) => async (relative: string) => from.copy.listings.get(slashed(relative === "" ? relDir : `${relDir}/${relative}`)) ?? Promise.reject(enoent());
   return {
     readText: async (rel) => heldText(from.copy, rel),
-    realDirectory: async (relDir) => (from.copy.listings.has(relDir) ? { listEntries: listingUnder(relDir) } : null),
+    realDirectory: async (relDir) => (from.copy.listings.has(slashed(relDir)) ? { listEntries: listingUnder(relDir) } : null),
     listNames: unasked("scan.listNames"), locate: unasked("scan.locate"), exists: unasked("scan.exists"),
     readConfinedPage: unasked("scan.readConfinedPage"), statNoFollow: unasked("scan.statNoFollow"), readConfinedFile: unasked("scan.readConfinedFile"),
   };
@@ -169,9 +172,9 @@ function scanReadsOver(from: Minted<OnDisk>): LegacyLocalReads {
 /** One entry per pipeline step over a copy: pages, sources and lint facts from the copy, evaluation files from `texts`. */
 function sourcesOver(from: Minted<OnDisk>, texts: Map<string, string>): EvalSources {
   const { copy, onDisk: { real } } = from;
-  const held = (location: string): string => location.slice(real.length + 1);
+  const held = (location: string): string => slashed(location.slice(real.length + 1));
   const lint = (): EvalSources["health"] => lintSourcesOver(from, log, NO_ENTITIES);
-  const locations = { sourcesDir: `${real}/sources`, realPath: async (location: string) => (copy.files.has(held(location)) || copy.listings.has(held(location)) ? location : Promise.reject(enoent())) };
+  const locations = { sourcesDir: path.join(real, "sources"), realPath: async (location: string) => (copy.files.has(held(location)) || copy.listings.has(held(location)) ? location : Promise.reject(enoent())) };
   const { reads, writes } = evalFilesOver(texts);
   return {
     health: lint(), pageHealthDistribution: lint(), citationDepth: lint().pages,

@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as disk from "fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { relativeCall } from "./logged-paths.js";
 
 /** What the mocks recorded, and the one disturbance a test may arm. */
 const seen = {
@@ -90,7 +91,7 @@ function reportOf(suite: "fast" | "full", mark: string): EvalReport {
 
 /** Recorded calls of the named kinds, in order, with the project root removed. */
 function calls(...kinds: string[]): string[] {
-  return seen.log.filter((entry) => kinds.includes(entry.split(" ")[0]!)).map((entry) => entry.split(`${root}/`).join(""));
+  return seen.log.filter((entry) => kinds.includes(entry.split(" ")[0]!)).map((entry) => relativeCall(entry, root));
 }
 
 /** An error no filesystem raises: seeing the same object again proves it was passed on. */

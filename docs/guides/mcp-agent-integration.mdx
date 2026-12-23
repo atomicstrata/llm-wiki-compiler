@@ -19,13 +19,15 @@ This guide walks you through starting the server, wiring it into Claude Desktop 
 
 <Steps>
   <Step title="Start the MCP server">
-    Run `llmwiki serve` from anywhere, pointing `--root` at your wiki project directory. The server uses stdio transport and requires no credentials at startup - read-only tools work immediately.
+    Run `llmwiki serve` from anywhere, pointing `--root` at your wiki project directory. The server uses stdio transport and requires no credentials at startup. Tools that need no model, such as `wiki_status` and `get_context_pack`, work immediately.
 
     ```bash
     llmwiki serve --root /path/to/wiki-project
     ```
 
     The process stays running and speaks the MCP protocol over stdin/stdout. Your MCP client manages the lifecycle.
+
+    To serve over streamable HTTP, or to register only the tools that never write a project file, see [Serving over HTTP](/cli/serve#serving-over-http). Read-only is about writes, not credentials: `search_pages` is read-only but still needs a provider, and `lint_wiki`, `query_wiki` and `run_eval` are left out because each can save a file.
   </Step>
 
   <Step title="Add to Claude Desktop">

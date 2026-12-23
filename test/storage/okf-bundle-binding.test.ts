@@ -50,10 +50,11 @@ import { buildNewsroomProject, seedNewsroomRelations } from "../fixtures/newsroo
 import { tempRootTracker } from "../temp-roots.js";
 import { mintCopied, mintOnceThenRemove, stepsOf, writeFiles, type Minted } from "./copied-project.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
-import { bundleSourcesOf, MEM_ROOT, memoryTree } from "./okf-bundle-doubles.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
+import { bundleSourcesOf, MEM_ROOT, memoryKey, memoryTree } from "./okf-bundle-doubles.js";
 
 const PREFIX = "okf-bundle-binding-";
-const MEM_OUT = "/memory/out/bundle";
+const MEM_OUT = path.resolve("/memory/out/bundle");
 const LOG = "# Log\n\n## [2026-02-01T00:00:00Z] compile | Compiled two sources\n";
 const SOURCE_TEXT = "# A\nThe held source.\n";
 /** Where the held source is copied in the bundle, by the production naming rule. */
@@ -91,7 +92,7 @@ async function filesUnder(dir: string): Promise<Map<string, Buffer>> {
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const abs = path.join(entry.parentPath, entry.name);
-    files.set(path.relative(dir, abs), await readFile(abs));
+    files.set(relativeToMemoryDirectory(dir, abs), await readFile(abs));
   }
   return files;
 }
@@ -101,7 +102,7 @@ async function exportOnDisk(root: string, pages: ExportPage[], out: string): Pro
   const warnings: string[] = [];
   const written = await buildOkfBundle(root, pages, out, (m) => warnings.push(m));
   const realOut = await realpath(out);
-  return { written: written.map((abs) => path.relative(realOut, abs)), warnings, files: await filesUnder(realOut) };
+  return { written: written.map((abs) => relativeToMemoryDirectory(realOut, abs)), warnings, files: await filesUnder(realOut) };
 }
 
 /** The message a rejected disk export gave, with `out` written as `<out>`. */
@@ -138,8 +139,8 @@ mintOnceThenRemove(tracker, async () => {
 async function exportInMemory(memory: ReturnType<typeof memoryTree>, sources: OkfBundleSources, pages: ExportPage[]): Promise<Exported> {
   const warnings: string[] = [];
   const written = await buildOkfBundleFrom(sources, MEM_ROOT, pages, MEM_OUT, (m) => warnings.push(m));
-  const files = new Map([...memory.files].filter(([p]) => p.startsWith(`${MEM_OUT}/`)).map(([p, text]) => [path.posix.relative(MEM_OUT, p), Buffer.from(text)] as const));
-  return { written: written.map((abs) => path.posix.relative(MEM_OUT, abs)), warnings, files };
+  const files = new Map([...memory.files].filter(([p]) => p.startsWith(`${memoryKey(MEM_OUT)}/`)).map(([p, text]) => [path.posix.relative(memoryKey(MEM_OUT), p), Buffer.from(text)] as const));
+  return { written: written.map((abs) => path.posix.relative(memoryKey(MEM_OUT), memoryKey(abs))), warnings, files };
 }
 
 /** Both passes in memory, each with its own effect log. */
@@ -166,8 +167,8 @@ describe("the OKF bundle writer over copied projects, with every directory gone"
     expect(first).toEqual(wiki.onDisk.first);
     expect(first.files.get(REF_REL)).toEqual(Buffer.from(SOURCE_TEXT));
     expect(first.warnings).toHaveLength(2);
-    expect([firstEffects[0], firstEffects.filter((e) => e.startsWith("remove"))]).toEqual([`mkdir ${MEM_OUT}`, []]);
-    expect(firstEffects).toContain(`copy ${MEM_ROOT}/sources/a.md -> ${MEM_OUT}/${REF_REL}`);
+    expect([firstEffects[0], firstEffects.filter((e) => e.startsWith("remove"))]).toEqual([`mkdir ${memoryKey(MEM_OUT)}`, []]);
+    expect(firstEffects).toContain(`copy ${memoryKey(MEM_ROOT)}/sources/a.md -> ${memoryKey(MEM_OUT)}/${REF_REL}`);
   });
 
   it("B3 clears the recognized prior bundle before its first write, and ends as the disk did", async () => {
@@ -193,11 +194,11 @@ describe("the OKF bundle writer over copied projects, with every directory gone"
     const sources = bundleSourcesOf(wiki.copy, memory.tree, []);
     const asked = (out: string) => refusal(buildOkfBundleFrom(sources, MEM_ROOT, wiki.onDisk.pages, out, () => {}), out);
     expect(await asked(MEM_ROOT)).toBe(wiki.onDisk.refusals.projectRoot);
-    memory.files.set("/memory/out/occupied/notes.txt", "Not a bundle.\n");
-    memory.dirs.add("/memory/out/occupied");
-    expect([await asked("/memory/out/occupied"), effects]).toEqual([wiki.onDisk.refusals.foreign, []]);
+    memory.files.set(memoryKey("/memory/out/occupied/notes.txt"), "Not a bundle.\n");
+    memory.dirs.add(memoryKey("/memory/out/occupied"));
+    expect([await asked(path.resolve("/memory/out/occupied")), effects]).toEqual([wiki.onDisk.refusals.foreign, []]);
     await exportInMemory(memory, sources, wiki.onDisk.pages);
-    memory.dirs.add(`${MEM_OUT}/concepts/.git`);
+    memory.dirs.add(`${memoryKey(MEM_OUT)}/concepts/.git`);
     effects.splice(0);
     expect([await asked(MEM_OUT), effects]).toEqual([wiki.onDisk.refusals.nestedGit, []]);
   });

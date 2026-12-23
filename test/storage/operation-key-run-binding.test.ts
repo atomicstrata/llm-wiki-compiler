@@ -18,7 +18,7 @@
  * side and are covered by the disk cases here and by the existing operation suites.
  */
 
-import { chmod, link, readFile, writeFile } from "node:fs/promises";
+import { link, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as confinedRead from "../../src/utils/confined-read.js";
@@ -37,6 +37,7 @@ import {
 import type { OperationRunBinding } from "../../src/operation-bundles/run-types.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { readStagedRun, stageSourceBundle, WORKSPACE } from "../operation-bundles/executor-fixtures.js";
+import { makeKeyUnusable } from "../fixtures/key-fault.js";
 
 const PREFIX = "operation-key-run-binding-";
 /** The project-global operation key leaf (`key-epoch.ts`). */
@@ -102,12 +103,18 @@ describe("the operation key read: one body, the local-disk leaf behind the root 
 
   it("K3 keeps the local-disk refusals: a group-readable key, a second hard link, and an oversize key leaf are each unavailable", async () => {
     const loose = await stagedRoot();
-    await chmod(path.join(loose, KEY_LEAF), 0o644);
-    const linked = await stagedRoot();
-    await link(path.join(linked, KEY_LEAF), path.join(linked, ".llmwiki", "stray-key-link"));
-    const oversize = await stagedRoot();
-    await writeFile(path.join(oversize, KEY_LEAF), "A".repeat(KEY_CAP + 1), { mode: 0o600 });
-    expect(await Promise.all([loose, linked, oversize].map((at) => readOperationKey(at)))).toEqual([{ status: "unavailable" }, { status: "unavailable" }, { status: "unavailable" }]);
+    // POSIX: the wrong 0644 mode. Windows ignores POSIX modes in the key health check, so the key is made really
+    // unreadable with a proven ACL deny; `restore` runs in finally.
+    const restore = await makeKeyUnusable(path.join(loose, KEY_LEAF));
+    try {
+      const linked = await stagedRoot();
+      await link(path.join(linked, KEY_LEAF), path.join(linked, ".llmwiki", "stray-key-link"));
+      const oversize = await stagedRoot();
+      await writeFile(path.join(oversize, KEY_LEAF), "A".repeat(KEY_CAP + 1), { mode: 0o600 });
+      expect(await Promise.all([loose, linked, oversize].map((at) => readOperationKey(at)))).toEqual([{ status: "unavailable" }, { status: "unavailable" }, { status: "unavailable" }]);
+    } finally {
+      await restore();
+    }
   });
 });
 

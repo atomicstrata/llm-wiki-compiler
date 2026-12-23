@@ -18,7 +18,8 @@
 
 import { gateDecision } from "./lifecycle-fixture.js";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { describe, expect, it } from "bun:test";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { readPreparationKey } from "../../src/preparations/key-epoch.js";
@@ -214,11 +215,11 @@ describe("intent-only supersession refuses materialized continuation state", () 
   it("refuses a unit it cannot examine", async () => {
     await stagePreparation(root.dir);
     const paths = await plantIntentOnlyUnit(root.dir);
-    await chmod(paths.unitRoot, 0o000);
+    await denyDirectoryAccess(paths.unitRoot);
     try {
       await expect(supersede(root.dir)).rejects.toBeTruthy();
     } finally {
-      await chmod(paths.unitRoot, 0o700);
+      await allowListing(paths.unitRoot);
     }
   });
 });

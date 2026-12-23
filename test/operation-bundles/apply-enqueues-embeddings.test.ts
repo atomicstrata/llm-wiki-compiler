@@ -6,7 +6,8 @@
  * page is keyed exactly as the store keys it.
  */
 
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
@@ -87,14 +88,14 @@ describe("bundle apply enqueues applied pages for embedding", () => {
   it("UNREADABLE-EXISTING-MARKER: an unreadable marker parks the run before the effect and is never replaced", async () => {
     await writePendingEmbeddings(root, [{ pageId: "concepts/older", attempts: 0 }]);
     const marker = path.join(root, ".llmwiki", "pending-embeddings.json");
-    await chmod(marker, 0o000);
+    await denyRead(marker); // a regular file: POSIX chmod 000, a real read-data ACL deny on Windows
     try {
       const staged = await stagePageDeleteBundle(root, DIR, SLUG, V1);
       const result = await approveAndApplyOperationBundleLocked(root, approveRequest(staged, buildRuntime()));
       expect(result.state).toBe("recovery-required");
       expect(await readFile(path.join(root, "wiki", DIR, `${SLUG}.md`), "utf8")).toContain("v1"); // the page is still there
     } finally {
-      await chmod(marker, 0o600);
+      await allowRead(marker, 0o600); // back to its private mode
     }
     // The older refresh survived: the marker was neither replaced nor emptied.
     expect((await loadPendingEmbeddings(root)).map((e) => e.pageId)).toEqual(["concepts/older"]);

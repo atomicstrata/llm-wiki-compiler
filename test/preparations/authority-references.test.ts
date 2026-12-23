@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import { enumeratePreparationReferences } from "../../src/preparations/references.js";
 import { quarantinePreparationRunLocked } from "../../src/preparations/quarantine.js";
@@ -15,7 +16,7 @@ import { handoffPreparation } from "../../src/preparations/handoff.js";
 import {
   abandonPreparationRunLocked,
 } from "../../src/preparations/abandonment.js";
-import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { preparationPaths } from "../../src/preparations/paths.js";
 import { perRunQuarantineUnitId } from "../../src/preparations/quarantine.js";
@@ -141,19 +142,19 @@ describe("quarantine units across an epoch boundary", () => {
 
   it("an unreadable unit or registry reads unavailable, never clean", async () => {
     const paths = await quarantineTampered({ afterMoves: async () => { throw new Error("crash"); } });
-    await chmod(paths.unitRoot, 0o000);
+    await denyDirectoryAccess(paths.unitRoot);
     try {
       await expectStillPending();
     } finally {
-      await chmod(paths.unitRoot, 0o700);
+      await allowListing(paths.unitRoot);
     }
     const registry = path.dirname(paths.unitRoot);
-    await chmod(registry, 0o000);
+    await denyDirectoryAccess(registry);
     try {
       expect((await resolvePreparationLifecyclePending(root.dir)).status).toBe("unavailable");
       expect((await enumeratePreparationReferences(root.dir)).complete).toBe(false);
     } finally {
-      await chmod(registry, 0o700);
+      await allowListing(registry);
     }
   });
 

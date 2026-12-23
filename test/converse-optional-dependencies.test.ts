@@ -8,22 +8,34 @@
  * module, so the production import path is what fails.
  */
 import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { CLI, SDK } from "./fixtures/built-dist.js";
 
 const exec = promisify(execFile);
 const packages = ["@aws-sdk/client-bedrock-runtime", "@smithy/node-http-handler"];
-const LLM_MODULE = new URL("../src/utils/llm.js", import.meta.url).pathname;
+// A file URL's `.pathname` is `/D:/...` on Windows, which is not a path; fileURLToPath gives the native one.
+const LLM_MODULE = fileURLToPath(new URL("../src/utils/llm.js", import.meta.url));
+
+/** Which loaded files the plugin looks at: the two scoped package families, under either path separator. */
+const DENY_FILTER_SOURCE = String.raw`node_modules[\\/]@(aws-sdk|smithy)[\\/]`;
+
+/** The denied package a loaded file belongs to, whichever separator its path uses; undefined for any other file. Runs inside the child. */
+function deniedPackage(file: string, denied: Iterable<string>): string | undefined {
+  const posix = file.replaceAll("\\", "/");
+  return [...denied].find((pkg) => posix.includes("/node_modules/" + pkg + "/"));
+}
 
 /** Script prelude that counts and refuses every load of the `denied` packages. */
 function denyLoading(denied: string[]): string {
   return `
     globalThis.deniedLoads = [];
     const denied = new Set(${JSON.stringify(denied)});
+    const deniedPackage = ${deniedPackage.toString()};
     Bun.plugin({ name: "deny-converse", setup(build) {
-      build.onLoad({ filter: /node_modules\\/@(aws-sdk|smithy)\\// }, (args) => {
-        const name = [...denied].find((pkg) => args.path.includes("/node_modules/" + pkg + "/"));
+      build.onLoad({ filter: new RegExp(${JSON.stringify(DENY_FILTER_SOURCE)}) }, (args) => {
+        const name = deniedPackage(args.path, denied);
         if (!name) return undefined;
         globalThis.deniedLoads.push(name);
         throw new Error("Cannot find package " + name);
@@ -31,6 +43,27 @@ function denyLoading(denied: string[]): string {
     } });
   `;
 }
+
+describe("the denial plugin matches under both path separators", () => {
+  const filter = new RegExp(DENY_FILTER_SOURCE);
+  const posixFile = "/repo/node_modules/@aws-sdk/client-bedrock-runtime/dist/index.js";
+  const windowsFile = String.raw`D:\repo\node_modules\@aws-sdk\client-bedrock-runtime\dist\index.js`;
+
+  it("selects and names a denied package for a POSIX and a Windows path", () => {
+    for (const file of [posixFile, windowsFile]) {
+      expect(filter.test(file)).toBe(true);
+      expect(deniedPackage(file, new Set(packages))).toBe("@aws-sdk/client-bedrock-runtime");
+    }
+  });
+
+  it("leaves other packages, other scopes and non-package paths alone", () => {
+    const others = [
+      "/repo/node_modules/@aws-sdk/other-package/dist/index.js", String.raw`D:\repo\node_modules\@smithy\other\index.js`,
+      "/repo/node_modules/left-pad/index.js", String.raw`D:\repo\src\@aws-sdk\client-bedrock-runtime\index.js`,
+    ];
+    for (const file of others) expect(deniedPackage(file, new Set(packages))).toBeUndefined();
+  });
+});
 
 it("starts the built CLI and SDKs without loading optional Converse packages", async () => {
   const script = `${denyLoading(packages)}

@@ -14,7 +14,8 @@
 import { gateDecision } from "./lifecycle-fixture.js";
 import type { PreparationRunId } from "../../src/preparations/ids.js";
 import { randomBytes } from "node:crypto";
-import { chmod, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess } from "../fixtures/platform-file-errors.js";
 import path from "node:path";
 import { PREPARATION_PRUNE_REGISTRY, preparationPaths } from "../../src/preparations/paths.js";
 import { expectCompletedSweep } from "./lifecycle-fixture.js";
@@ -259,11 +260,11 @@ describe("reset ignores an attacker-influenceable reset unit", () => {
     await removePreparationKey(root.dir);
     const { unitId } = intentContinuation(await reset(root.dir, MISSING_KEY_CONFIRMATION));
     const paths = preparationQuarantineUnitPaths(root.dir, unitId);
-    await chmod(paths.unitRoot, 0o000);
+    await denyDirectoryAccess(paths.unitRoot);
     try {
       await expect(reset(root.dir, MISSING_KEY_CONFIRMATION)).rejects.toMatchObject({ code: "reset-already-pending" });
     } finally {
-      await chmod(paths.unitRoot, 0o700);
+      await allowListing(paths.unitRoot);
     }
   });
 

@@ -30,7 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 const io = { on: false, calls: [] as string[], failWrite: null as Error | null };
 
 const recorder = (() => {
-  const leaf = (file: unknown): string => String(file).slice(String(file).lastIndexOf("/") + 1);
+  const leaf = (file: unknown): string => path.basename(String(file)); // either separator on Windows
   const note = (operation: string, file: unknown, detail: unknown): void => {
     if (io.on) io.calls.push(`${operation} ${leaf(file)} ${JSON.stringify(detail)}`);
   };

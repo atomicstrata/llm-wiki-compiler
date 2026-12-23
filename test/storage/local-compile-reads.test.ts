@@ -22,6 +22,7 @@ import type { LegacyLocalReads, LocalEntry } from "../../src/storage/legacy-loca
 import { withQuiet } from "../../src/utils/output.js";
 import { runWithProviderOverride } from "../../src/utils/provider.js";
 import type { CompileResult, ReviewCandidate } from "../../src/utils/types.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 /** A rejection shaped like Node's for a path that is not there. */
 function absent(relPath: string): NodeJS.ErrnoException {
@@ -30,24 +31,27 @@ function absent(relPath: string): NodeJS.ErrnoException {
 
 /** A read binding over an in-memory map of project-relative path to text. No directory backs it. */
 function memoryReads(files: Record<string, string>): LegacyLocalReads {
-  const isDirectory = (dir: string): boolean => Object.keys(files).some((file) => file.startsWith(`${dir}/`));
+  /** Production joins project-relative paths natively; the map is keyed with slashes. */
+  const slash = portableMemoryPath;
+  const isDirectory = (dir: string): boolean => Object.keys(files).some((file) => file.startsWith(`${slash(dir)}/`));
   const entriesOf = (dir: string): LocalEntry[] => {
-    if (!isDirectory(dir)) throw absent(dir);
-    const names = new Set(Object.keys(files).filter((file) => file.startsWith(`${dir}/`))
-      .map((file) => file.slice(dir.length + 1).split("/")[0]));
-    return [...names].map((name) => ({ name, kind: `${dir}/${name}` in files ? "file" : "directory" }));
+    const key = slash(dir);
+    if (!isDirectory(key)) throw absent(key);
+    const names = new Set(Object.keys(files).filter((file) => file.startsWith(`${key}/`))
+      .map((file) => file.slice(key.length + 1).split("/")[0]));
+    return [...names].map((name) => ({ name, kind: `${key}/${name}` in files ? "file" : "directory" }));
   };
-  const confined = (relPath: string) => (relPath in files ? { content: files[relPath] } : { dropped: "escapes-dir" });
+  const confined = (relPath: string) => (slash(relPath) in files ? { content: files[slash(relPath)] } : { dropped: "escapes-dir" });
   return {
-    readText: async (relPath) => { if (!(relPath in files)) throw absent(relPath); return files[relPath]; },
-    exists: async (relPath) => relPath in files || isDirectory(relPath),
-    statNoFollow: async (relPath) => { if (relPath in files) return "file"; if (isDirectory(relPath)) return "directory"; throw absent(relPath); },
+    readText: async (relPath) => { if (!(slash(relPath) in files)) throw absent(relPath); return files[slash(relPath)]; },
+    exists: async (relPath) => slash(relPath) in files || isDirectory(relPath),
+    statNoFollow: async (relPath) => { if (slash(relPath) in files) return "file"; if (isDirectory(relPath)) return "directory"; throw absent(relPath); },
     listNames: async (dir) => entriesOf(dir).map((entry) => entry.name),
     realDirectory: async (dir) => (isDirectory(dir)
-      ? { listEntries: async (relative) => entriesOf(relative ? `${dir}/${relative}` : dir) } : null),
-    readConfinedPage: async (dir, slug) => confined(`${dir}/${slug}.md`),
+      ? { listEntries: async (relative) => entriesOf(relative ? `${slash(dir)}/${slash(relative)}` : dir) } : null),
+    readConfinedPage: async (dir, slug) => confined(`${slash(dir)}/${slug}.md`),
     readConfinedFile: async (relPath) => confined(relPath),
-    locate: (relPath) => `memory:${relPath}`,
+    locate: (relPath) => `memory:${slash(relPath)}`,
   };
 }
 

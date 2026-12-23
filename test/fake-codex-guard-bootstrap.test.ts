@@ -15,7 +15,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "bun:test";
 import { afterEach } from "./config/storage-profile-hooks.js";
 import { restoreEnv, stubEnv } from "./stubs.js";
@@ -31,6 +31,11 @@ const DESCENDANT_BODY_START = 'process.on(\\"SIGTERM\\", () => {});';
 const RUNTIMES: readonly ChildRuntime[] = ["node", "bun"];
 const fakes: FakeCodex[] = [];
 const roots: string[] = [];
+
+/** The path a guard URL names in the forward-slash spelling Bun is given, derived from the URL text alone (not from `fileURLToPath`). */
+function bunPreloadPathOf(url: string): string {
+  return decodeURIComponent(new URL(url).pathname).replace(/^\/(?=[A-Za-z]:)/u, "");
+}
 
 /** Set every bootstrap variable, using undefined to remove one. */
 function stubGuardEnv(values: Partial<Record<keyof typeof CHILD_GUARD_ENV, string | undefined>>): void {
@@ -131,7 +136,7 @@ describe("fake Codex child guard bootstrap", () => {
     stubGuardEnv({ ...config, runtimes: "node,bun" });
     expect(childGuardEnv("node")).toStrictEqual({ NODE_OPTIONS: `--import=${config.url}`, OFFLINE_GUARD_LOG: config.log, OFFLINE_GUARD_DENY_EXEC: config.denyExec });
     expect(childGuardEnv("bun")).toStrictEqual({
-      BUN_OPTIONS: `--preload=${fileURLToPath(config.url)}`,
+      BUN_OPTIONS: `--preload=${bunPreloadPathOf(config.url)}`,
       OFFLINE_GUARD_LOG: config.log,
       OFFLINE_GUARD_DENY_EXEC: config.denyExec,
     });
@@ -192,12 +197,13 @@ describe("fake Codex child guard bootstrap", () => {
     for (const bad of ["", "--preload=/a b.mjs"]) expect(() => composeRuntimeOptions(undefined, bad)).toThrow(/child guard bootstrap/);
   });
 
+  // Pinned to POSIX spelling so the expectation holds on a Windows host too; the Windows spelling is in child-guard-preload-flag.test.ts.
   it("refuses a preload path that an options variable would split or misquote", () => {
     for (const runtime of RUNTIMES) {
       for (const unsafe of ["/tmp/a b/guard.mjs", "/tmp/a\"b.mjs", "/tmp/a'b.mjs", "/tmp/a\\b.mjs", "relative/guard.mjs"]) {
-        expect(() => preloadFlag(runtime, unsafe)).toThrow(/child guard bootstrap/);
+        expect(() => preloadFlag(runtime, unsafe, "linux")).toThrow(/child guard bootstrap/);
       }
-      expect(preloadFlag(runtime, "/tmp/guard.mjs")).toBe(runtime === "node" ? "--import=file:///tmp/guard.mjs" : "--preload=/tmp/guard.mjs");
+      expect(preloadFlag(runtime, "/tmp/guard.mjs", "linux")).toBe(runtime === "node" ? "--import=file:///tmp/guard.mjs" : "--preload=/tmp/guard.mjs");
     }
   });
 });

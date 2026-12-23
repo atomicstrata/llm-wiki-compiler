@@ -5,52 +5,139 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-22
 
-### Changed
+Run llmwiki natively on Windows, and ingest web pages more safely by default.
+Web ingestion now refuses private network destinations unless you name a
+trusted origin, so review that change if you script `llmwiki ingest <url>`
+against an intranet site. Existing wikis need no migration.
 
-- Web ingestion now rejects private destinations by default, checks every
-  redirect and limits downloads to 32 MiB before and after decompression,
-  five redirects and 30 seconds. For trusted internal sites, use
-  `ingest --allow-private-origin <origin>` or the SDK's `allowedPrivateOrigins`.
-  MCP and quickstart do not expose this exception.
+### Highlights
+
+- **Native Windows, qualified on one configuration.** A separate Windows CI job
+  on a GitHub-hosted runner runs the full test suite, the package-boundary tests
+  and all packing checks with Node 24 on NTFS. Windows file identities are kept
+  exact, and operations that need a nonzero file ID or a syncable directory
+  refuse rather than weaken a check. This qualifies the tested configuration,
+  not every Windows setup; see [Windows](#windows) below.
+- **Web ingest is public-only by default.** Private and loopback destinations
+  are refused, including on redirects. `ingest --allow-private-origin <origin>`
+  (or the SDK's `allowedPrivateOrigins`) opts in a trusted internal site.
+- **Three new providers.** `nodecode`, `atlara` and `hopscotch`.
+- **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` now
+  works, with a per-connection allowed-host policy.
+- **Changed sources withdraw what they no longer support.** Default bounded
+  compilation asks which previous concepts a changed source no longer supports
+  and rebuilds or orphans their pages only on an explicit answer.
+  `--no-pages-limit` compilation is distinct and unchanged.
+- **Hosted option.** LLMWiki Cloud is a separate hosted service built on the
+  open-source compiler; it is in beta and access is by invitation. Local use of
+  this package does not depend on it. [Join the free beta](https://wiki.atomicstrata.ai/#beta-access).
+
+### Security and upgrade notes
+
+- **Web ingestion rejects private destinations by default.** Before connecting,
+  llmwiki checks every DNS answer for the host, pins the connection to a checked
+  public address and repeats the check on every redirect. Downloads are limited
+  to 32 MiB before and after decompression, five redirects and 30 seconds in
+  total; exceeding a limit fails without saving a source. Raising
+  `LLMWIKI_MAX_SOURCE_CHARS` does not change these limits. Thanks to @fazralbs
+  for reporting this (#336, #340).
+- **If you ingest from an internal site,** pass the exact origin (scheme, host
+  and port, without a path), for example
+  `llmwiki ingest https://docs.internal.example/guide --allow-private-origin https://docs.internal.example`.
+  Repeat the flag for each private origin you trust, including redirect
+  destinations. The exception applies to that invocation only; `quickstart` and
+  the MCP server do not accept it. In the SDK, pass `allowedPrivateOrigins`.
+  Scripts that ingested loopback or private addresses without a flag will now
+  fail until you add it.
+- **Local file inputs are unchanged** and still require callers you trust.
+- **Compilation prompt version is now `v8`,** so extraction snapshots made under
+  the previous version are not reused when a source needs extracting again. See
+  the changed-sources entry below.
+- **Back up a wiki you care about before upgrading,** and rerun your own CLI or
+  SDK integration before relying on the new release.
+
+### Windows
+
+- **What was exercised.** On a GitHub-hosted Windows runner with Node 24 on NTFS,
+  the full hosted suite passed (15,551 passed, 52 skipped, 0 failed), as did all
+  five packing checks, six package-boundary tests and the CLI version check. The
+  job first requires real file symlinks, directory symlinks and junctions, and
+  runs without `continue-on-error`. Thanks to @JGKang92 and @Yuren0312 for the
+  Windows reproduction and the original NTFS fix (#325, #327, #341).
+- **File identities stay exact.** Atomic writes keep exact 64-bit file IDs through
+  temporary file creation, publication, collision checks and crash recovery.
+  In simulation, file IDs above 2^53 failed durable publication, collision and
+  alias recovery before this fix.
+- **Limits.** Windows has no `O_NOFOLLOW`, `O_DIRECTORY` or `O_NONBLOCK` open
+  flags, so llmwiki compares exact device and file ID around each use. This
+  detects a swapped file or directory; it does not guarantee one cannot happen.
+  A filesystem that cannot supply a nonzero file ID is refused, and a strict
+  durable write refuses when its directory cannot be opened and synced. File
+  IDs are filesystem specific and Windows does not guarantee they stay unique or
+  unchanged over time. Other Windows versions, other filesystems and other Node
+  versions were not qualified. Keep using Linux for untrusted projects. This does not close
+  [#217](https://github.com/atomicstrata/llm-wiki-compiler/issues/217).
 
 ### Added
 
-- **Hopscotch provider.** `LLMWIKI_PROVIDER=hopscotch` sends chat and tool calls
-  to Hopscotch's OpenAI-compatible router using `HOPSCOTCH_API_KEY`, with
-  `z-ai/glm-5.3` as the default model. `LLMWIKI_MODEL` overrides it. Hopscotch
-  has no embeddings endpoint; disable embedding refreshes or choose a separate
-  embedding provider.
+- **Nodecode provider.** `LLMWIKI_PROVIDER=nodecode` sends chat and tool calls to
+  [Nodecode](https://nodecode.ai/docs/cyber)'s OpenAI-compatible endpoint using
+  `NODECODE_API_KEY`, with `nodecode-cyber-v1` as the default model.
+  `LLMWIKI_MODEL` overrides it. llmwiki does not send embeddings to Nodecode;
+  disable embedding refreshes or choose a separate embedding provider. Thanks to
+  @ThomShark (#324).
 - **Atlara provider.** `LLMWIKI_PROVIDER=atlara` sends chat and tool calls to
   Atlara's hosted endpoint using `ATLARA_API_KEY`, with `DeepSeek-V4.1-Flash` as
   the default model. `LLMWIKI_MODEL` overrides it. This integration does not run
   a model locally; disable embedding refreshes or choose a separate embedding
-  provider because Atlara embeddings are not supported by llmwiki.
+  provider because Atlara embeddings are not supported by llmwiki. Thanks to
+  @sachinkrgarg (#330).
+- **Hopscotch provider.** `LLMWIKI_PROVIDER=hopscotch` sends chat and tool calls
+  to Hopscotch's OpenAI-compatible router using `HOPSCOTCH_API_KEY`, with
+  `z-ai/glm-5.3` as the default model. `LLMWIKI_MODEL` overrides it. llmwiki's
+  Hopscotch adapter handles chat and tool calls only; disable embedding refreshes
+  or choose a separate embedding provider. Thanks to @robpalumbowow (#339).
 - **Wildcard viewer binds.** `llmwiki view --host 0.0.0.0 --allow-lan` (or `::`)
   accepts the actual address and port each connection reaches; repeated
   `--allowed-host <name>` flags additionally allow exact names you control.
   The SDK accepts the same names through `allowedHosts`. Wildcard literals are
   no longer accepted as Host headers, including for SDK callers. Specific binds
-  keep their existing policy, and loopback-only features stay off on wildcard binds.
+  keep their existing policy, and loopback-only features stay off on wildcard
+  binds. Thanks to @HeyImBG (#284, #329).
+
+### Changed
+
+- **Web ingestion** rejects private destinations by default; see the security
+  notes above.
+- **Windows file checks** compare exact filesystem identity around portable
+  file and directory operations; see the Windows notes above.
 
 ### Fixed
 
-- **Changed sources.** Default compilation now asks which previous concepts a
+- **Changed sources.** Default bounded compilation now asks which previous concepts a
   source no longer supports. Explicit withdrawals rebuild shared pages from the
-  remaining sources or mark pages without contributors as orphaned. Incomplete
-  answers preserve previous assignments for retry. Thanks to @BalderSKY (#342, #344).
+  remaining sources or mark pages without contributors as orphaned. An omitted,
+  malformed or contradictory answer preserves the previous assignments and marks
+  the source for retry. Thanks to @BalderSKY (#342, #344), and to @bregydoc for
+  pointing out that an omitted concept is not necessarily unsupported. Exhaustive
+  `--no-pages-limit` compilation is distinct and unchanged: omitting a prior
+  concept there still withdraws it.
 - **Numeric SRT captions.** Transcript ingestion now keeps lines that contain
   only digits, such as a year or score, while still removing cue numbers.
+  Thanks to @HeyImBG (#337).
 - **CRLF orphan markers.** Compilation now marks orphaned concept pages whose
   frontmatter uses Windows-style CRLF line endings, preserving those line endings.
   Pages without an opening frontmatter fence are left unchanged rather than
-  having an orphan marker inserted after a separator in the body.
+  having an orphan marker inserted after a separator in the body. Thanks to
+  @HeyImBG (#333).
 - **Unicode chunk boundaries.** Hard cuts in oversized paragraphs no longer
   separate the two UTF-16 units of an emoji or another supplementary character.
   Affected chunks can have different content hashes and be re-embedded during
   a later embedding refresh. This is not a page migration; grapheme clusters
-  such as combining-character sequences can still span chunks.
+  such as combining-character sequences can still span chunks. Thanks to
+  @sarankumar1325 (#331).
 - **SDK viewer default bind.** An empty `host`, which asks the OS for its default
   wildcard bind, no longer causes otherwise accepted requests to return a 500.
   Request paths are parsed independently of the bind host; authority checks
@@ -1504,7 +1591,7 @@ Initial release.
 - Atomic writes, lock-protected compilation, orphan marking for deleted sources.
 - `[[wikilink]]` resolution and auto-generated `wiki/index.md`.
 
-[Unreleased]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.6.0...HEAD
+[1.7.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.2...v1.5.0
 [1.5.0-rc.1]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.2...v1.5.0-rc.1

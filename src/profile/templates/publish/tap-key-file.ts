@@ -3,7 +3,7 @@
  * @description Path-bound, bounded, canonical public-key file selection for
  * offline publisher verification with stable path-free failures.
  */
-import { constants as fsConstants, type Stats } from "node:fs";
+import { constants as fsConstants, type BigIntStats } from "node:fs";
 import { lstat, realpath, type FileHandle } from "node:fs/promises";
 import { NoFollowOpenError, openFileNoFollow } from "../../../utils/no-follow-open.js";
 import path from "node:path";
@@ -53,14 +53,14 @@ async function openSelectedKey(
   parentPath: string,
   parentHandle: FileHandle,
 ): Promise<SelectedTapPublicKey> {
-  const parentInfo = await parentHandle.stat();
+  const parentInfo = await parentHandle.stat({ bigint: true });
   if (!parentInfo.isDirectory()) throw new Error("tap key parent cannot be anchored");
   const handle = await openFileNoFollow(
     canonical,
     fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
   );
   try {
-    const info = await handle.stat();
+    const info = await handle.stat({ bigint: true });
     if (!info.isFile()) throw new Error("tap key file must be a regular file and not a symlink or special file");
     await assertSelectedTapKey(selected, canonical, parentPath, parentInfo, handle, info);
     return selectedKey(selected, canonical, parentPath, parentInfo, parentHandle, handle, info);
@@ -74,10 +74,10 @@ function selectedKey(
   selected: string,
   canonical: string,
   parentPath: string,
-  parentInfo: Stats,
+  parentInfo: BigIntStats,
   parentHandle: FileHandle,
   handle: FileHandle,
-  info: Stats,
+  info: BigIntStats,
 ): SelectedTapPublicKey {
   return {
     read: async () => readSelectedTapKey(selected, canonical, parentPath, parentInfo, handle, info),
@@ -95,9 +95,9 @@ async function readSelectedTapKey(
   selected: string,
   canonical: string,
   parentPath: string,
-  parentInfo: Stats,
+  parentInfo: BigIntStats,
   handle: FileHandle,
-  info: Stats,
+  info: BigIntStats,
 ): Promise<string> {
   const bytes = await readSelectedTapKeyBytes(
     selected, canonical, parentPath, parentInfo, handle, info,
@@ -110,9 +110,9 @@ async function readSelectedTapKeyBytes(
   selected: string,
   canonical: string,
   parentPath: string,
-  parentInfo: Stats,
+  parentInfo: BigIntStats,
   handle: FileHandle,
-  info: Stats,
+  info: BigIntStats,
 ): Promise<Buffer> {
   try {
     await assertSelectedTapKey(selected, canonical, parentPath, parentInfo, handle, info);
@@ -129,14 +129,14 @@ async function assertSelectedTapKey(
   selected: string,
   canonical: string,
   parentPath: string,
-  parentInfo: Stats,
+  parentInfo: BigIntStats,
   handle: FileHandle,
-  info: Stats,
+  info: BigIntStats,
 ): Promise<void> {
   if (await realpath(selected).catch(() => null) !== canonical) {
     throw new Error("tap key selected path changed during verification");
   }
-  const current = await handle.stat().catch(() => null);
+  const current = await handle.stat({ bigint: true }).catch(() => null);
   if (!current?.isFile() || !sameIdentity(identity(current), identity(info))) {
     throw new Error("tap key handle changed during verification");
   }

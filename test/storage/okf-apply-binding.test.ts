@@ -21,6 +21,7 @@
  * suites show those. The dry-run preview is `okf-import-binding` P1, P2.
  */
 
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as candidates from "../../src/compiler/candidates.js";
 import * as bundleBlockRead from "../../src/import/bundle-block-read.js";
@@ -36,6 +37,7 @@ import * as lockGate from "../../src/operation-bundles/lock-gate.js";
 import * as lock from "../../src/utils/lock.js";
 import * as markdown from "../../src/utils/markdown.js";
 import { isQuiet } from "../../src/utils/output.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -72,7 +74,7 @@ function stepsOf(log: string[], world: ApplyWorld = {}): OkfApplySteps & { draft
     importBundle: async (dir, onWarn) => { log.push(`import ${dir}`); onWarn("one warning"); return world.imported ?? PROFILED; },
     listCandidates: async () => { log.push("list"); return Array(world.pending ?? 0).fill({}); },
     writeCandidate: async (draft) => { log.push(`stage ${draft.slug}`); drafts.push(draft); },
-    writePage: async (relativePath) => { log.push(`write ${relativePath}`); if (relativePath.includes(world.writeFault ?? "\0")) throw new Error("disk full"); },
+    writePage: async (relativePath) => { log.push(`write ${portableMemoryPath(relativePath)}`); if (relativePath.includes(world.writeFault ?? "\0")) throw new Error("disk full"); },
     refresh: async (pageIds) => { log.push(`refresh ${pageIds.join(",")}`); },
     applyTyped: async (typed, _profile, trusted) => { log.push(`typed ${typed.length} trusted=${trusted}`); return world.typed ?? [PROMOTED]; },
     bundleSections: async () => { log.push("sections"); return { workflows: [] } as never; },
@@ -156,7 +158,7 @@ describe("the root form", () => {
     await runOkfImport(ROOT, DIR, { maxNewCandidates: 9 });
     await runOkfImport(ROOT, DIR, { trusted: true });
     expect([spies.lock.mock.calls[0], spies.release.mock.calls[0], spies.intake.mock.calls[0]?.slice(0, 3), spies.list.mock.calls[0]]).toEqual([[ROOT, "ordinary"], [ROOT], [DIR, ROOT, {}], [ROOT]]);
-    expect([spies.stage.mock.calls[0]?.[0], spies.write.mock.calls[0], spies.refresh.mock.calls.at(-1)]).toEqual([ROOT, [`${ROOT}/wiki/concepts/alpha.md`, page("alpha").body], [ROOT, ["desks/metro"]]]);
+    expect([spies.stage.mock.calls[0]?.[0], spies.write.mock.calls[0], spies.refresh.mock.calls.at(-1)]).toEqual([ROOT, [path.join(ROOT, "wiki", "concepts", "alpha.md"), page("alpha").body], [ROOT, ["desks/metro"]]]);
     expect([spies.typed.mock.calls[0], spies.sections.mock.calls[0]?.[0], spies.relations.mock.calls[1]]).toEqual([[ROOT, PROFILED.typed, PROFILE, false], ROOT, [ROOT, PROFILE, [RELATION], true]]);
   });
 });

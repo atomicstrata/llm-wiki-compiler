@@ -19,6 +19,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { codeBeneathFile } from "../fixtures/platform-file-errors.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -94,7 +95,9 @@ describe("leafKindNoFollow", () => {
     expect(await leafKindNoFollow(at("directory"))).toBe("other");
     expect(await leafKindNoFollow(at("linked.json"))).toBe("other");
     expect(await leafKindNoFollow(at("dangling.json"))).toBe("other");
-    expect(await settled(leafKindNoFollow(at("leaf.json/child")))).toBe("rejected:ENOTDIR");
+    // Beneath a regular file the host answers ENOTDIR (POSIX: rejected) or ENOENT (Windows: the leaf is absent).
+    const beneath = codeBeneathFile(at("leaf.json"));
+    expect(await settled(leafKindNoFollow(at("leaf.json/child")))).toBe(beneath === "ENOTDIR" ? "rejected:ENOTDIR" : "absent");
   });
 });
 

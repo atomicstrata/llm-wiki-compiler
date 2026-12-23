@@ -26,7 +26,6 @@
  * and candidate records. The memory replay must equal the disk.
  */
 
-import { realpath } from "node:fs/promises";
 import { describe, expect, it, vi, setSystemTime } from "bun:test";
 import { restoreEnv, stubEnv } from "../stubs.js";
 import * as candidates from "../../src/compiler/candidates.js";
@@ -127,8 +126,8 @@ const minted = mintSingle<string[]>(tracker, () => mintCopiedBeforeAsk(tracker, 
   ids.bad = (await writeCandidate(root, draft("bad", "no frontmatter at all\n"))).id;
   ids.good = (await writeCandidate(root, draft("beta", page("Beta", "Beta mentions Alpha.")))).id;
 }, async (root) => {
-  const real = await realpath(root);
-  return fromRoot(root, () => runScenario({ displayRoot: real, approve: (id) => reviewApproveCommand(id), tree: () => diskTree(root, shownFile) }, ids));
+  // The command prints the root as its working directory spells it (short 8.3 on Windows temp paths), not as realpath lengthens it.
+  return fromRoot(root, () => runScenario({ displayRoot: process.cwd(), approve: (id) => reviewApproveCommand(id), tree: () => diskTree(root, shownFile) }, ids));
 }));
 
 /** A member these bodies never expect to be asked. */

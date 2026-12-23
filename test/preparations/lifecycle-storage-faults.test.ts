@@ -5,10 +5,11 @@
  * exhaustion, and the shared entry bound must never produce healthy totals.
  */
 
-import { execFileSync } from "node:child_process";
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { allowRead, denyRead } from "../fixtures/platform-file-errors.js";
+import { makeWalkedTreeLeaf, WALKED_TREE_LEAF } from "../fixtures/fifo.js";
 import { useTempRoot } from "../fixtures/temp-root.js";
 import type { PreparationLifecycleNamespaceV1 } from "../../src/preparations/lifecycle-fs/types.js";
 import { scanPreparationInventory } from "../../src/preparations/capacity.js";
@@ -50,13 +51,14 @@ describe("preparation lifecycle storage faults", () => {
     await expectUnavailable(fixture.namespace);
   });
 
-  it.each(["direct", "nested"] as const)("rejects a %s special file without blocking", async (
+  // The walked tree would descend into an ordinary directory, so Windows plants a junction to an owned directory.
+  it.each(["direct", "nested"] as const)(`rejects a %s ${WALKED_TREE_LEAF} special file without blocking`, async (
     location,
   ) => {
     const fixture = await lifecycleSnapshotFixture(root.dir);
     const registry = quarantineRoot(fixture.namespace);
     const parent = await faultParent(registry, location);
-    execFileSync("mkfifo", [path.join(parent, "planted-pipe")]);
+    await makeWalkedTreeLeaf(path.join(parent, "planted-pipe"), path.join(root.dir, "junction-target"));
     await expectUnavailable(fixture.namespace);
   });
 
@@ -68,11 +70,11 @@ describe("preparation lifecycle storage faults", () => {
     const parent = await faultParent(registry, location);
     const leaf = path.join(parent, "blocked");
     await writeFile(leaf, "secret");
-    await chmod(leaf, 0o000);
+    await denyRead(leaf); // a real ACL deny on Windows (chmod does not stop reads there), proven by a read attempt
     try {
       await expectUnavailable(fixture.namespace);
     } finally {
-      await chmod(leaf, 0o600);
+      await allowRead(leaf);
     }
   });
 

@@ -134,6 +134,15 @@ function sourceHashesFrom(sums: Map<string, string> | null): Map<string, string>
   return hashes;
 }
 
+/**
+ * The key a frozen file has in `FREEZE-SHA256SUMS.txt`: its path relative to the frozen directory's parent, spelled with
+ * `/` like every line of that file (`readSums` normalizes with `path.posix`). `path.relative` answers with the host
+ * separator, so on Windows the raw value (`frozen\\manifest.json`) would never match a recorded `frozen/manifest.json`.
+ */
+export function sumsKey(relative: string, separator: string = path.sep): string {
+  return separator === "/" ? relative : relative.split(separator).join("/");
+}
+
 /** Read each frozen file once; the bytes hashed are the bytes parsed. */
 async function readFrozenBytes(frozen: string, sums: Map<string, string> | null, checks: string[]): Promise<Map<string, Buffer>> {
   const base = path.dirname(frozen);
@@ -142,7 +151,7 @@ async function readFrozenBytes(frozen: string, sums: Map<string, string> | null,
     const data = await readFile(path.join(frozen, name));
     bytes.set(name, data);
     if (!sums) continue;
-    const rel = path.relative(base, path.join(frozen, name));
+    const rel = sumsKey(path.relative(base, path.join(frozen, name)));
     const expected = sums.get(rel);
     if (!expected) throw new Error(`FREEZE-SHA256SUMS.txt does not list ${rel}`);
     if (sha256(data) !== expected) throw new Error(`${rel} differs from its frozen hash`);

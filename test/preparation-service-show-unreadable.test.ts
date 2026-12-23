@@ -31,6 +31,7 @@ import { createPreparationService } from "../src/preparations/service.js";
 import type { PreparationServiceV1, ShowResultV1 } from "../src/preparations/service.js";
 import { preparationKeyFile, preparationPaths } from "../src/preparations/paths.js";
 import type { PreparationRunBinding } from "../src/preparations/run-types.js";
+import { allowRead, denyRead } from "./fixtures/platform-file-errors.js";
 import { stageBoundPreparation } from "./preparations/store-fixture.js";
 
 const root = useTempRoot();
@@ -108,8 +109,16 @@ describe("show reports could-not-read as unavailable, at every lookup leg", () =
     // slice — so this case does NOT witness the lookup taxonomy and goes green
     // against a mutant that collapses it. It is kept because the leg is real and
     // its ordering is what makes the lookup's own key branch hard to reach.
-    expect(await showAfter(async (dir) => chmod(preparationKeyFile(dir), 0o644)))
-      .toMatchObject({ status: "unavailable" });
+    // On Windows the key leaf's health check ignores POSIX modes (key-leaf-health.ts), so the key is made really
+    // unreadable with a proven ACL read deny and put back in `finally`; POSIX keeps the wrong 0644 mode.
+    const binding = await stageBoundPreparation(root.dir);
+    const key = preparationKeyFile(root.dir);
+    if (process.platform === "win32") await denyRead(key); else await chmod(key, 0o644);
+    try {
+      expect(await serviceFor(root.dir).show({ runId: binding.runId })).toMatchObject({ status: "unavailable" });
+    } finally {
+      if (process.platform === "win32") await allowRead(key, 0o600);
+    }
   });
 });
 

@@ -23,6 +23,7 @@ import { describe, expect, it, vi } from "bun:test";
 import { mocked } from "./mocked.js";
 import { makeTempRoot } from "./fixtures/temp-root.js";
 import { CANDIDATES_DIR } from "../src/utils/constants.js";
+import { portableMemoryPath } from "./storage/logged-paths.js";
 
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
 const realFsPromises = { ...(await import("node:fs/promises")) };
@@ -38,7 +39,7 @@ import { listCandidatePage, writeFreshCandidate } from "../src/compiler/candidat
 /** Candidate files read from disk since the counter was last reset. */
 function candidateReadCount(): number {
   return mocked(readFile)
-    .mock.calls.filter(([file]) => typeof file === "string" && file.includes(CANDIDATES_DIR)).length;
+    .mock.calls.filter(([file]) => typeof file === "string" && portableMemoryPath(file).includes(CANDIDATES_DIR)).length; // CANDIDATES_DIR is a slash path; the read path is native
 }
 
 /**

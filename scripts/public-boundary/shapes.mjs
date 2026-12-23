@@ -82,6 +82,21 @@ function hasBaselineInputs(directory) {
     && lstatSync(path.join(directory, "package.json"), optional)?.isFile();
 }
 
+/**
+ * Whether a failed `rename(temporary, directory)` only means a competing checker published a COMPLETE cache first.
+ * POSIX reports EEXIST or ENOTEMPTY for a non-empty destination directory. Windows cannot rename onto an existing
+ * directory at all: libuv's `fs__rename` calls `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`, Microsoft documents that
+ * "if lpNewFileName names an existing directory, an error is reported", and libuv maps that ERROR_ACCESS_DENIED to
+ * EPERM. EPERM is therefore accepted ONLY on Windows, ONLY from the rename syscall, and only when the destination is
+ * a complete cache (a real directory with src and package.json, symlinks refused by `hasBaselineInputs`). Any other
+ * code (EACCES included), an incomplete or missing destination, or another syscall keeps its original error.
+ */
+export function isCompletedByCompetitor(error, directory, platform = process.platform) {
+  const collision = error.code === "EEXIST" || error.code === "ENOTEMPTY"
+    || (platform === "win32" && error.code === "EPERM" && error.syscall === "rename");
+  return collision && hasBaselineInputs(directory) === true;
+}
+
 /** Extract both baseline inputs from the recorded commit before publishing the cache. */
 function extractBaseline(root, manifest, commit) {
   const parent = path.join(root, path.dirname(manifest.publicRelease.stageDir), "baseline-with-manifest-v1");
@@ -101,7 +116,7 @@ function extractBaseline(root, manifest, commit) {
       renameSync(temporary, directory);
     } catch (error) {
       // A competing checker may have published a complete cache first.
-      if ((error.code !== "EEXIST" && error.code !== "ENOTEMPTY") || !hasBaselineInputs(directory)) throw error;
+      if (!isCompletedByCompetitor(error, directory)) throw error;
     }
     return directory;
   } finally {
@@ -158,10 +173,25 @@ function unchangedModules(root, baselineDir, packageNames) {
   return new Set(imports.keys());
 }
 
+/**
+ * `path` spelled with `/`. The TypeScript compiler normalizes every file name it hands a host (and every resolved
+ * name) to forward slashes, whatever the platform; only the platform's own separator is converted here, so a
+ * POSIX name that holds a literal backslash is unchanged.
+ */
+export const slashed = (value, separator = path.sep) => (separator === "/" ? value : value.split(separator).join("/"));
+
+/** `file` relative to `base` in slash form when it is strictly inside `base` (compared in slash form), else null. */
+export function relativeInside(base, file, separator = path.sep) {
+  const prefix = `${slashed(base, separator)}/`;
+  const text = slashed(file, separator);
+  return text.startsWith(prefix) ? text.slice(prefix.length) : null;
+}
+
 /** The tree a file belongs to and its repository-relative path, or null for a file outside both. */
 function locate(fileName, shared, baselineDir) {
   for (const base of [baselineDir, shared.root]) {
-    if (fileName.startsWith(`${base}${path.sep}src${path.sep}`)) return path.relative(base, fileName).split(path.sep).join("/");
+    const relative = relativeInside(base, fileName);
+    if (relative?.startsWith("src/")) return relative;
   }
   return null;
 }
@@ -174,14 +204,14 @@ function locate(fileName, shared, baselineDir) {
 function hostFor(options, entries, baselineDir, shared) {
   const host = ts.createCompilerHost(options);
   host.resolveModuleNameLiterals = (literals, containingFile) => literals.map((literal) => {
-    const own = containingFile.startsWith(`${baselineDir}${path.sep}`) ? entries.baseline : entries.candidate;
+    const own = relativeInside(baselineDir, containingFile) !== null ? entries.baseline : entries.candidate;
     const mapped = own[literal.text];
-    if (mapped !== undefined) return { resolvedModule: { resolvedFileName: mapped, extension: ts.Extension.Ts, isExternalLibraryImport: false } };
+    if (mapped !== undefined) return { resolvedModule: { resolvedFileName: slashed(mapped), extension: ts.Extension.Ts, isExternalLibraryImport: false } };
     const resolved = ts.resolveModuleName(literal.text, containingFile, options, host);
     const file = resolved.resolvedModule?.resolvedFileName;
-    if (file === undefined || !file.startsWith(`${baselineDir}${path.sep}`)) return resolved;
-    const relative = path.relative(baselineDir, file).split(path.sep).join("/");
-    return shared.modules.has(relative) ? { resolvedModule: { ...resolved.resolvedModule, resolvedFileName: path.join(shared.root, relative) } } : resolved;
+    const relative = file === undefined ? null : relativeInside(baselineDir, file);
+    if (relative === null) return resolved;
+    return shared.modules.has(relative) ? { resolvedModule: { ...resolved.resolvedModule, resolvedFileName: slashed(path.join(shared.root, relative)) } } : resolved;
   });
   const readSource = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, ...rest) => {

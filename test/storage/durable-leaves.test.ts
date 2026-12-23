@@ -49,6 +49,8 @@ import { AtomicWriteCollisionError } from "../../src/utils/atomic-write.js";
 
 const BYTES = Buffer.from([0x00, 0xff, 0xfe, 0xc3, 0x28, 0x0a]);
 const PERMISSIONS = 0o777;
+/** The mode Node reports on Windows for a writable file or directory. */
+const WINDOWS_WRITABLE_MODE = 0o666;
 
 let root: string;
 const at = (...names: string[]): string => path.join(root, ...names);
@@ -94,8 +96,11 @@ describe("the three creations", () => {
     const umask = process.umask();
     await makeDirectoryTreeWithMode(at("deep", "er"), 0o700);
     await writeLocationBytesWithMode(at("deep", "er", "new.bin"), BYTES, 0o600);
-    expect(await modeOf(at("deep", "er"))).toBe(0o700 & ~umask);
-    expect(await modeOf(at("deep", "er", "new.bin"))).toBe(0o600 & ~umask);
+    // POSIX applies the requested bits minus the umask. Windows has no such bits: Node reports only the write bit, so
+    // a writable directory or file reads 0o666 whatever was requested (libuv stat mapping); both must exist and be writable.
+    const [directoryMode, fileMode] = process.platform === "win32" ? [WINDOWS_WRITABLE_MODE, WINDOWS_WRITABLE_MODE] : [0o700 & ~umask, 0o600 & ~umask];
+    expect(await modeOf(at("deep", "er"))).toBe(directoryMode);
+    expect(await modeOf(at("deep", "er", "new.bin"))).toBe(fileMode);
     expect(await readFile(at("deep", "er", "new.bin"))).toEqual(BYTES);
   });
 

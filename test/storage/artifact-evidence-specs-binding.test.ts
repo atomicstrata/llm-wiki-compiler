@@ -19,6 +19,7 @@
  * evidence, member and resolver suites show those.
  */
 
+import path from "node:path";
 import { rm } from "node:fs/promises";
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { formatArtifactRef, type ArtifactRef } from "../../src/artifacts/ref.js";
@@ -131,7 +132,7 @@ describe("the bound composition and the root form", () => {
     vi.spyOn(block, "loadNonDefaultProfile").mockResolvedValue(LOADED);
     const resolved = vi.spyOn(resolve, "resolveArtifactRef").mockResolvedValue({ health: "ok" } as never);
     const body = vi.spyOn(store, "readArtifactBody").mockResolvedValue({ kind: "ok", body: BODY });
-    const member = vi.spyOn(store, "readArtifactMemberBytes").mockImplementation(async (_root, leaf) => ({ kind: "ok", body: MEMBERS.get(leaf.split("/").at(-1)!)! }));
+    const member = vi.spyOn(store, "readArtifactMemberBytes").mockImplementation(async (_root, leaf) => ({ kind: "ok", body: MEMBERS.get(path.basename(leaf))! }));
     expect(await buildArtifactEvidenceSpecs("/project", EVIDENCE_DESCRIPTOR, SEALED)).toEqual(ON_DISK);
     expect([resolved.mock.calls, body.mock.calls]).toEqual([[["/project", LOADED.profile, REF]], [["/project", paths, 65536]]]);
     expect(member.mock.calls).toEqual(["figure.bin", "main.tex"].map((name) => ["/project", store.memberLeafPath(paths.expectedDir, name), paths.expectedDir, 4096]));

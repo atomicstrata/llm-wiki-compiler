@@ -8,6 +8,7 @@
  * before a crash is reused, never duplicated.
  */
 
+import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "bun:test";
 import { useTempRoot } from "../fixtures/temp-root.js";
@@ -31,7 +32,8 @@ const quarantine = (root: string, binding: Binding, faults?: QuarantineFaults) =
   quarantinePreparationRunLocked(root, { binding, actor: LIFECYCLE_ACTOR, at: AT, confirmResidualState: true, faults });
 
 async function movedRunBytes(root: string, binding: Binding, receipt: QuarantineReceiptV1): Promise<Buffer> {
-  const runLogical = `workspaces/${binding.workspaceId}/preparation-runs/${binding.runId}.json`;
+  // Receipts carry the host-native relative path (the move re-joins it under .llmwiki).
+  const runLogical = path.join("workspaces", binding.workspaceId, "preparation-runs", `${binding.runId}.json`);
   const object = receipt.objects.find((entry) => entry.logicalPath === runLogical);
   if (object === undefined) throw new Error("run leaf not quarantined");
   return readFile(preparationQuarantineUnitPaths(root, perRunQuarantineUnitId(binding.runId)).byteObjectFile(object.objectName));

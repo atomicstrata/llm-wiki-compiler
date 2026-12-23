@@ -46,6 +46,7 @@ import {
   countOf, expectRemovedDefaultCopies, expectRemovedLegacyProfileCopies, mintCopied, mintOnceThenRemove, writeFiles, type Minted,
 } from "./copied-project.js";
 import { entitiesOver, lintSourcesOver as sourcesOver, NO_ENTITIES } from "./lint-sources-doubles.js";
+import { relativeToMemoryDirectory } from "./logged-paths.js";
 
 const PREFIX = "lint-coordinator-";
 const ALPHA = `${CONCEPTS_DIR}/alpha.md`;
@@ -115,7 +116,7 @@ describe("the lint coordinator over a copied default-profile project, with the d
     expect(views.summary).toEqual(plain.onDisk.flat);
     expect(views.tiered).toEqual(plain.onDisk.tiered);
     expect(rulesOf(views.summary.results)).toEqual(["broken-wikilink", "low-confidence", "stale-page"]);
-    expect(views.summary.results.map((result) => path.relative(plain.dir, result.file)))
+    expect(views.summary.results.map((result) => relativeToMemoryDirectory(plain.dir, result.file)))
       .toEqual([ALPHA, `${CONCEPTS_DIR}/shaky.md`, `${CONCEPTS_DIR}/tracked.md`]);
     expect([rulesOf(views.tiered.deterministic), rulesOf(views.tiered.providerJudgement), rulesOf(views.tiered.derivedView)])
       .toEqual([["broken-wikilink"], ["low-confidence"], ["stale-page"]]);
@@ -152,7 +153,7 @@ describe("the lint coordinator over a copied default-profile project, with the d
     expect(countOf(log, `page ${EXTRA}`)).toBe(1);
     expect(countOf(log, `page ${ALPHA}`)).toBe(PAGE_READS_PER_RUN);
     const broken = views.summary.results.filter((result) => result.rule === "broken-wikilink");
-    expect(broken.map((result) => path.relative(plain.dir, result.file)).sort()).toEqual([ALPHA, EXTRA]);
+    expect(broken.map((result) => relativeToMemoryDirectory(plain.dir, result.file)).sort()).toEqual([ALPHA, EXTRA]);
     expect(rulesOf(views.summary.results).filter((rule) => rule !== "broken-wikilink")).toEqual(["low-confidence", "stale-page"]);
   });
 

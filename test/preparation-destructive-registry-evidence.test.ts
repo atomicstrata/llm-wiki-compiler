@@ -26,7 +26,8 @@
  * once the registry reads again.
  */
 
-import { chmod, mkdtemp, rename, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rename, rm, symlink } from "node:fs/promises";
+import { allowListing, denyDirectoryAccess, denyListing } from "./fixtures/platform-file-errors.js";
 import path from "node:path";
 import os from "node:os";
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
@@ -168,17 +169,20 @@ async function expectPendingBesideFault(): Promise<void> {
 describe("a faulted registry refuses a destructive resume that owns its own unit", () => {
   it("refuses a crashed prune's resume while the quarantine registry is unreadable", async () => {
     const { runId } = await pruneStagedBytesThenCrashed(root, AT);
-    await chmod(quarantineRoot(), 0o000);
-    await expectPendingBesideFault();
+    await denyDirectoryAccess(quarantineRoot());
+    try {
+      await expectPendingBesideFault();
 
-    // THE BYTES, which is what the old guard let go.
-    await expectRefusedWithNothingDeleted(cliPreparationService(root).prune({ runId }), 1);
-    // AND FROM THE RIGHT BRANCH: a refusal from run lookup or key state would
-    // satisfy the assertion above while leaving the bypass live.
-    await expectUnobservableBranch("prune", pruneUnitIdFor(runId));
+      // THE BYTES, which is what the old guard let go.
+      await expectRefusedWithNothingDeleted(cliPreparationService(root).prune({ runId }), 1);
+      // AND FROM THE RIGHT BRANCH: a refusal from run lookup or key state would
+      // satisfy the assertion above while leaving the bypass live.
+      await expectUnobservableBranch("prune", pruneUnitIdFor(runId));
+    } finally {
+      await allowListing(quarantineRoot());
+    }
 
     // AND IT IS RECOVERABLE: repair the registry and the same resume completes.
-    await chmod(quarantineRoot(), 0o700);
     expect(await cliPreparationService(root).prune({ runId }))
       .toMatchObject({ status: "pruned", resumed: true });
   });
@@ -187,10 +191,15 @@ describe("a faulted registry refuses a destructive resume that owns its own unit
     // A SECOND FAULT SHAPE, because 0o000 and 0o100 fail at different syscalls
     // and a guard keyed to one error would pass the other straight through.
     const { runId } = await pruneStagedBytesThenCrashed(root, AT);
-    await chmod(quarantineRoot(), 0o100);
-    await expectPendingBesideFault();
+    // (On Windows a list deny is the only directory fault an ACL can express here, so both shapes are the same denial.)
+    await denyListing(quarantineRoot());
+    try {
+      await expectPendingBesideFault();
 
-    await expectRefusedWithNothingDeleted(cliPreparationService(root).prune({ runId }), 1);
+      await expectRefusedWithNothingDeleted(cliPreparationService(root).prune({ runId }), 1);
+    } finally {
+      await allowListing(quarantineRoot());
+    }
   });
 
   it("refuses it for a renamed-and-symlinked registry, on the arm that route reaches", async () => {
@@ -218,14 +227,17 @@ describe("a faulted registry refuses a destructive resume that owns its own unit
     // from its request, so a guard that only covered prune would leave the
     // operation with MORE observation to trust running on less evidence.
     await sweepStagedThenCrashed(root, AT);
-    await chmod(quarantineRoot(), 0o000);
-    await expectPendingBesideFault();
+    await denyDirectoryAccess(quarantineRoot());
+    try {
+      await expectPendingBesideFault();
 
-    expect(await cliPreparationService(root).sweep()).toMatchObject({
-      status: "refused", reason: expect.stringContaining("could not be read"),
-    });
+      expect(await cliPreparationService(root).sweep()).toMatchObject({
+        status: "refused", reason: expect.stringContaining("could not be read"),
+      });
+    } finally {
+      await allowListing(quarantineRoot());
+    }
 
-    await chmod(quarantineRoot(), 0o700);
     expect(await cliPreparationService(root).sweep())
       .toMatchObject({ status: "swept", resumed: true });
   });
@@ -304,11 +316,11 @@ describe("a faulted quarantine UNIT refuses it too, and nothing attributes a reg
   it("refuses when a quarantine unit directory cannot be read", async () => {
     const { runId, quarantineUnit } = await prunableRunBesideCrashedQuarantine();
     const unitRoot = preparationQuarantineUnitPaths(root, quarantineUnit).unitRoot;
-    await chmod(unitRoot, 0o000);
+    await denyDirectoryAccess(unitRoot);
     try {
       await expectIncompleteRefusal(runId);
     } finally {
-      await chmod(unitRoot, 0o700);
+      await allowListing(unitRoot);
     }
   });
 

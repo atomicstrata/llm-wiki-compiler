@@ -53,6 +53,8 @@ import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 const PREFIX = "lint-cache-";
 const AT = "2026-01-02T03:04:05.678Z";
 const page = (name: string): string => `wiki/concepts/${name}.md`;
+/** The same page as the memory double is asked for it: the project root joined natively, so on Windows it has backslashes. */
+const asked = (name: string): string => path.join("wiki", "concepts", `${name}.md`);
 const JOURNAL = ".llmwiki/journal";
 
 /**
@@ -64,12 +66,12 @@ function fullSummary(under: string): LintSummary {
   const found = (rule: string, severity: LintResult["severity"], files: string[]): LintResult[] =>
     files.map((file) => ({ rule, severity, file: file === JOURNAL ? file : path.join(under, file), message: "m" }));
   return { errors: 3, warnings: 6, info: 1, results: [
-    ...found("missing-summary", "warning", [page("b"), page("a")]),
-    ...found("broken-wikilink", "error", [page("a"), page("b"), page("a")]),
-    ...found("pending-target", "info", [page("a")]),
+    ...found("missing-summary", "warning", [asked("b"), asked("a")]),
+    ...found("broken-wikilink", "error", [asked("a"), asked("b"), asked("a")]),
+    ...found("pending-target", "info", [asked("a")]),
     ...found("journal-health", "warning", [JOURNAL]),
-    ...found("orphaned-page", "warning", [page("e"), page("d")]),
-    ...found("stale-page", "warning", [page("c")]),
+    ...found("orphaned-page", "warning", [asked("e"), asked("d")]),
+    ...found("stale-page", "warning", [asked("c")]),
   ] };
 }
 const CLEAN: LintSummary = { errors: 0, warnings: 0, info: 0, results: [] };
@@ -156,8 +158,8 @@ describe("writing the lint cache with no project directory", () => {
     const { sources, log } = memory();
     await writeLintCacheFrom(sources, fullSummary(disk.dir));
     const relative = log.slice(1, -1);
-    expect([log[0], log.at(-1), relative.length, relative.every((call) => call.startsWith("relative wiki/concepts/"))]).toEqual([`mkdir ${LLMWIKI_DIR}`, `write ${LAST_LINT_FILE}`, 8, true]);
-    expect(relative.slice(0, 2)).toEqual([`relative ${page("b")}`, `relative ${page("a")}`]);
+    expect([log[0], log.at(-1), relative.length, relative.every((call) => call.startsWith(`relative ${path.join("wiki", "concepts")}${path.sep}`))]).toEqual([`mkdir ${LLMWIKI_DIR}`, `write ${LAST_LINT_FILE}`, 8, true]);
+    expect(relative.slice(0, 2)).toEqual([`relative ${asked("b")}`, `relative ${asked("a")}`]);
   });
 
   it("K4 reads the clock AFTER the findings are aggregated: a clock moved during aggregation is the one written", async () => {

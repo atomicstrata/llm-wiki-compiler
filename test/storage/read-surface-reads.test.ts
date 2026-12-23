@@ -44,6 +44,7 @@ vi.mock("fs/promises", () => {
 });
 
 import { safeReadFile } from "../../src/utils/markdown.js";
+import { relativeCall } from "./logged-paths.js";
 import { createSourceWindowBudget, materializeSourceWindows } from "../../src/context/provenance.js";
 import { getPage, listPages } from "../../src/pages/list.js";
 
@@ -52,7 +53,7 @@ let workspace = "";
 
 const inside = (relative: string): string => path.join(workspace, relative);
 /** The recorded calls with the workspace prefix removed. */
-const recorded = (): string[] => watch.seen.map((entry) => entry.split(`${workspace}/`).join(""));
+const recorded = (): string[] => watch.seen.map((entry) => relativeCall(entry, workspace));
 
 /** Create each file, with its directories, under the workspace. */
 async function seed(files: Record<string, string>): Promise<void> {

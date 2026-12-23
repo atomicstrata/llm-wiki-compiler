@@ -26,9 +26,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { SDK as DIST } from "../fixtures/built-dist.js";
+import { operatorRootEnv } from "../fixtures/operator-root-env.js";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-const SAVED = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+/** Every variable that selects the operator roots (XDG on POSIX, APPDATA/LOCALAPPDATA first on Windows), saved as it was. */
+const ROOT_VARIABLES = ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"] as const;
+const SAVED = Object.fromEntries(ROOT_VARIABLES.map((name) => [name, process.env[name]]));
 
 beforeEach(async () => {
   // Isolated operator roots, owner-private as authorization requires — the
@@ -36,8 +39,7 @@ beforeEach(async () => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "cross-bundle-")));
   await mkdir(path.join(base, "config"), { mode: 0o700 });
   await mkdir(path.join(base, "cache"), { mode: 0o700 });
-  process.env.XDG_CONFIG_HOME = path.join(base, "config");
-  process.env.XDG_CACHE_HOME = path.join(base, "cache");
+  for (const [name, value] of Object.entries(operatorRootEnv(path.join(base, "config"), path.join(base, "cache")))) process.env[name] = value;
 });
 afterEach(() => {
   for (const [key, value] of Object.entries(SAVED)) {

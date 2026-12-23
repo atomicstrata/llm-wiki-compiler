@@ -144,7 +144,8 @@ function memorySide(log: string[], failSecond = false): Side & { held: Held; por
 }
 
 const MARKED = { ...SEED, [`${C}/solo.md`]: orphaned("Solo") };
-const DROPPED = "! Dropped wiki read (escapes-dir): wiki/concepts/link.md — its content does not resolve under the project root and was NOT read or re-emitted.";
+// The message names the page as the code joined it: native separators.
+const DROPPED = `! Dropped wiki read (escapes-dir): ${path.join("wiki", "concepts", "link.md")} — its content does not resolve under the project root and was NOT read or re-emitted.`;
 
 describe("compile's orphan passes over one copied project, with the minting directory gone", () => {
   it("O1 runs after the minting directory was removed, on a copy holding exactly the seed and its one link", () => {

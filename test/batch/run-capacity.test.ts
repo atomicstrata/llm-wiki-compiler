@@ -22,7 +22,8 @@ const owned: string[] = [];
 
 /** Use only a private project's local compile state and empty source tree. */
 async function project() {
-  const root = await fs.mkdtemp(path.join(tmpdir(), "llmwiki-run-capacity-"));
+  // Canonical spelling: directorySlots matches the code's opendir target against this root, and Windows temp paths carry 8.3 short names.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), "llmwiki-run-capacity-")));
   owned.push(root);
   await importCompileState(root);
   return { root, reads: diskLocalReads(root), policy: "capacity-fixture", batchSize: 10, restart: false };

@@ -30,11 +30,11 @@
  */
 
 import { describe, it, beforeAll, afterAll, expect } from "bun:test";
-import { writeFile, rm, stat, unlink } from "node:fs/promises";
+import { writeFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { runCLI, expectCLIExit, expectCLIFailure } from "../fixtures/run-cli.js";
 import { makeTempRoot } from "../fixtures/temp-root.js";
-import { makeFifo } from "../fixtures/fifo.js";
+import { makeNonRegularLeaf, NON_REGULAR_LEAF, removeLeaf } from "../fixtures/fifo.js";
 import { writeMarkdownPage } from "../fixtures/profile-fixtures.js";
 import { installResearchProfile } from "../fixtures/research-profile.js";
 import { artifactPaths, hashArtifactBody, writeArtifactFiles } from "../../src/artifacts/store.js";
@@ -150,9 +150,9 @@ describe("an oversize body diverging from its manifest (i)", () => {
 });
 
 describe("write/verify edge surfaces (g, h)", () => {
-  it("(g) --body-file at a FIFO fails closed (no hang)", async () => {
+  it(`(g) --body-file at a ${NON_REGULAR_LEAF} fails closed (no hang)`, async () => {
     const fifoPath = path.join(root, "body.fifo");
-    await makeFifo(fifoPath);
+    await makeNonRegularLeaf(fifoPath);
     try {
       const args = ["artifact", "write", "--type", "experiment-result", "--slug", "fifo-probe", "--body-file", fifoPath];
       const result = await runCLI(args, root, GRANT);
@@ -161,7 +161,7 @@ describe("write/verify edge surfaces (g, h)", () => {
       // some unrelated error (e.g. a bad flag or a validation failure).
       expect(result.stderr).toMatch(/not a regular file, a symlink, or larger than/);
     } finally {
-      await unlink(fifoPath); // explicit cleanup — don't rely solely on the afterAll root rm
+      await removeLeaf(fifoPath); // explicit cleanup — don't rely solely on the afterAll root rm
     }
   });
 

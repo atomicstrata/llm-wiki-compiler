@@ -57,6 +57,7 @@ import { tempRootTracker } from "../temp-roots.js";
 import { normalized } from "./audit-event-fixtures.js";
 import { effectiveProfileOf, enoent, mintOnceThenRemove, unasked, writeFiles, type Copy } from "./copied-project.js";
 import { keyOf, MEM_ROOT, memoryPathChecks, shownKey } from "./journal-memory-map.js";
+import { portableMemoryPath } from "./logged-paths.js";
 import { expectMintingDirectoryRemoved } from "./minted-directory.js";
 
 const PREFIX = "artifact-members-binding-";
@@ -243,7 +244,7 @@ function memoryMemberSources(memory: Memory): MembersApplySources {
     writeFiles: async (paths, body, manifest) => { memory.log.push(`write-files ${keyOf(paths.expectedDir)}`); put(memory, keyOf(paths.bytesPath), body); put(memory, keyOf(paths.manifestPath), `${JSON.stringify(manifest, null, 2)}\n`); },
     unlinkObsolete: async (relativeDir, name) => {
       memory.log.push(`unlink ${name}`);
-      memory.files.delete(`${relativeDir}/${name}`);
+      memory.files.delete(`${portableMemoryPath(relativeDir)}/${name}`); // the map is slash-keyed; production joins relativeDir natively
       if (memory.faults.unlinkThenThrow === true) { memory.faults.unlinkThenThrow = false; throw new Error("injected unlink failure"); }
     },
     store: memoryStore(memory), journal: memoryIo(memory), events: memoryEvents(memory),
@@ -365,7 +366,8 @@ describe("the bound member write's unknown outcomes, its order, and no ambient c
     await sdkWrite(root, [m("main.tex", TEX)]);
     expect(spies.map((spy) => spy.mock.calls.length > 0)).toEqual(spies.map(() => true));
     expect(atomic.mock.calls.some(([file, content, opts]) => String(file).endsWith(`${path.sep}main.tex`) && content instanceof Uint8Array && opts?.durable === true && opts.confineRoot === root)).toBe(true);
-    expect(confine.mock.calls.some(([rel, at, opts]) => rel === `${DIR}/figure.bin` && at === root && opts?.mustExist === false)).toBe(true);
+    // `rel` is mixed on Windows: store.ts joins the directory natively, apply-members.ts then appends `/name`; only its slash spelling is stable.
+    expect(confine.mock.calls.some(([rel, at, opts]) => portableMemoryPath(rel) === `${DIR}/figure.bin` && at === root && opts?.mustExist === false)).toBe(true);
     expect([(await readdir(path.join(root, DIR))).sort()]).toEqual([["bundle.json", "bundle.json.manifest.json", "main.tex"]]);
   });
 });

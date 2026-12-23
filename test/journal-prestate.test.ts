@@ -19,7 +19,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { chmod, readFile, writeFile } from "fs/promises";
+import { readFile, writeFile } from "fs/promises";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import path from "path";
 import {
   openBatch, recordPreState, recordBinaryPreState, replayJournal,
@@ -188,7 +189,7 @@ describe("the aggregate pre-state budget", () => {
     const batch = await openBatch(root);
     await recordPreState(batch, a);
     const journalDir = path.dirname(journalFile(root, batch.batchId));
-    await chmod(journalDir, 0o555); // persist cannot create its temp file
+    await denyCreate(journalDir); // persist cannot create its temp file (proven denial, not a mode)
     try {
       await expect(recordPreState(batch, b)).rejects.toThrow();
       // Write-ahead safety: the failed entry is NOT left in memory, else a retry
@@ -196,7 +197,7 @@ describe("the aggregate pre-state budget", () => {
       expect(batch.entries).toHaveLength(1);
       expect(batch.aggregatePreStateBytes).toBe(4);
     } finally {
-      await chmod(journalDir, 0o755);
+      await allowCreate(journalDir);
     }
     await recordPreState(batch, b); // the retry genuinely re-records
     const persisted = JSON.parse(await readFile(journalFile(root, batch.batchId), "utf-8")) as {

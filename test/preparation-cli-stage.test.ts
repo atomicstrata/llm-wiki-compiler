@@ -287,7 +287,7 @@ describe("a fault is not a refusal", () => {
       ["preparation", "stage", planFile, "--seed", seedFile, "--json"], cwd);
     expectCLIExit(first, 0);
 
-    const { chmod } = await import("node:fs/promises");
+    const { allowCreate, denyCreate } = await import("./fixtures/platform-file-errors.js");
     const { PREPARATIONS_SEGMENT } = await import("../src/preparations/paths.js");
     const created = JSON.parse(first.stdout) as { workspaceId: string };
     // The directory staging actually writes into. Locking the tree ABOVE it
@@ -295,8 +295,8 @@ describe("a fault is not a refusal", () => {
     // fault fixture that never produced a fault.
     const workspaces = path.join(
       cwd, ".llmwiki", "workspaces", created.workspaceId, PREPARATIONS_SEGMENT);
-    await chmod(workspaces, 0o500);
     try {
+      await denyCreate(workspaces);
       const result = await runCLI(
         ["preparation", "stage", planFile, "--seed", seedFile, "--json"], cwd);
       expect(result.code).not.toBe(0);
@@ -305,7 +305,7 @@ describe("a fault is not a refusal", () => {
       expect(combined).not.toMatch(/"status":\s*"refused"/u);
       expect(combined).toMatch(/EACCES|EPERM/u);
     } finally {
-      await chmod(workspaces, 0o700);
+      await allowCreate(workspaces);
     }
   });
 });

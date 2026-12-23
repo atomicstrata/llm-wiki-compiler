@@ -46,12 +46,13 @@ async function openConfinedDirectory(root: string, dir: string): Promise<Dir | I
  */
 function inventoryLeafMetadata(
   relativePath: string, alias: "writing" | "tmp" | undefined,
-  opened: { size: number; dev: number; ino: number },
+  opened: { size: number; dev: number; ino: number; physicalId?: string },
 ) {
   const suffix = alias === "writing" ? ".writing" : alias === "tmp" ? ".tmp" : "";
   return {
     relativePath, logicalRelativePath: suffix === "" ? relativePath : relativePath.slice(0, -suffix.length),
     bytes: opened.size, dev: opened.dev, ino: opened.ino,
+    ...(opened.physicalId === undefined ? {} : { physicalId: opened.physicalId }),
   };
 }
 
@@ -137,7 +138,7 @@ export async function visitInventoryDirectory(
 
 /** One leaf's size and identity as its opened handle reported them, or why it could not be opened. */
 type InventoryLeafObservation =
-  | { kind: "confirmed"; size: number; dev: number; ino: number }
+  | { kind: "confirmed"; size: number; dev: number; ino: number; physicalId?: string }
   | { kind: "absent" }
   | { kind: "unavailable" };
 
@@ -182,7 +183,7 @@ export async function observeInventoryLeaf(
 ): Promise<InventoryLeafObservation> {
   const opened = (await ahead?.claim(file, parent)) ?? await openConfinedLeaf(root, file, parent);
   if (opened.kind !== "confirmed") return opened;
-  const observation = { kind: "confirmed" as const, size: opened.size, dev: opened.dev, ino: opened.ino };
+  const observation = { kind: "confirmed" as const, size: opened.size, dev: opened.dev, ino: opened.ino, physicalId: opened.physicalId };
   if (retain === undefined || opened.size > retain.maxBytes || !retain.into.hasRoomFor(opened.size)) {
     await opened.handle.close().catch(() => {});
     return observation;
@@ -191,7 +192,7 @@ export async function observeInventoryLeaf(
   if (body !== null) {
     retain.into.hold({
       root: path.resolve(root), leaf: file, ownedDirectory: path.resolve(parent), expectedReal: opened.expectedReal,
-      canonicalLeaf: opened.canonicalLeaf, dev: opened.dev, ino: opened.ino, nlink: opened.nlink,
+      canonicalLeaf: opened.canonicalLeaf, dev: opened.dev, ino: opened.ino, physicalId: opened.physicalId, nlink: opened.nlink,
       size: opened.size, mtimeMs: opened.mtimeMs, ctimeMs: opened.ctimeMs, body,
     });
   }

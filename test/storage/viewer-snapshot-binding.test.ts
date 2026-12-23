@@ -72,6 +72,7 @@ import type { JournalReadSources } from "../../src/trust/journal-classify.js";
 import type { GraphStoreReads } from "../../src/utils/jsonl-store.js";
 import * as output from "../../src/utils/output.js";
 import { buildViewerSnapshotFrom, type ViewerSnapshotSources } from "../../src/viewer/snapshot.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 const absent = (): Error => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
 /** Any method a double does not define throws, so an unexpected read cannot pass silently. */
@@ -106,12 +107,12 @@ const QUEUE: Record<string, string> = {
 function scansOf(log: string[]): LegacyLocalEntityScans {
   return {
     openEntityDirectory: async (relDir) => {
-      log.push(`scans open ${relDir}`);
-      const held = PAGES[relDir]!;
-      const text = (token: string): string => held[token.slice(`mem:${relDir}/`.length)]!;
+      log.push(`scans open ${portableMemoryPath(relDir)}`);
+      const held = PAGES[portableMemoryPath(relDir)]!;
+      const text = (token: string): string => held[token.slice(`mem:${portableMemoryPath(relDir)}/`.length)]!;
       return { status: "ok", directory: {
-        listNames: async () => { log.push(`scans list ${relDir}`); return Object.keys(held); },
-        resolveEntry: async (name) => `mem:${relDir}/${name}`,
+        listNames: async () => { log.push(`scans list ${portableMemoryPath(relDir)}`); return Object.keys(held); },
+        resolveEntry: async (name) => `mem:${portableMemoryPath(relDir)}/${name}`,
         readPrefix: async (token, maxBytes) => Buffer.from(text(token)).subarray(0, maxBytes),
         readText: async (token) => { log.push(`scans read ${token}`); return text(token); },
       } };
@@ -122,8 +123,8 @@ function scansOf(log: string[]): LegacyLocalEntityScans {
 /** The compile state as a records binding; `state` null means the record does not exist. */
 function recordsOf(log: string[], state: string | null): LegacyLocalRecords {
   return strict<LegacyLocalRecords>("records", {
-    exists: async (relPath) => { log.push(`records exists ${relPath}`); return state !== null; },
-    readTextNoFollow: async (relPath) => { log.push(`records read ${relPath}`); return state!; },
+    exists: async (relPath) => { log.push(`records exists ${portableMemoryPath(relPath)}`); return state !== null; },
+    readTextNoFollow: async (relPath) => { log.push(`records read ${portableMemoryPath(relPath)}`); return state!; },
   });
 }
 
@@ -131,12 +132,12 @@ function recordsOf(log: string[], state: string | null): LegacyLocalRecords {
 function queueOf(log: string[], queue: Record<string, string> | Error): LegacyLocalRecordDirs {
   return {
     directory: async (relDir) => {
-      log.push(`candidates directory ${relDir}`);
+      log.push(`candidates directory ${portableMemoryPath(relDir)}`);
       if (queue instanceof Error) throw queue;
       return { exists: async () => true, listEntries: async () => Object.keys(queue).map((name) => ({ name, kind: "file" as const })) };
     },
     leaf: async (relDir, fileName) => ({
-      location: `mem:${relDir}/${fileName}`,
+      location: `mem:${portableMemoryPath(relDir)}/${fileName}`,
       readText: async () => { log.push(`candidates read ${fileName}`); return (queue as Record<string, string>)[fileName]!; },
     }),
   };
@@ -145,10 +146,10 @@ function queueOf(log: string[], queue: Record<string, string> | Error): LegacyLo
 /** Configuration and the sources tree as a reads binding; `config` null means no configuration file. */
 function readsOf(log: string[], config: string | null): LegacyLocalReads {
   return strict<LegacyLocalReads>("reads", {
-    readText: async (relPath) => { log.push(`reads readText ${relPath}`); if (config === null) throw absent(); return config; },
+    readText: async (relPath) => { log.push(`reads readText ${portableMemoryPath(relPath)}`); if (config === null) throw absent(); return config; },
     realDirectory: async (relDir) => {
-      log.push(`reads realDirectory ${relDir}`);
-      return { listEntries: async (prefix) => { log.push(`reads list ${JSON.stringify(prefix)}`); return TREE[prefix]!; } };
+      log.push(`reads realDirectory ${portableMemoryPath(relDir)}`);
+      return { listEntries: async (prefix) => { log.push(`reads list ${JSON.stringify(prefix)}`); return TREE[portableMemoryPath(prefix)]!; } };
     },
   });
 }

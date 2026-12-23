@@ -16,6 +16,7 @@ import { afterEach, beforeEach } from "../config/storage-profile-hooks.js";
 import { catalogRunsCommand } from "../../src/commands/catalog-maintenance.js";
 import type { RunRetirePreviewV1 } from "../../src/indexed/run-retire.js";
 import { jsonCommand } from "../catalog/cli-helpers.js";
+import { isPrivateMode } from "../fixtures/private-mode.js";
 import { CASE_TIMEOUT_MS, copyOf, FINISHED_RUNS, ok, tempRoot, useRunsBase } from "./run-retire-helpers.js";
 
 /** One CLI run's exit code and envelope. */
@@ -52,7 +53,7 @@ describe("a real project, one process per command", () => {
     const plan = path.join(project.root, "runs-plan.json");
     const previewed = await ok<CliRun>("cli", project.root, "--keep", "0", "--out", plan);
     expect([previewed.exit, previewed.envelope.preview?.retirableRuns]).toEqual([0, 2]);
-    expect((await stat(plan)).mode & 0o777).toBe(0o600);
+    expect(isPrivateMode((await stat(plan)).mode)).toBe(true); // exact 0600 on POSIX; Windows reports only the write bit
     const unconfirmed = await ok<CliRun>("cli", project.root, "--retire", plan);
     expect([unconfirmed.exit, unconfirmed.envelope.refusal?.code]).toEqual([2, "indexed_runs_offline_unconfirmed"]);
     const retired = await ok<CliRun>("cli", project.root, "--retire", plan, "--readers-offline");

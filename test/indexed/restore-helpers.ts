@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect } from "bun:test";
 import { bundleChild, runChild } from "../helpers-child-process.js";
+import { resolveStorageTestProfile } from "../config/storage-test-profile.js";
 
 let script: string | undefined;
 /** Roots and backup directories to remove after each test. */
@@ -84,3 +85,17 @@ export async function corruptByte(file: string): Promise<void> {
   await handle.write(Buffer.from("Z"), 0, 1, 24);
   await handle.close();
 }
+
+/**
+ * These tests chain several real child processes (activate, backup, restore, verify, list), each with durable
+ * writes; on the EJ8T USB disk one such chain measured 27-31 s serially, so each gets an explicit, measured limit.
+ */
+export const CHILD_CHAIN_TIMEOUT_MS = 120_000;
+
+/** Activation and a backup took about 40 s and 68 s on slow external storage, so the recovery chains get bounded headroom only under the explicit slow-storage profile; normal storage keeps 120 s and every assertion remains. */
+const RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS = 600_000;
+
+/** The recovery cases' limit for the explicitly selected storage profile. */
+export const recoveryChainTimeoutMs = resolveStorageTestProfile(process.env.LLMWIKI_TEST_STORAGE_PROFILE).profile === "slow-durable-storage"
+  ? RECOVERY_CHAIN_SLOW_STORAGE_TIMEOUT_MS
+  : CHILD_CHAIN_TIMEOUT_MS;

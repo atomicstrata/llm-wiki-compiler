@@ -4,7 +4,7 @@
  * files so a refusal cannot quietly consume either authority or pending work.
  */
 import { expect, it, vi } from "bun:test";
-import { chmod, readFile, symlink } from "node:fs/promises";
+import { readFile, symlink } from "node:fs/promises";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import * as gate from "../src/operation-bundles/lock-gate.js";
@@ -13,6 +13,7 @@ import { acquireLock, releaseLock } from "../src/utils/lock.js";
 import { parkedSourceBundle } from "./operation-bundles/executor-fixtures.js";
 import { LIFECYCLE_ACTOR, stagePreparation, tamperRun } from "./preparations/lifecycle-fixture.js";
 import { snapshotTree } from "./fixtures/template-publish-distribution.js";
+import { allowCreate, denyCreate } from "./fixtures/platform-file-errors.js";
 import { useTempRoot } from "./fixtures/temp-root.js";
 import { approveBatch, stageBatchCandidate, useQuietBatchTests } from "./fixtures/review-batch.js";
 
@@ -56,7 +57,7 @@ it.each(["archive-alias", "read-only"])("refuses %s candidate storage before cre
   const file = path.join(pending, `${candidate.id}.json`);
   const before = await readFile(file);
   if (kind === "archive-alias") await symlink(pending, path.join(pending, "archive"));
-  else await chmod(pending, 0o555);
+  else await denyCreate(pending); // proven denial of create (ACL on Windows, where chmod cannot withhold it)
   try {
     const result = await approveBatch(root.dir, candidate.id);
     expect(result.status).toBe("failed");
@@ -65,6 +66,6 @@ it.each(["archive-alias", "read-only"])("refuses %s candidate storage before cre
     expect(existsSync(path.join(root.dir, "wiki/concepts/alpha.md"))).toBe(false);
     expect(existsSync(path.join(root.dir, ".llmwiki/review-embedding-intent.json"))).toBe(false);
   } finally {
-    if (kind === "read-only") await chmod(pending, 0o755);
+    if (kind === "read-only") await allowCreate(pending);
   }
 });

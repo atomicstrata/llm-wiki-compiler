@@ -50,6 +50,7 @@ import type { ProjectStateProbe, ProjectStateSources } from "../../src/project/s
 import type { LegacyLocalReads } from "../../src/storage/legacy-local-reads.js";
 import type { LegacyLocalRecordDirs } from "../../src/storage/legacy-local-record-dirs.js";
 import type { LegacyLocalRecords } from "../../src/storage/legacy-local-records.js";
+import { portableMemoryPath } from "./logged-paths.js";
 
 const BASE_MS = Date.parse("2026-01-02T00:00:00.000Z");
 const DIRECTORY = { isDirectory: true, isFile: false };
@@ -80,18 +81,18 @@ function probesOf(held: Held, note: Note): ProjectStateSources["probes"] {
     look ? { ...look, modifiedMs: BASE_MS + (looks += 1) } : null;
   return {
     probeRoot: async () => { note("probes.probeRoot"); return stamped(held.rootLook === undefined ? DIRECTORY : held.rootLook); },
-    probe: async (relPath) => { note(`probes.probe ${relPath}`); return stamped(held.places?.[relPath]); },
-    listEntries: async (relDir) => { note(`probes.list ${relDir}`); const entries = held.listings?.[relDir]; if (!entries) throw new Error(`no listing for ${relDir}`); return entries; },
-    readText: async (relPath) => { note(`probes.readText ${relPath}`); if (held.cache instanceof Error) throw held.cache; return held.cache ?? ""; },
+    probe: async (relPath) => { note(`probes.probe ${portableMemoryPath(relPath)}`); return stamped(held.places?.[portableMemoryPath(relPath)]); },
+    listEntries: async (relDir) => { note(`probes.list ${portableMemoryPath(relDir)}`); const entries = held.listings?.[portableMemoryPath(relDir)]; if (!entries) throw new Error(`no listing for ${portableMemoryPath(relDir)}`); return entries; },
+    readText: async (relPath) => { note(`probes.readText ${portableMemoryPath(relPath)}`); if (held.cache instanceof Error) throw held.cache; return held.cache ?? ""; },
   };
 }
 
 /** Configuration and one flat sources directory; the directory it hands back logs its own listing. */
 function readsOf(held: Held, note: Note): LegacyLocalReads {
   return {
-    readText: async (relPath: string) => { note(`reads.readText ${relPath}`); if (held.config === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); return held.config; },
+    readText: async (relPath: string) => { note(`reads.readText ${portableMemoryPath(relPath)}`); if (held.config === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); return held.config; },
     realDirectory: async (relDir: string) => {
-      note(`reads.realDirectory ${relDir}`);
+      note(`reads.realDirectory ${portableMemoryPath(relDir)}`);
       return { listEntries: async (prefix: string) => { note(`reads.realDirectory.listEntries ${JSON.stringify(prefix)}`); return [{ name: "notes.md", kind: "file" }, { name: "raw.pdf", kind: "file" }]; } };
     },
   } as unknown as LegacyLocalReads;
@@ -101,7 +102,7 @@ function readsOf(held: Held, note: Note): LegacyLocalReads {
 function candidateDirsOf(held: Held, note: Note): LegacyLocalRecordDirs {
   return {
     directory: async (relDir: string) => {
-      note(`candidateDirs.directory ${relDir}`);
+      note(`candidateDirs.directory ${portableMemoryPath(relDir)}`);
       if (held.candidates) throw held.candidates;
       return {
         exists: async () => { note("candidateDirs.directory.exists"); return true; },
@@ -109,8 +110,8 @@ function candidateDirsOf(held: Held, note: Note): LegacyLocalRecordDirs {
       };
     },
     leaf: async (relDir: string, fileName: string) => {
-      note(`candidateDirs.leaf ${relDir}/${fileName}`);
-      return { location: `mem:${relDir}/${fileName}`, readText: async () => { note(`candidateDirs.leaf.readText ${relDir}/${fileName}`); return candidate; } };
+      note(`candidateDirs.leaf ${portableMemoryPath(relDir)}/${fileName}`);
+      return { location: `mem:${portableMemoryPath(relDir)}/${fileName}`, readText: async () => { note(`candidateDirs.leaf.readText ${portableMemoryPath(relDir)}/${fileName}`); return candidate; } };
     },
   } as unknown as LegacyLocalRecordDirs;
 }
@@ -118,8 +119,8 @@ function candidateDirsOf(held: Held, note: Note): LegacyLocalRecordDirs {
 /** The compile state record: always there, served from `held.state` or an empty valid state. */
 function recordsOf(held: Held, note: Note): LegacyLocalRecords {
   return {
-    exists: async (relPath: string) => { note(`records.exists ${relPath}`); return true; },
-    readTextNoFollow: async (relPath: string) => { note(`records.readTextNoFollow ${relPath}`); return held.state ?? JSON.stringify({ version: 1, indexHash: "", sources: {} }); },
+    exists: async (relPath: string) => { note(`records.exists ${portableMemoryPath(relPath)}`); return true; },
+    readTextNoFollow: async (relPath: string) => { note(`records.readTextNoFollow ${portableMemoryPath(relPath)}`); return held.state ?? JSON.stringify({ version: 1, indexHash: "", sources: {} }); },
   } as unknown as LegacyLocalRecords;
 }
 

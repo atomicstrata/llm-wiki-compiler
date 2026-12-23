@@ -37,7 +37,7 @@ import type { CitationDepthResult, GraphHealthResult } from "../../src/eval/type
 import type { LegacyLocalEntityScans } from "../../src/storage/legacy-local-reads.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../../src/utils/constants.js";
 import { tempRootTracker } from "../temp-roots.js";
-import { countOf, entityScansOf, expectRemovedDefaultCopies, mintCopied, mintOnceThenRemove, writeFiles, type Minted } from "./copied-project.js";
+import { countOf, entityScansOf, expectRemovedDefaultCopies, mintCopied, mintOnceThenRemove, slashed, writeFiles, type Minted } from "./copied-project.js";
 import { lintSourcesOver, NO_ENTITIES, type CopiedLintProject } from "./lint-sources-doubles.js";
 
 const PREFIX = "eval-depth-graph-";
@@ -84,7 +84,8 @@ function withUnreadable(scans: LegacyLocalEntityScans, rel: string): LegacyLocal
     if (opened.status !== "ok") return opened;
     const { directory } = opened;
     const readText = async (entry: string): Promise<string> => {
-      if (entry.endsWith(rel)) throw new Error("planted page read failure");
+      // `rel` is a slash suffix; the entry is a native path.
+      if (slashed(entry).endsWith(rel)) throw new Error("planted page read failure");
       return directory.readText(entry);
     };
     return { status: "ok", directory: { ...directory, readText } };

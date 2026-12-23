@@ -44,7 +44,7 @@ import * as sourceExcerpts from "../../src/viewer/source-review/source-excerpts.
 import { sha256Hex as sha } from "../fixtures/state-json.js";
 import { tempRootTracker } from "../temp-roots.js";
 import { copiedLocalReadsOf } from "./copied-local-reads.js";
-import { heldText, mintCopied, recordDirsOf, recordsOf, sourceFreshnessOf, writeFiles, type Copy, type Minted } from "./copied-project.js";
+import { heldText, mintCopied, recordDirsOf, recordsOf, slashed, sourceFreshnessOf, writeFiles, type Copy, type Minted } from "./copied-project.js";
 import { compiledEntry, KEPT_TEXT, page } from "./compiled-seed.js";
 
 const PREFIX = "source-review-binding-";
@@ -78,7 +78,8 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 /** The copy's bounded source reads, as the viewer source read asks them. */
 const cappedReadsOf = (copy: Copy, note: (call: string) => void): LegacyLocalCappedReads => ({
-  readCappedText: async (rel) => { note(`read ${rel}`); return copy.files.has(rel) ? { kind: "ok", body: heldText(copy, rel) } : { kind: "absent" }; },
+  // Production joins the source path natively; the copy and the log are slash form.
+  readCappedText: async (rel) => { const key = slashed(rel); note(`read ${key}`); return copy.files.has(key) ? { kind: "ok", body: heldText(copy, key) } : { kind: "absent" }; },
 });
 
 /** Every review read over the copy, each its real body; every call is logged as `<read>:<call>`. */

@@ -4,7 +4,7 @@
  * Each test uses its own disposable root and host control state; no provider is used.
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
@@ -61,13 +61,15 @@ describe("registration publication", () => {
 
   it("does not replace a root mapping claimed by another project", async () => {
     const first = await registerLocalProject(root, controlRoot);
-    const mappingFile = rootMappingFile(controlRoot, root);
+    // The registry keys the mapping by the resolved root (long names on Windows), not by the 8.3 spelling the test minted.
+    const canonicalRoot = await realpath(root);
+    const mappingFile = rootMappingFile(controlRoot, canonicalRoot);
     const before = await readFile(mappingFile, "utf8");
     const control = await LocalHostControl.open(controlRoot);
 
-    await expect(control.mapRoot(root, "prj_abcdef")).rejects.toThrow();
+    await expect(control.mapRoot(canonicalRoot, "prj_abcdef")).rejects.toThrow();
     expect(await readFile(mappingFile, "utf8")).toBe(before);
-    expect((await control.projectForRoot(root))?.projectId).toBe(first.record.projectId);
+    expect((await control.projectForRoot(canonicalRoot))?.projectId).toBe(first.record.projectId);
   });
 
   it("finishes the ledger directory after a mapped registration was interrupted", async () => {

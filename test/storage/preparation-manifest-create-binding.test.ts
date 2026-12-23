@@ -19,6 +19,7 @@
  */
 
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { canonicalBytes } from "../../src/profile/templates/signing/canonical.js";
 import { MAX_PREPARATION_MANIFEST_BYTES } from "../../src/preparations/constants.js";
@@ -113,7 +114,7 @@ describe("the composition and the root form", () => {
   it("B2 the root form reaches the incumbent no-replace write with its root, then reads the root's own manifest", async () => {
     const write = vi.spyOn(atomicWriteModule, "atomicWriteNoReplaceDurable").mockRejectedValue(new atomicWriteModule.AtomicWriteCollisionError());
     expect(await writePreparationManifestCreateOnly(root.dir, MANIFEST)).toBe("same");
-    expect([write.mock.calls.length, String(write.mock.calls[0]?.[0]).startsWith(`${root.dir}/`), write.mock.calls[0]?.[2]]).toEqual([
+    expect([write.mock.calls.length, String(write.mock.calls[0]?.[0]).startsWith(`${root.dir}${path.sep}`), write.mock.calls[0]?.[2]]).toEqual([
       1, true, { confineRoot: root.dir, exactParent: true, mode: 0o600 },
     ]);
   });

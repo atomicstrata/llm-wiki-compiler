@@ -51,10 +51,15 @@ export async function locationByteSize(location: string): Promise<number> {
 /**
  * NO GUARD. `access(location)`: resolves when the path resolves to something,
  * of any kind, and REJECTS with the raw error otherwise. Links are followed,
- * so a dangling link rejects. Returns Node's promise itself; the caller turns
+ * so a dangling link rejects. Off Windows this returns Node's `access` promise
+ * itself. On Windows `access` would accept the link entry itself, so the answer
+ * comes from `stat(location)` instead: a promise derived from it that resolves
+ * with no value and rejects with `stat`'s raw error. The caller turns
  * resolve-or-reject into whatever answer it needs.
  */
 export function locationAccessible(location: string): Promise<void> {
+  // On Windows `access` only asks whether the link entry exists, so a dangling link looks present: follow it with stat.
+  if (process.platform === "win32") return stat(location).then(() => undefined);
   return access(location);
 }
 

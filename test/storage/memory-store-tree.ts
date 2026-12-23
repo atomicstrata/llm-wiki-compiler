@@ -22,6 +22,7 @@
  */
 
 import path from "node:path";
+import { portableMemoryPath } from "./logged-paths.js";
 import type { PreparationStoreEntry, PreparationStoreWalkReads } from "../../src/preparations/orphan-scan.js";
 
 /** One entry that is not a directory: its kind, size and identity, and how observing it answers. */
@@ -29,6 +30,21 @@ export interface TreeLeaf { type: "file" | "link" | "other"; size: number; ino: 
 /** One directory of named entries, in order, and whether visiting it is refused. */
 export interface TreeDirectory { type: "directory"; entries: Record<string, TreeNode>; refuse?: "unavailable" | "unlistable" }
 export type TreeNode = TreeLeaf | TreeDirectory;
+
+/**
+ * A scan result with its paths spelled with slashes. The scanner reports native paths (`relativePath`,
+ * `logicalRelativePath`, a problem's `path`), so a test that states them with literal slashes compares through
+ * this; nothing in the scanner or its logical identifiers is normalized.
+ */
+export function portableScan<
+  Scan extends { leaves: readonly { relativePath: string; logicalRelativePath: string }[]; problems: readonly { path?: string }[] },
+>(scan: Scan): Scan {
+  return {
+    ...scan,
+    leaves: scan.leaves.map((leaf) => ({ ...leaf, relativePath: portableMemoryPath(leaf.relativePath), logicalRelativePath: portableMemoryPath(leaf.logicalRelativePath) })),
+    problems: scan.problems.map((problem) => (problem.path === undefined ? problem : { ...problem, path: portableMemoryPath(problem.path) })),
+  };
+}
 
 /** The node at a store-relative path, if any. */
 function nodeAt(root: TreeDirectory, relative: string): TreeNode | undefined {
@@ -55,18 +71,18 @@ export function treeReads(root: TreeDirectory): { reads: PreparationStoreWalkRea
       if (node.refuse !== undefined) return node.refuse;
       try {
         for (const [name, child] of Object.entries(node.entries)) {
-          log.push(`pull ${directory}/${name}`);
+          log.push(`pull ${portableMemoryPath(directory)}/${name}`);
           if (!visitor.take()) break;
-          log.push(`deliver ${directory}/${name}`);
+          log.push(`deliver ${portableMemoryPath(directory)}/${name}`);
           await visitor.inspect(entryOf(name, child));
         }
       } finally {
-        log.push(`release ${directory}`);
+        log.push(`release ${portableMemoryPath(directory)}`);
       }
       return "visited";
     },
     observeLeaf: async (file, parent) => {
-      log.push(`observe ${file} in ${parent}`);
+      log.push(`observe ${portableMemoryPath(file)} in ${portableMemoryPath(parent)}`);
       const node = nodeAt(root, file);
       if (node === undefined || node.type === "directory" || node.observe === "absent") return { kind: "absent" };
       if (node.observe === "unavailable") return { kind: "unavailable" };

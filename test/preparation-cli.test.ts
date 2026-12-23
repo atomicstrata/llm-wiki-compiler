@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
+import { makeKeyUnusable } from "./fixtures/key-fault.js";
 
 import {
   emptyWorkspace, expectRefusal, initializedWorkspace, listedStates, onlyManifest,
@@ -149,16 +150,16 @@ describe("preparation CLI is reachable from the built binary", () => {
     // Break ONLY the key, so the manifests remain enumerable. The path comes
     // from the production helper, not a hand-built join: a wrong guess would
     // chmod nothing and the assertion below would pass for the wrong reason.
-    const { chmod } = await import("node:fs/promises");
     const { preparationKeyFile } = await import("../src/preparations/paths.js");
-    await chmod(preparationKeyFile(cwd), 0o644);
-
-    const after = await runCLI(["preparation", "list", "--json"], cwd);
-    expectCLIExit(after, 0);
-    const envelope = JSON.parse(after.stdout) as {
-      runs: { runId: string; state: string | null; detail: string | null }[];
-      problems: string[];
-    };
+    const restore = await makeKeyUnusable(preparationKeyFile(cwd));
+    let envelope: { runs: { runId: string; state: string | null; detail: string | null }[]; problems: string[] };
+    try {
+      const after = await runCLI(["preparation", "list", "--json"], cwd);
+      expectCLIExit(after, 0);
+      envelope = JSON.parse(after.stdout) as typeof envelope;
+    } finally {
+      await restore();
+    }
     // The run is STILL LISTED, with its state unknown and a reason — never
     // dropped, which would read to any consumer as "this run does not exist".
     const row = envelope.runs.find((run) => run.runId === binding.runId);
