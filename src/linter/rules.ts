@@ -24,7 +24,6 @@ import path from "path";
 import {
   frontmatterOf,
   parseProvenanceMetadata,
-  slugify,
 } from "../utils/markdown.js";
 import {
   LOW_CONFIDENCE_THRESHOLD,
@@ -44,6 +43,8 @@ import {
   type PageScope,
 } from "./rules-shared.js";
 import { findWikilinks } from "../wiki/wikilinks.js";
+import { normalizeWikilinkTarget } from "../wiki/wikilink-target.js";
+import { retainedLinkTargets } from "./link-targets.js";
 
 // Re-export the shared walk helpers and the citation + cross-link families so
 // every importer of `rules.js` keeps a single, unchanged surface.
@@ -65,21 +66,6 @@ export {
 export const EMPTY_PAGE_RULE = "empty-page";
 const MIN_BODY_LENGTH = 50;
 
-/**
- * Build a set of slugs for all existing wiki pages.
- * Used to verify that wikilink targets actually exist.
- */
-function buildPageSlugSet(
-  pages: Array<{ filePath: string }>,
-): Set<string> {
-  const slugs = new Set<string>();
-  for (const page of pages) {
-    const baseName = path.basename(page.filePath, ".md");
-    slugs.add(baseName.toLowerCase());
-  }
-  return slugs;
-}
-
 /** Find [[Title]] wikilinks that don't match any existing wiki page. */
 export async function checkBrokenWikilinks(root: string, scope: PageScope = "generic"): Promise<LintResult[]> {
   return checkBrokenWikilinksFrom(diskLintLinkSources(root), scope);
@@ -89,14 +75,14 @@ export async function checkBrokenWikilinks(root: string, scope: PageScope = "gen
 export async function checkBrokenWikilinksFrom(sources: LintLinkSources, scope: PageScope = "generic"): Promise<LintResult[]> {
   // Existing profile projects also retain public default coverage.
   const pages = await collectAllPagesFrom(sources.pages, scope);
-  const existingSlugs = buildPageSlugSet(pages);
+  const existingSlugs = retainedLinkTargets(pages, sources.pages);
   const pendingSlugs = await listLinkResolvablePendingSlugsFrom(sources.candidates);
   const results: LintResult[] = [];
 
   for (const page of pages) {
     // Links inside code are text, not links: link repair and publication skip them too.
     for (const { inner: captured, target: linkTarget, line } of findWikilinks(page.content)) {
-      const linkSlug = slugify(linkTarget);
+      const linkSlug = normalizeWikilinkTarget(linkTarget);
       if (!existingSlugs.has(linkSlug) && pendingSlugs.has(linkSlug)) {
         results.push({
           rule: "pending-target",
