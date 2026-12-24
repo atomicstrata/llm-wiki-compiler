@@ -127,6 +127,10 @@ function sanitizeTypedTarget(candidate: ReviewCandidate): void {
   if (candidate.expectTargetAbsent !== undefined && candidate.expectTargetAbsent !== true) {
     candidate.expectTargetAbsent = true;
   }
+  // The unresolved-edit hold fails closed the same way: a malformed marker is SET, never cleared.
+  if (candidate.unresolvedEdit !== undefined && candidate.unresolvedEdit !== true) {
+    candidate.unresolvedEdit = true;
+  }
 }
 
 /** Filter held reasons to the closed code vocabulary, defaulting when empty. */

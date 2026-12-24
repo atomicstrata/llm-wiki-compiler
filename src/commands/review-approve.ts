@@ -71,7 +71,7 @@ import type { ReviewCandidate } from "../utils/types.js";
 import { runReviewUnderLock, readCandidateUnderLock } from "./review-helpers.js";
 import { checkCandidatePublication, checkAnswerPlan, isValidatedAnswer } from "./review-publication.js";
 import { finalizeReviewApprovals } from "./review-finalize.js";
-import { targetUnchangedSincePropose } from "./review-target-precondition.js";
+import { targetUnchangedSincePropose } from "../review/target-precondition.js";
 
 /** CLI/API options accepted by `review approve`. */
 export interface ReviewApproveOptions {
@@ -194,15 +194,26 @@ async function candidateNamespacesPermitApproval(steps: ReviewApproveSteps, root
   }
 }
 
+/** The recovery that fits each kind of proposal, in the order the kinds are recognized. */
+const STALE_TARGET_RECOVERY: { applies(candidate: ReviewCandidate): boolean; text: string }[] = [
+  { applies: isValidatedAnswer, text: "answer was staged. Regenerate and restage it with `query --save --review`, then reject this candidate." },
+  { applies: (c) => c.connectorProvenance !== undefined, text: "page was fetched. Fetch it again against the current page, approve the new candidate, then reject this one." },
+  { applies: (c) => c.reviewMode === "imported", text: "page was imported. Reject this candidate and merge the imported text into the current page by hand if you want it, or import the bundle again after removing the page." },
+  { applies: (c) => c.sourceStates !== undefined, text: "proposal was staged. Run `llmwiki compile --review` to propose against the current page (the new proposal replaces this one), approve it, or reject this candidate. If the page already holds this proposal's text, reject it." },
+];
+
+/** True for every kind not listed above (SDK or typed staging, lint fixes, kinds not yet written): advice that holds for all of them. */
+const GENERIC_STALE_RECOVERY = "proposal was staged. Propose it again against the current page (stage the page again, or re-run `lint --fix-propose` for a lint fix), approve the new candidate, then reject this one.";
+
 /**
  * Explain a stale target precondition with the recovery that fits the candidate
- * class: a staged answer is regenerated and restaged, a lint fix is re-proposed.
+ * kind, or the generic one that is true for any kind. The page and the candidate
+ * are kept in every case.
  */
 function staleTargetRefusal(candidate: ReviewCandidate): string {
-  const changed = "Candidate not approved: the target page changed since this ";
-  return isValidatedAnswer(candidate)
-    ? `${changed}answer was staged. Regenerate and restage it with \`query --save --review\`, then reject this candidate.`
-    : `${changed}fix was proposed. Re-run \`lint --fix-propose\` against the current page.`;
+  const recovery = STALE_TARGET_RECOVERY.find((kind) => kind.applies(candidate))?.text
+    ?? GENERIC_STALE_RECOVERY;
+  return `Candidate not approved: the target page changed since this ${recovery} The page and this candidate are kept.`;
 }
 
 /**

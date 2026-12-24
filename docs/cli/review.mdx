@@ -114,6 +114,20 @@ Page writes, refresh work, state bookkeeping, and candidate cleanup are not one 
 
 <Warning>
   Embeddings refresh may fail if no provider credentials are configured at approval time. When that happens, a warning is printed but the approval still succeeds - the page is written and the index is updated. Re-run `llmwiki compile` or `llmwiki refresh --stale` later to pick up the missing embeddings.
+
+  A proposal records the live page it was generated or staged against: that page's exact text, or that no page existed. This covers proposals from `compile --review`, from review policy holds, from `import --okf`, and from SDK or connector staging. If the page was edited, replaced, deleted or created after the proposal was staged, approval refuses and keeps both the page and the candidate; `wiki.promoteStagedPage` in the SDK refuses the same way. Links that `llmwiki` itself adds to a page, when it approves another page or finishes a compile, do not count as an edit.
+
+  How to recover depends on where the proposal came from:
+
+  - A `compile` proposal: run `llmwiki compile --review`. It proposes again against the current page and replaces the stale candidate, even when the source has not changed.
+  - A plain `compile` never writes over the edit. If it regenerates that page (the source, the prompt settings or another source changed) it holds the new page for review instead, replacing the stale proposal and recording the current page. The page stays held, however often it is regenerated or whichever kind of compile does it, until you approve or reject the pending proposal; after either, the next plain `compile` publishes as usual. If a compile does not regenerate the page, it leaves the stale proposal alone.
+  - An `import --okf` proposal: reject it and merge the imported text into the current page by hand, or remove the page and import again.
+  - A connector proposal: fetch the page again, approve the new candidate, then reject the old one.
+  - An SDK proposal: stage the page again against the current page, then reject the old candidate.
+
+  If an approval was interrupted after the page was written, running it again completes while the page is still exactly what that approval wrote; if links were added meanwhile, reject the candidate, since the page is already published. If `import --okf` meets a page it cannot read safely (a link, a pipe or an oversized file), it stops with an error: pages staged before that point stay staged, the rest are not staged, and running the import again skips the ones already pending.
+
+  The check and the page write are not one atomic step. The project lock keeps other `llmwiki` processes out, but not an editor, so a save made in the instant between the check and the write can still be overwritten. The page is read without following links and without blocking on pipes. Approving a proposal whose page is unchanged still replaces it. Proposals staged by an earlier release record no page and are approved as before.
 </Warning>
 
 ### `llmwiki review approve-batch --input <manifest.json>`

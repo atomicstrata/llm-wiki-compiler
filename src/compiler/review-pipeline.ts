@@ -15,7 +15,8 @@ import {
 } from "../utils/markdown.js";
 import { promptModifiersDigest } from "./prompt-modifiers.js";
 import { pickStatesForSources } from "./source-state.js";
-import { renderMergedPageContent } from "./page-renderer.js";
+import { renderMergedPage } from "./page-renderer.js";
+import type { TargetPrecondition } from "../review/target-precondition.js";
 import type { CompileAccess } from "./compile-access.js";
 import {
   checkPageCrossLinks,
@@ -46,6 +47,8 @@ interface ReviewDiagnostics {
 interface ReviewCandidateMeta {
   reviewMode: "policy" | "forced";
   heldReasons: HeldReason[];
+  /** The live page this proposal was generated against; approval refuses if it changed. */
+  target: TargetPrecondition;
 }
 
 /**
@@ -63,7 +66,9 @@ export async function generateMergedPage(
   sourceStates: SourceStateMap,
   policy: ReviewPolicy,
 ): Promise<MergedPageOutcome> {
-  const fullPage = await renderMergedPageContent(access, entry, schema);
+  const { content: fullPage, target } = await renderMergedPage(access, entry, schema);
+  // Asked before any proposal for this page is replaced. The store marks a replaced proposal itself (see candidate-unresolved-edit).
+  const unresolvedEdit = await access.hasUnresolvedEdit(entry.slug);
   const diagnostics = await collectReviewDiagnostics(access, entry, fullPage, schema);
   const signals = buildPolicySignals(fullPage, diagnostics);
   const reasons = evaluatePolicy(signals, policy);
@@ -73,6 +78,7 @@ export async function generateMergedPage(
     return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
       reviewMode: "forced",
       heldReasons,
+      target,
     });
   }
 
@@ -80,6 +86,18 @@ export async function generateMergedPage(
     return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
       reviewMode: "policy",
       heldReasons: reasons,
+      target,
+    });
+  }
+
+  // A page must not go live over a person's edit that is still unresolved, whatever made this run regenerate it
+  // and however often it has been regenerated since. Decided by the destination page, not the source. The held
+  // page replaces the pending proposal in place, records the page as it is now and keeps the marker.
+  if (unresolvedEdit) {
+    return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
+      reviewMode: "policy",
+      heldReasons: [{ code: "manual-review-requested", detail: "an edit to the page is unresolved; approve or reject the pending proposal" }],
+      target,
     });
   }
 
@@ -155,6 +173,7 @@ async function persistReviewCandidate(
     heldReasons: meta.heldReasons,
     confidence: signals.confidence,
     contradicted: signals.contradicted,
+    ...meta.target,
   });
   output.status("?", output.info(`Candidate ready: ${candidate.id} (${entry.slug})`));
   return {

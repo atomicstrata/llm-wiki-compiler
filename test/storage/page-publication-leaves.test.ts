@@ -11,9 +11,9 @@
  * now hand `leafPresent` a path split into parent and name, so the split must
  * be the identity for every normalized absolute path, short ones included.
  *
- * The link cases are records, not endorsements: the precondition read FOLLOWS
- * links and is not confined, so a dangling link counts as absent and a link to
- * a file outside the project is read through.
+ * The precondition reads through the hardened leaf reader: a link is never
+ * followed, so a dangling link is not proof of absence and a link to a file
+ * outside the project is not read.
  *
  * The default page writer and the size-floor read are compared with the
  * primitives they wrap, on real directories, so what is pinned is what the
@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { targetUnchangedSincePropose } from "../../src/commands/review-target-precondition.js";
+import { targetUnchangedSincePropose } from "../../src/review/target-precondition.js";
 import { sha256Text } from "../../src/connectors/hash.js";
 import { leafPresent, readConfinedLeafText, writeLeafAtomicUnconfined } from "../../src/storage/disk-guarded-leaves.js";
 import { checkTargetCollision } from "../../src/trust/checks.js";
@@ -92,19 +92,19 @@ describe("target-unchanged precondition through the local reads binding", () => 
     expect(await targetUnchangedSincePropose(root, both)).toBe(false);
   });
 
-  it("counts a dangling link as absent and an unreadable target as changed", async () => {
+  it("does not count a dangling link as absence, and an unreadable target is changed", async () => {
     await mkdir(path.join(root, "wiki/concepts"), { recursive: true });
     await symlink(path.join(base, "nowhere.md"), path.join(root, "wiki/concepts/alpha.md"));
-    expect(await targetUnchangedSincePropose(root, candidate({ expectTargetAbsent: true }))).toBe(true);
+    expect(await targetUnchangedSincePropose(root, candidate({ expectTargetAbsent: true }))).toBe(false);
     expect(await targetUnchangedSincePropose(root, candidate({ expectedTargetHash: sha256Text("") }))).toBe(false);
   });
 
-  it("reads through a link to a file outside the project", async () => {
+  it("does not read through a link to a file outside the project", async () => {
     await writeFile(path.join(base, "outside.md"), PAGE_TEXT);
     await mkdir(path.join(root, "wiki/concepts"), { recursive: true });
     await symlink(path.join(base, "outside.md"), path.join(root, "wiki/concepts/alpha.md"));
     expect(await targetUnchangedSincePropose(root, candidate({ expectTargetAbsent: true }))).toBe(false);
-    expect(await targetUnchangedSincePropose(root, candidate({ expectedTargetHash: sha256Text(PAGE_TEXT) }))).toBe(true);
+    expect(await targetUnchangedSincePropose(root, candidate({ expectedTargetHash: sha256Text(PAGE_TEXT) }))).toBe(false);
   });
 });
 

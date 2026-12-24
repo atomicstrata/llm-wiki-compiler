@@ -250,6 +250,7 @@ function memoryCompileRecords(records: LegacyLocalRecords, queue: CandidateQueue
       return { ...draft, id: `${draft.slug}-memory`, generatedAt: "fixed", reviewMode: draft.reviewMode ?? "forced", heldReasons: draft.heldReasons ?? [] };
     },
     discardCandidatesForSlug: async (slug) => { queue.discarded.push(slug); },
+    hasUnresolvedEdit: async () => false,
   };
 }
 

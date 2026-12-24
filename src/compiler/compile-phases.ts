@@ -16,7 +16,7 @@
  */
 
 import pLimit from "p-limit";
-import type { CompileAccess } from "./compile-access.js";
+import type { CompileAccess, PendingSourceState } from "./compile-access.js";
 import {
   promoteForPromptModifiers,
   promptModifiersDigest,
@@ -108,18 +108,29 @@ function augmentWithAffectedSources(changes: SourceChange[], affected: readonly 
  * A source whose rebuild was explicitly requested (`forced`) is never demoted:
  * the request is exactly to run it again whatever a candidate already covers.
  */
-async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[], forced: ReadonlySet<string>): Promise<void> {
+async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[], run: { forced: ReadonlySet<string>; review: boolean }): Promise<void> {
   const pending = await access.pendingSourceStates();
   if (pending.size === 0) return;
   const requested = promptModifiersDigest();
   for (const change of changes) {
-    if (change.status !== "new" && change.status !== "changed") continue;
-    if (forced.has(change.file)) continue;
+    if (run.forced.has(change.file)) continue;
     const entry = pending.get(change.file);
-    if (!entry || entry.modifiers !== requested) continue;
-    const currentHash = await access.hashSource(change.file);
-    if (currentHash === entry.hash) change.status = "unchanged";
+    if (!entry) continue;
+    // A stale proposal cannot be approved, so it covers nothing. Only an explicit --review run may re-propose it:
+    // every page of that run is held, so it can never publish over the edit that made the proposal stale.
+    if (entry.stale && run.review) {
+      if (change.status === "unchanged") change.status = "changed";
+      continue;
+    }
+    if (await pendingCoversSource(access, change, entry, requested)) change.status = "unchanged";
   }
+}
+
+/** True when a pending proposal was generated from this source's current bytes under the requested modifiers. */
+async function pendingCoversSource(access: CompileAccess, change: SourceChange, entry: PendingSourceState, requested: string): Promise<boolean> {
+  if (change.status !== "new" && change.status !== "changed") return false;
+  if (entry.modifiers !== requested) return false;
+  return (await access.hashSource(change.file)) === entry.hash;
 }
 
 /** What a compile has decided to act on, before any model call. */
@@ -164,7 +175,7 @@ export async function prepareCompile(
     applyChangeFilter(detected, options.changeFilter),
     state,
   ), forced);
-  await markUnchangedPendingSources(access, changes, forced);
+  await markUnchangedPendingSources(access, changes, { forced, review: Boolean(options.review) });
   const reusableSources = reusableSourceFiles(state, changes, detected, Boolean(options.review));
   const affected = findAffectedSources(state, changes, detected);
   augmentWithAffectedSources(changes, affected);
