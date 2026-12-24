@@ -20,7 +20,7 @@
  */
 
 import path from "path";
-import { locationRealPath, readLocationText } from "../storage/disk-locations.js";
+import { locationRealPath, readRegularLocationText } from "../storage/disk-locations.js";
 import { SOURCES_DIR } from "../utils/constants.js";
 
 /**
@@ -59,9 +59,13 @@ export interface SourceFileReads {
   readText(location: string): Promise<string>;
 }
 
-/** LOCAL DISK. The source reads for the project at `root`, built per call. Building them does no I/O. */
+/**
+ * LOCAL DISK. The source reads for the project at `root`, built per call. Building them does no I/O.
+ * A cited source is read only when it is a regular file (links are followed, as before); it is opened
+ * non-blocking, so a named pipe is refused instead of hanging the command.
+ */
 export function diskSourceFileReads(root: string): SourceFileReads {
-  return { locations: diskSourceFileLocations(root), readText: readLocationText };
+  return { locations: diskSourceFileLocations(root), readText: readRegularLocationText };
 }
 
 /**

@@ -54,7 +54,7 @@ export interface PageRecord {
  * @param slug - Candidate page slug, without the `.md` extension.
  * @returns True when `<slug>.md` names a file directly inside one directory.
  */
-function isPageSlugComponent(slug: string): boolean {
+export function isPageSlugComponent(slug: string): boolean {
   return slug.length > 0 && !/[/\\\0]/.test(slug);
 }
 
