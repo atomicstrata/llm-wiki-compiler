@@ -25,7 +25,7 @@
 .journey-classification.classification-needs-adaptation,
 .journey-classification.classification-blocked-by-config {
   border-color: var(--status-danger);
-  color: var(--status-danger);
+  color: var(--status-danger-text);
 }
 
 /* Why a verified journey is showing recorded-only (budget, provider, drift), said plainly. */
@@ -34,7 +34,7 @@
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--status-danger);
   border-radius: 6px;
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   background: var(--surface-raised);
   font-size: 0.9rem;
 }
@@ -99,7 +99,7 @@
   border: 1px solid var(--border-subtle);
 }
 .journey-verification.verification-verified {
-  color: var(--interactive-primary);
+  color: var(--text-interactive);
   background: var(--interactive-primary-soft);
   border-color: var(--interactive-primary);
 }
@@ -110,7 +110,7 @@
 .journey-verification-reason {
   display: block;
   margin-top: 0.35rem;
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: normal;

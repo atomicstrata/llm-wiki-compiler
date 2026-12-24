@@ -29,6 +29,7 @@ import {
   isEmbeddingProviderExplicit,
 } from "./embedding-provider.js";
 import { embeddingsDisabled } from "./embeddings-config.js";
+import { readExtractionConfig } from "./extraction-provider.js";
 import { resolveConverseSettings } from "../providers/converse.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
 
@@ -114,6 +115,8 @@ export function ensureProviderAvailable(): void {
  * @param refreshEmbeddings - Whether the compile caller requested embeddings.
  */
 export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
+  // A partial dedicated-extraction route is a configuration error, not a reason to fall back.
+  if (!compilerModelScope()) readExtractionConfig();
   ensureRequiredProvidersAvailable(refreshEmbeddings && !embeddingsDisabled());
 }
 

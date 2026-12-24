@@ -31,4 +31,11 @@ describe("combined public viewer and workflow journey layout", () => {
   it("preserves the public content-width cap", async () => {
     expect(await asset("viewer-content.css")).toContain("width: min(100%, var(--max-content-width));");
   });
+
+  it("anchors narrow search results to the header, below its controls", async () => {
+    const narrow = (await asset("viewer-chrome.css")).split("@media (max-width: 900px)")[1]?.split("@media")[0] ?? "";
+    expect(narrow).toContain(".app-header { position: relative;");
+    expect(narrow).toContain(".app-actions .sidebar-search { position: static; }");
+    expect(narrow).toMatch(/\.search-results \{[^}]*left: 16px; right: 16px; width: auto;/);
+  });
 });

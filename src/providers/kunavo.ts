@@ -5,25 +5,7 @@
  */
 import { OpenAIProvider } from "./openai.js";
 import { KUNAVO_BASE_URL } from "../utils/constants.js";
-
-/**
- * The OpenAI SDK merges OPENAI_CUSTOM_HEADERS even for a custom base URL.
- * Its public defaultHeaders option accepts null to omit a header. Restore
- * the required protocol headers in case the ambient values override them.
- */
-function gatewayHeaders(key: string): Record<string, string | null> {
-  const names = (process.env.OPENAI_CUSTOM_HEADERS ?? "")
-    .split("\n")
-    .filter((line) => line.includes(":"))
-    .map((line) => line.slice(0, line.indexOf(":")).trim().toLowerCase())
-    .filter(Boolean);
-  return {
-    ...Object.fromEntries(names.map((name) => [name, null])),
-    authorization: `Bearer ${key}`,
-    "content-type": "application/json",
-    accept: "application/json",
-  };
-}
+import { isolatedCredentialOptions } from "./openai-isolated-credentials.js";
 
 const EMBEDDINGS_MESSAGE =
   "Kunavo embeddings are unavailable in llmwiki. " +
@@ -35,15 +17,15 @@ export class KunavoProvider extends OpenAIProvider {
   constructor(model: string, apiKey: string | undefined) {
     const key = apiKey?.trim();
     if (!key) throw new Error("Kunavo requires KUNAVO_API_KEY.");
+    const isolated = isolatedCredentialOptions(key);
     super(model, {
       baseURL: KUNAVO_BASE_URL,
       apiKey: key,
       chatDefaults: {
-        adminAPIKey: null,
-        organization: null,
-        project: null,
+        ...isolated,
         webhookSecret: null,
-        defaultHeaders: gatewayHeaders(key),
+        // The shared helper removes all ambient headers. Restore the expected chat media types.
+        defaultHeaders: { ...isolated.defaultHeaders, "content-type": "application/json", accept: "application/json" },
         fetchOptions: { redirect: "error" },
       },
     });

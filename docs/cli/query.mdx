@@ -46,6 +46,14 @@ broken: missing
 
 Targets are normalized using the viewer's wikilink rules: `[[Alpha|label]]` reports `alpha`, and repeated targets appear once. Code, escaped markers, and wikilinks inside Markdown link text are excluded. Generated title and summary frontmatter are excluded; the original streamed answer stays unchanged.
 
+Explicit default-page identities also work: `[[concepts/alpha]]` and
+`[[queries/alpha|label]]` retain their namespace and exact filename stem.
+They resolve only to that retained page, without alias or other-namespace
+fallback. A missing `queries/alpha` remains broken even if `concepts/alpha`
+exists. Qualified references to pending proposals remain broken until the
+target is retained; use a bare slug to cite an eligible pending proposal.
+Bare titles such as `[[TCP/IP]]` keep their existing normalization.
+
 If collection succeeds and the answer has no recognized links, the CLI prints `Answer citations: none recognized (not a factual-support assessment)`. Neither a resolved target nor an empty report verifies that the answer is factually supported. An empty answer retains the existing no-match message.
 
 The report uses a fresh, unlocked snapshot collected after generation and before saving. Files may change afterward. The report adds no model request and is not permission to publish: requested saves receive a separate check under the project lock. Without `--save`, query leaves page and review-candidate bytes unchanged; existing query activity logging still runs.
