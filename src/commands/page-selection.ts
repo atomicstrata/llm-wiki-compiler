@@ -16,7 +16,7 @@ import { QUERY_PAGE_LIMIT } from "../utils/constants.js";
 /** Tool schema for page selection (provider-agnostic). */
 export const PAGE_SELECTION_TOOL: LLMTool = {
   name: "select_pages",
-  description: "Select the most relevant wiki pages to answer a question",
+  description: `Select the most relevant wiki pages to answer a question (at most ${QUERY_PAGE_LIMIT})`,
   input_schema: {
     type: "object" as const,
     properties: {
@@ -69,8 +69,12 @@ export async function selectPages(
 
   try {
     const parsed = JSON.parse(rawResult);
+    const selected: unknown = parsed.pages;
+    const pages = Array.isArray(selected)
+      ? [...new Set(selected.filter((p: unknown): p is string => typeof p === "string"))].slice(0, QUERY_PAGE_LIMIT)
+      : [];
     return {
-      pages: Array.isArray(parsed.pages) ? parsed.pages.filter((p: unknown) => typeof p === "string") : [],
+      pages,
       reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning : "No reasoning provided",
     };
   } catch {
