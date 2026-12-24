@@ -100,21 +100,50 @@ export function classifyWebBody(bytes: Uint8Array, mediaType: string | null, url
   );
 }
 
+/** The `charset` parameter of a Content-Type header, or of a `<meta>` tag that carries one. */
+const HEADER_CHARSET_PATTERN = /;\s*charset\s*=\s*["']?([^\s"';]+)/i;
+const META_CHARSET_PATTERN = /<meta\s[^>]*?charset\s*=\s*["']?\s*([^\s"'/>;]+)/i;
+
+/** Bytes searched for a `<meta>` charset, the HTML standard's prescan window. */
+const META_CHARSET_WINDOW_BYTES = 1024;
+
+/** Decoder for the encoding a body declares (header first, then `<meta>`); UTF-8 when absent or unknown. */
+function declaredDecoder(bytes: Uint8Array, contentTypeHeader: string | null): TextDecoder {
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, META_CHARSET_WINDOW_BYTES));
+  const label = contentTypeHeader?.match(HEADER_CHARSET_PATTERN)?.[1] ?? head.match(META_CHARSET_PATTERN)?.[1];
+  try {
+    return new TextDecoder(label ?? "utf-8");
+  } catch {
+    // Permitted: RangeError only means the label names no known encoding.
+    return new TextDecoder("utf-8");
+  }
+}
+
+/** Text of an HTML body: UTF-8 whenever the bytes are valid UTF-8, whatever their label, else the declared encoding. */
+function decodeDeclaredText(bytes: Uint8Array, contentTypeHeader: string | null): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return declaredDecoder(bytes, contentTypeHeader).decode(bytes);
+  }
+}
+
 /**
- * Decode an HTML body as UTF-8 with replacement (invalid sequences become
- * U+FFFD, a leading BOM is removed; this is not fatal UTF-8 validation), then
- * apply a heuristic sniff that refuses bodies that look binary despite a
- * textual label.
+ * Decode an HTML body. Valid UTF-8 is read as UTF-8; any other body uses the
+ * encoding it declares, or UTF-8 with replacement when it declares none
+ * (invalid sequences become U+FFFD). A leading BOM is removed. Then apply a
+ * heuristic sniff that refuses bodies that look binary despite a textual label.
  *
+ * @param contentTypeHeader - The response's Content-Type header, parameters included.
  * @throws When the decoded sample contains NUL characters or many replacement characters.
  */
-export function decodeHtmlBody(bytes: Uint8Array, mediaType: string | null, url: string): string {
-  const text = new TextDecoder("utf-8").decode(bytes);
+export function decodeHtmlBody(bytes: Uint8Array, contentTypeHeader: string | null, url: string): string {
+  const text = decodeDeclaredText(bytes, contentTypeHeader);
   const sample = text.slice(0, BINARY_SNIFF_CHARS);
   const replacementChars = sample.split("�").length - 1;
   if (sample.includes("\u0000") || replacementChars / Math.max(sample.length, 1) > MAX_REPLACEMENT_CHAR_RATIO) {
     throw new Error(
-      `Binary response from ${url} labelled ${mediaType ?? "without a content type"}: ` +
+      `Binary response from ${url} labelled ${mediaTypeOf(contentTypeHeader) ?? "without a content type"}: ` +
         "the body is not readable text, so it was not converted.",
     );
   }
