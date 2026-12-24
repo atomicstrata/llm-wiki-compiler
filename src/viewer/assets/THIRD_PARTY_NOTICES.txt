@@ -4,6 +4,13 @@ This directory includes vendored browser assets that ship with the llmwiki
 viewer. Their upstream notices are preserved here so the built npm package
 contains the license text next to the copied assets in dist/viewer/assets/.
 
+The theme stylesheets, selector modules and the four font families below are
+copied at build time from the @atomicstrata/themes npm package (MIT) into
+atomicstrata-themes/. That directory carries the package's own LICENSE and
+THIRD_PARTY_NOTICES.txt, which name the exact source package of every font
+file; atomicstrata-themes/css/fonts/manifest.json records each file's SHA-256.
+The font notices kept in this file describe the same, unmodified font files.
+
 D3.js v7.9.0
 https://github.com/d3/d3
 Copyright 2010-2023 Mike Bostock

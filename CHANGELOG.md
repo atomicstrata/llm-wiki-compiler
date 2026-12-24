@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Viewer
+
+- The viewer's four themes, their fonts and the theme selector now come from
+  the `@atomicstrata/themes` package (pinned to 0.3.0, MIT-licensed), copied
+  into the served assets at build time. Saved theme choices, the default theme
+  and the migration of older light/dark preferences are unchanged.
+- Nebula Light and Nebula Dark now style workflow run pages with their own
+  colors; those pages previously fell back to the Minimal light palette.
+- Small status words (warnings, problems, "verified" labels) use darker,
+  readable inks. The change is visible in Nebula Light and on workflow run
+  pages; decorative borders, fills and large figures keep their accent colors.
+- Font files moved from `/assets/fonts/` to
+  `/assets/atomicstrata-themes/css/fonts/`.
+
+### Context
+
+- Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
+
 ### Sources
 
 - Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page. Removing an attested source keeps the attestation: the page reads stale and its slug stays protected from later compiles.
