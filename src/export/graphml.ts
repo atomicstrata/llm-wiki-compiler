@@ -9,6 +9,7 @@
  * Gephi, yEd, NetworkX, and many other graph tools.
  */
 
+import { graphIdsFor, type GraphIds } from "./graph-ids.js";
 import type { ExportPage } from "./types.js";
 
 /** XML special characters that must be escaped in attribute values and text. */
@@ -48,11 +49,11 @@ function optionalData(key: string, value: string | undefined): string[] {
 }
 
 /** Serialise one ExportPage as a GraphML <node> element. */
-function pageToNode(page: ExportPage): string {
+function pageToNode(page: ExportPage, ids: GraphIds): string {
   const tags = page.tags.join(", ");
   const sources = page.sources.join(", ");
   return [
-    `  <node id="${escapeXml(page.slug)}">`,
+    `  <node id="${escapeXml(ids.idOf(page))}">`,
     `    <data key="title">${escapeXml(page.title)}</data>`,
     `    <data key="summary">${escapeXml(page.summary)}</data>`,
     `    <data key="tags">${escapeXml(tags)}</data>`,
@@ -64,26 +65,25 @@ function pageToNode(page: ExportPage): string {
 }
 
 /** Build all <edge> elements for a single source page's outgoing links. */
-function pageToEdges(page: ExportPage, knownSlugs: Set<string>): string[] {
-  return page.links
-    .filter((slug) => knownSlugs.has(slug))
-    .map(
-      (slug) =>
-        `  <edge source="${escapeXml(page.slug)}" target="${escapeXml(slug)}"/>`,
-    );
+function pageToEdges(page: ExportPage, ids: GraphIds): string[] {
+  const targets = new Set(page.links.map(ids.resolve).filter((id) => id !== undefined));
+  return [...targets].map(
+    (target) =>
+      `  <edge source="${escapeXml(ids.idOf(page))}" target="${escapeXml(target)}"/>`,
+  );
 }
 
 /**
  * Build the GraphML document from a list of export pages.
- * Only edges whose target slug exists in the page set are included so the
+ * Only edges whose target resolves to a page in the set are included so the
  * graph contains no dangling references.
  * @param pages - Sorted array of export pages.
  * @returns GraphML XML string.
  */
 export function buildGraphml(pages: ExportPage[]): string {
-  const knownSlugs = new Set(pages.map((p) => p.slug));
-  const nodes = pages.map(pageToNode).join("\n");
-  const edges = pages.flatMap((p) => pageToEdges(p, knownSlugs)).join("\n");
+  const ids = graphIdsFor(pages);
+  const nodes = pages.map((p) => pageToNode(p, ids)).join("\n");
+  const edges = pages.flatMap((p) => pageToEdges(p, ids)).join("\n");
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
