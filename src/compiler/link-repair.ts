@@ -38,9 +38,10 @@ import { diskLocalRecordDirs } from "../storage/disk-local-record-dirs.js";
 import type { LegacyLocalRecordDirs } from "../storage/legacy-local-record-dirs.js";
 import type { LegacyLocalReads } from "../storage/legacy-local-reads.js";
 import { prefetchInOrder } from "../utils/prefetch-in-order.js";
-import { parseFrontmatter, slugify } from "../utils/markdown.js";
+import { parseFrontmatter } from "../utils/markdown.js";
 import { warnDroppedReadIfPresentFrom } from "./confined-wiki-read.js";
 import { rewriteWikilinks } from "../wiki/wikilinks.js";
+import { normalizeWikilinkTarget } from "../wiki/wikilink-target.js";
 import { listLinkResolvablePendingSlugsFrom } from "./candidate-read.js";
 import { applyCompilePageWritesWithIdsLocked } from "./compile-write-ids.js";
 import type { PageId } from "../utils/page-id.js";
@@ -102,7 +103,7 @@ export function repairBody(
   let repaired = 0;
   const next = rewriteWikilinks(body, ({ inner }) => {
     const { target, alias } = splitWikilink(inner);
-    const resolved = resolve(slugify(target));
+    const resolved = resolve(normalizeWikilinkTarget(target));
     if (!resolved) return undefined;
     repaired += 1;
     return `[[${resolved}|${alias}]]`;
