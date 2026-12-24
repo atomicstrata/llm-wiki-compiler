@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Font files moved from `/assets/fonts/` to
   `/assets/atomicstrata-themes/css/fonts/`.
 
+### Context
+
+- Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.
