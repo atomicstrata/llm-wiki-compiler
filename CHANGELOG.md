@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
 
+### Ingest
+
+- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters.
+
 ### Compile
 
 - Add an optional dedicated extraction route (`LLMWIKI_EXTRACTION_MODEL`, `LLMWIKI_EXTRACTION_BASE_URL`, `LLMWIKI_EXTRACTION_API_KEY`, all three or none). Only concept extraction uses it; page writing and embeddings keep their own provider and keys, and the extraction request does not inherit SDK custom headers, admin key, organization or project settings, or `LLMWIKI_OPENAI_EXTRA_BODY`. A partial set fails before any request. The endpoint receives the concept schema as a non-strict JSON `response_format`, and llmwiki validates the reply locally; a refused, truncated or schema-invalid reply fails without retry or fallback. The extraction reuse fingerprint covers the route's model and base URL, never the key. With none set, behavior is unchanged.
