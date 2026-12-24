@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
 
+### Export
+
+- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. When a concept and a saved query share a slug, the query's node id is `queries/<slug>` instead of a duplicate of the concept's; all other ids are unchanged.
+
 ### Viewer
 
 - The viewer's four themes, their fonts and the theme selector now come from

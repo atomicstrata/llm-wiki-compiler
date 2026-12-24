@@ -9,14 +9,15 @@
  * [[wikilinks]] are expressed as schema:mentions relationships between nodes.
  */
 
+import { graphIdsFor, type GraphIds } from "./graph-ids.js";
 import type { ExportPage } from "./types.js";
 
 /** Base URL used for page IRIs when no external URL is configured. */
 const LOCAL_BASE = "urn:llmwiki:";
 
-/** Build the IRI for a page slug. */
-function pageIri(slug: string): string {
-  return `${LOCAL_BASE}${slug}`;
+/** Build the IRI for a page's node id. */
+function pageIri(nodeId: string): string {
+  return `${LOCAL_BASE}${nodeId}`;
 }
 
 /**
@@ -27,9 +28,9 @@ function pageIri(slug: string): string {
  * value a linked-data consumer has to special-case, where an absent property is
  * simply an unstated one.
  */
-function pageToJsonLd(page: ExportPage): Record<string, unknown> {
+function pageToJsonLd(page: ExportPage, ids: GraphIds): Record<string, unknown> {
   const node: Record<string, unknown> = {
-    "@id": pageIri(page.slug),
+    "@id": pageIri(ids.idOf(page)),
     "@type": "Article",
     name: page.title,
     description: page.summary,
@@ -47,7 +48,8 @@ function pageToJsonLd(page: ExportPage): Record<string, unknown> {
   }
 
   if (page.links.length > 0) {
-    node["mentions"] = page.links.map((slug) => ({ "@id": pageIri(slug) }));
+    const targets = new Set(page.links.map((link) => ids.resolve(link) ?? link));
+    node["mentions"] = [...targets].map((target) => ({ "@id": pageIri(target) }));
   }
 
   return node;
@@ -59,9 +61,10 @@ function pageToJsonLd(page: ExportPage): Record<string, unknown> {
  * @returns Pretty-printed JSON-LD string.
  */
 export function buildJsonLd(pages: ExportPage[]): string {
+  const ids = graphIdsFor(pages);
   const doc = {
     "@context": "https://schema.org",
-    "@graph": pages.map(pageToJsonLd),
+    "@graph": pages.map((page) => pageToJsonLd(page, ids)),
   };
   return JSON.stringify(doc, null, 2);
 }
