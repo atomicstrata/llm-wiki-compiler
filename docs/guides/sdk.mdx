@@ -323,6 +323,13 @@ An expected scale is a planning target, not verified capacity.
 
 `answerCitations` is a version-1 report of unique, normalized answer-body wikilink targets in first-occurrence order. Successful collection returns it, including `{ version: 1, citations: [] }` when no links are recognized; a query with no grounding also returns an empty report. If collection fails, the field is absent, meaning citations are unavailable. The answer remains available; any requested publication performs its own fresh check and may succeed or return a refusal. SDK calls remain quiet, including warnings and refusals. Optional fields keep older `QueryResult` producers compatible. Import `QueryResult`, `AnswerCitation`, and `AnswerCitationReport` from the package entry point.
 
+Bare-title targets are slug-normalized. Explicit `concepts/<filename-stem>`
+and `queries/<filename-stem>` targets retain their exact identity and resolve
+only within that namespace, without alias fallback. These qualified targets
+can appear in both reports and reviewed-answer manifests. Qualified pending
+proposals are not resolved before publication. Citation resolution alone
+does not establish factual support or that the page grounded the answer.
+
 ```ts
 const result = await wiki.query("How does attention work?");
 if (!result.answerCitations) {
