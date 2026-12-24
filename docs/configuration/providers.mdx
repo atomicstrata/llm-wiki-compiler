@@ -699,6 +699,32 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
 </Tabs>
 
+## Dedicated extraction endpoint
+
+You can send only concept extraction to a separate OpenAI-compatible server, for example a small local model, while your configured provider keeps writing pages, selecting query context and answering questions.
+
+```bash
+export LLMWIKI_PROVIDER=openai
+export LLMWIKI_MODEL=writer-model
+export OPENAI_BASE_URL=http://127.0.0.1:8099/v1
+export OPENAI_API_KEY=writer-key
+export LLMWIKI_EXTRACTION_MODEL=extractor-model
+export LLMWIKI_EXTRACTION_BASE_URL=http://127.0.0.1:8096/v1
+export LLMWIKI_EXTRACTION_API_KEY=extractor-key
+
+llmwiki compile
+```
+
+Behavior:
+
+- **Fail closed.** All three `LLMWIKI_EXTRACTION_*` variables are required together. A missing or blank one, or an endpoint that is not an HTTP(S) URL or that embeds credentials, stops `llmwiki compile` before any request. Error messages name the setting, never its value.
+- **Isolated credentials.** The extraction request carries only `LLMWIKI_EXTRACTION_API_KEY`. It does not inherit `OPENAI_CUSTOM_HEADERS`, `OPENAI_ADMIN_KEY`, `OPENAI_ORG_ID` or `OPENAI_PROJECT_ID`. Writing and embeddings requests keep their own credentials and headers, and never receive the extraction key.
+- **Schema output.** The extraction endpoint receives the concept schema as a JSON `response_format` (`strict: false`) instead of a function tool, so it works with servers that support schema decoding but not function calls. The schema keeps optional fields, so it is not in OpenAI's strict-schema subset and is never sent as `strict: true`; a server may use it to constrain decoding, but llmwiki does not rely on that. llmwiki validates the reply against the same schema, and that local check is the authority. A refused, empty, truncated or schema-invalid reply fails without retry and without falling back to another model, and no pages are published.
+- **Reuse.** Cached extraction results are tied to the extraction model and base URL. Changing either re-extracts; rotating the key or changing the writing model does not. `LLMWIKI_OPENAI_EXTRA_BODY` applies to the writing provider only; the extraction request never reads or sends it, so a writer-only extension cannot reach the extraction endpoint.
+- **Data flow.** The extraction endpoint receives source text, so only point it at a server you trust with that content. Page frontmatter `modelId` records the writing model.
+
+Valid JSON does not guarantee good extraction quality. Evaluate your model on your own sources.
+
 ## Per-concept prompt budget
 
 When many sources contribute to the same compiled concept, llmwiki enforces a character cap on the combined source content sent to the LLM so no single concept blows past the model's context window. Each contributing source gets a fair share when truncation kicks in.

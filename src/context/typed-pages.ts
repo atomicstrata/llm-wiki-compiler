@@ -15,6 +15,14 @@
  * still a page a user can open in the viewer, so the exclusion belongs to the
  * context pool, not to the shared page list.
  *
+ * The same exclusion scopes the context GRAPH: an excluded page's node and every
+ * edge incident to it are removed from a context-only copy of the graph, so
+ * expansion can neither emit the page as a neighbor nor traverse through it to a
+ * second hop. Removal is by the excluded pages' own IDs, never by "absent from
+ * the pool", so a genuine dangling target keeps its ghost node and gap
+ * diagnostic, and an excluded real page never turns into a fake dangling one.
+ * The viewer's shared graph object is never mutated.
+ *
  * `includeInContext` is tri-state: an explicit `false` drops that type's pages
  * from the pool; omitted or `true` keeps them. A DEFAULT project has no typed
  * pages at all, so the pool is the snapshot's own list and the default context
@@ -25,7 +33,7 @@
 
 import type { PreloadedProfile } from "../profile/block.js";
 import type { ProfilePack } from "../profile/types.js";
-import type { ViewerPage, ViewerSnapshot } from "../viewer/types.js";
+import type { GraphData, GraphNodeId, ViewerPage, ViewerSnapshot } from "../viewer/types.js";
 
 /**
  * Return a snapshot whose `pages` pool honours each entity type's
@@ -39,14 +47,35 @@ import type { ViewerPage, ViewerSnapshot } from "../viewer/types.js";
  *
  * @param snapshot - The frozen viewer snapshot to scope.
  * @param preloaded - The caller's non-default profile, or `null` for the built-in default.
- * @returns The snapshot, minus any typed page its entity type keeps out of context.
+ * @returns The snapshot, minus any typed page its entity type keeps out of
+ *   context, with those pages' graph nodes and incident edges removed too.
  */
 export function narrowSnapshotToContextPool(snapshot: ViewerSnapshot, preloaded: PreloadedProfile): ViewerSnapshot {
   if (preloaded === null) return snapshot; // default profile → byte-identical pool
   const profile = preloaded.profile;
-  const pages = snapshot.pages.filter((page) => !isExcludedFromContext(page, profile));
-  if (pages.length === snapshot.pages.length) return snapshot;
-  return { ...snapshot, pages };
+  const excludedIds = new Set<GraphNodeId>();
+  for (const page of snapshot.pages) {
+    if (isExcludedFromContext(page, profile)) excludedIds.add(page.id);
+  }
+  if (excludedIds.size === 0) return snapshot;
+  return {
+    ...snapshot,
+    pages: snapshot.pages.filter((page) => !excludedIds.has(page.id)),
+    graph: withoutNodes(snapshot.graph, excludedIds),
+  };
+}
+
+/**
+ * A new graph without the `excludedIds` nodes and every edge touching one. The
+ * input graph is left untouched because the viewer shares it. Only the listed
+ * IDs are removed: ghost nodes and their edges survive, so dangling-link and
+ * dangling-relation gaps are reported exactly as before.
+ */
+function withoutNodes(graph: GraphData, excludedIds: ReadonlySet<GraphNodeId>): GraphData {
+  return {
+    nodes: graph.nodes.filter((node) => !excludedIds.has(node.id)),
+    edges: graph.edges.filter((edge) => !excludedIds.has(edge.source) && !excludedIds.has(edge.target)),
+  };
 }
 
 /**

@@ -24,7 +24,6 @@
     "benchmark:evidence:live": "bun scripts/evidence-benchmark/live.ts",
     "benchmark:review": "bun scripts/benchmark-review-batch.mjs",
     "dev:view": "bun scripts/dev-viewer.mjs",
-    "vendor:fonts": "bun scripts/vendor-fonts.mjs",
     "mcp:manifest": "bun scripts/mcp-manifest.mjs",
     "release:check-docs": "bun scripts/check-release-docs.mjs",
     "release:check-docs:current": "bun scripts/check-release-docs.mjs --current-version",
@@ -99,12 +98,9 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@atomicstrata/themes": "0.3.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1149.0",
     "@copilotkit/aimock": "^1.15.1",
-    "@fontsource/dm-sans": "5.2.6",
-    "@fontsource/jetbrains-mono": "^5.3.0",
-    "@fontsource/nunito": "5.2.7",
-    "@fontsource/space-grotesk": "^5.3.0",
     "@smithy/node-http-handler": "^4.12.1",
     "@types/bun": "^1.4.4",
     "@types/js-yaml": "^4.0.9",
