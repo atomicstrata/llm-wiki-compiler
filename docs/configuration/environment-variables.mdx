@@ -438,7 +438,7 @@ new hosts.
 `LLMWIKI_OPENAI_EXTRA_BODY` accepts a JSON object of additional chat-completion
 body fields. It applies to OpenAI-compatible providers, including streaming and
 tool calls through the OpenAI client, but never to embeddings, agent-backed
-providers, or Ollama's native structured-output requests. Blank means no
+providers, Ollama's native structured-output requests, or the [dedicated extraction endpoint](/configuration/providers#dedicated-extraction-endpoint). Blank means no
 extensions. For an endpoint that requires thinking disabled for forced tools:
 
 ```bash

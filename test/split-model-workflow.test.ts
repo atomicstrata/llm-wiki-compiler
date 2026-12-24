@@ -86,6 +86,23 @@ describe("dedicated extraction through real HTTP", () => {
     expect(writer.requests[0].headers["x-api-key"]).toBe("vendor-secret");
   });
 
+  it("keeps writer-only extensions on the writer and out of the extraction request", async () => {
+    stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"tenant_meta":"writer-tenant","vendor_token":"writer-extra-secret","response_format":{"type":"text"}}');
+    expect((await compileAndReport(root)).errors).toEqual([]);
+    expect(extract.requests).toHaveLength(1);
+    const sent = extract.requests[0];
+    expect(sent.authorization).toBe("Bearer extract-key");
+    expect(sent.body).toMatchObject({ model: "extract-model-v1", response_format: { type: "json_schema", json_schema: { name: "extract_concepts" } } });
+    expect(Object.keys(sent.body).sort()).not.toContain("tenant_meta");
+    expect(JSON.stringify(sent)).not.toContain("writer-tenant");
+    expect(JSON.stringify(sent)).not.toContain("writer-extra-secret");
+    expect(writer.requests.length).toBeGreaterThan(0);
+    for (const request of writer.requests) {
+      expect(request.authorization).toBe("Bearer writer-key");
+      expect(request.body).toMatchObject({ tenant_meta: "writer-tenant", vendor_token: "writer-extra-secret" });
+    }
+  });
+
   it("makes no model call when sources are unchanged", async () => {
     await compileAndReport(root);
     const counts = [extract.requests.length, writer.requests.length];

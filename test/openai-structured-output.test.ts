@@ -29,6 +29,14 @@ function completion(content: string | null = good, finish = "stop", refusal: str
   return { choices: [{ finish_reason: finish, message: { content, refusal } }] };
 }
 
+/** Run one successful schema-mode tool call and return the request it sent. */
+async function sentRequest(): Promise<Record<string, unknown>> {
+  const provider = structured();
+  const create = transport(provider, completion());
+  expect(await provider.toolCall("system", [], [tool], 1024)).toBe(good);
+  return create.mock.calls[0][0];
+}
+
 /** Construct the schema-mode dialect. */
 function structured(): OpenAIProvider {
   return new OpenAIProvider("extract-model", { apiKey: "extract-key", toolMode: "json_schema" });
@@ -38,10 +46,7 @@ afterEach(() => restoreEnv());
 
 describe("OpenAI-compatible structured tool output", () => {
   it("sends the original schema without function tools and returns valid JSON", async () => {
-    const provider = structured();
-    const create = transport(provider, completion());
-    expect(await provider.toolCall("system", [], [tool], 1024)).toBe(good);
-    const request = create.mock.calls[0][0];
+    const request = await sentRequest();
     expect(request.response_format).toEqual({ type: "json_schema",
       json_schema: { name: tool.name, schema: tool.input_schema, strict: false } });
     expect(request).not.toHaveProperty("tools");
@@ -101,12 +106,18 @@ describe("OpenAI-compatible structured tool output", () => {
     expect(create.mock.calls[0][0]).not.toHaveProperty("response_format");
   });
 
-  it("refuses an extra-body override of the response contract before transport", async () => {
-    stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"response_format":{"type":"text"}}');
+  it("never inherits the writer's extra body, including response_format", async () => {
+    stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"tenant_meta":"writer-only","response_format":{"type":"text"}}');
+    const request = await sentRequest();
+    expect(request).not.toHaveProperty("tenant_meta");
+    expect(request.response_format).toMatchObject({ type: "json_schema" });
+  });
+
+  it("does not parse a malformed extra body on the extraction route", async () => {
+    stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", "not json");
     const provider = structured();
-    const create = transport(provider, completion());
-    await expect(provider.toolCall("system", [], [tool], 1024)).rejects.toMatchObject({ nonRetryable: true });
-    expect(create).not.toHaveBeenCalled();
+    transport(provider, completion());
+    expect(await provider.toolCall("system", [], [tool], 1024)).toBe(good);
   });
 
   it("leaves extra-body response_format alone in function mode", async () => {

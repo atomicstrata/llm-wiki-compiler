@@ -76,6 +76,16 @@ const profilePath = (): string => path.join(root.dir, PROFILE_FILE);
 const callsOn = (name: string): string[] => io.calls.filter((call) => call.endsWith(` ${name}`)).map((call) => call.split(" ")[0]!);
 const count = (operation: string): number => io.calls.filter((call) => call.startsWith(`${operation} `)).length;
 
+/**
+ * The watched `stat` calls a confined open adds beyond the opener's own fstat: one exact bigint fstat of the same
+ * handle (confined-read `physicalIdOf`) when the file's `dev`/`ino` exceed 2^53, as NTFS file ids routinely do, and none
+ * for the ordinary ids of other platforms.
+ */
+async function exactIdFstats(file: string): Promise<string[]> {
+  const stats = await lstat(file);
+  return Number.isSafeInteger(stats.dev) && Number.isSafeInteger(stats.ino) ? [] : ["stat"];
+}
+
 /** Write `content` as the project's legacy profile file. */
 async function writeLegacyProfile(content: string | Buffer): Promise<void> {
   await mkdir(path.dirname(profilePath()), { recursive: true });
@@ -159,11 +169,10 @@ describe("product-mode reads", () => {
     await writeFile(paths.memberFile(packageHex, memberHexes[0]!), tampered);
     expect(await resolveActiveProduct(root.dir)).toEqual({ mode: "unavailable", detail: "package-invalid" });
     // One fstat for the open itself. A file id that a Number cannot hold (an NTFS id above 2^53) costs ONE more: the
-    // exact bigint fstat of the same handle (confined-read physicalIdOf). Ordinary ids keep the strict one-stat budget.
-    const memberStats = await lstat(paths.memberFile(packageHex, memberHexes[0]!));
-    const exactIdCostsAStat = !Number.isSafeInteger(memberStats.dev) || !Number.isSafeInteger(memberStats.ino);
+    // exact bigint fstat of the same handle. Ordinary ids keep the strict one-stat budget.
+    const exactIdStats = await exactIdFstats(paths.memberFile(packageHex, memberHexes[0]!));
     expect(callsOn(memberHexes[0]!).filter((call) => call !== "read"))
-      .toEqual(exactIdCostsAStat ? ["open", "stat", "stat", "close"] : ["open", "stat", "close"]);
+      .toEqual(["open", "stat", ...exactIdStats, "close"]);
     expect(callsOn(memberHexes[0]!)).toContain("read");
   });
 
@@ -172,6 +181,12 @@ describe("product-mode reads", () => {
     const shorter = product.bytesByHex.get(memberHexes[0]!)!.subarray(1);
     await writeFile(paths.memberFile(packageHex, memberHexes[0]!), shorter);
     expect(await resolveActiveProduct(root.dir)).toEqual({ mode: "unavailable", detail: "package-invalid" });
-    expect(callsOn(memberHexes[0]!)).toEqual(["open", "close"]);
+    // Size is refused from the opener's own fstat, so the only watched call allowed is the exact-id fstat a file id
+    // beyond a Number's range costs (NTFS). Never a byte read: that is the invariant this test exists for.
+    const exactIdStats = await exactIdFstats(paths.memberFile(packageHex, memberHexes[0]!));
+    const calls = callsOn(memberHexes[0]!);
+    expect(calls).toEqual(["open", ...exactIdStats, "close"]);
+    expect(calls).not.toContain("read");
+    expect(calls).not.toContain("readFile");
   });
 });

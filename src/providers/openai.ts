@@ -12,7 +12,7 @@ import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
 import { EMBEDDING_MODELS, OPENAI_DEFAULT_TIMEOUT_MS } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import { assertVectorValid, normalizeEmbeddingData } from "../utils/embeddings-validate.js";
-import { OpenAIRequestConfigError, reasoningParams, tokenLimitParams } from "./openai-request.js";
+import { reasoningParams, tokenLimitParams } from "./openai-request.js";
 import { extraBodyParams } from "./openai-extra-body.js";
 import { isolatedCredentialOptions } from "./openai-isolated-credentials.js";
 import { schemaToolRequest, validatedSchemaOutput, type OpenAIToolMode } from "./openai-structured-output.js";
@@ -261,12 +261,21 @@ export class OpenAIProvider implements LLMProvider {
     maxTokens: number,
   ): OpenAI.ChatCompletionCreateParamsNonStreaming {
     return {
-      ...extraBodyParams(),
+      ...this.endpointExtensions(),
       model: this.model,
       ...tokenLimitParams(this.model, maxTokens),
       ...reasoningParams(this.model),
       messages: [{ role: "system", content: system }, ...messages],
     };
+  }
+
+  /**
+   * Operator extensions for this client's endpoint. The schema-mode client is
+   * the dedicated extraction endpoint, a different trust boundary from the one
+   * LLMWIKI_OPENAI_EXTRA_BODY describes, so it never reads or forwards them.
+   */
+  private endpointExtensions(): Record<string, unknown> {
+    return this.toolMode === "json_schema" ? {} : extraBodyParams();
   }
 
   /** Stream a completion, invoking onToken for each text chunk. */
@@ -339,10 +348,6 @@ export class OpenAIProvider implements LLMProvider {
   /** Use the endpoint's schema decoder, then independently verify what it returned. */
   private async schemaToolCall(system: string, messages: LLMMessage[], tools: LLMTool[], maxTokens: number): Promise<string> {
     const { validate, responseFormat } = schemaToolRequest(tools);
-    // The reply is validated against this contract, so an operator body must not replace it.
-    if ("response_format" in extraBodyParams()) {
-      throw new OpenAIRequestConfigError("LLMWIKI_OPENAI_EXTRA_BODY cannot override response_format in json_schema tool mode.");
-    }
     const response = await this.client.chat.completions.create({
       ...this.requestBase(system, messages, maxTokens), response_format: responseFormat,
     });
