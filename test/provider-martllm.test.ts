@@ -31,13 +31,15 @@ describe("MartLLM provider selection", () => {
     env.setEnv({ LLMWIKI_PROVIDER: "martllm", MARTLLM_API_KEY: "martllm-test-key" });
     const provider = getProvider();
     expect(provider).toBeInstanceOf(MartLLMProvider);
-    expect(Reflect.get(provider, "model")).toBe("z-ai/glm-5.3");
-    expect(resolveActiveModelId()).toBe("z-ai/glm-5.3");
+    expect(Reflect.get(Reflect.get(provider, "client"), "baseURL")).toBe(MARTLLM_BASE_URL);
+    expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.martllm);
+    expect(PROVIDER_MODELS.martllm).toBe("z-ai/glm-5.3");
   });
 
-  it("honors LLMWIKI_MODEL", () => {
-    env.setEnv({ LLMWIKI_PROVIDER: "martllm", MARTLLM_API_KEY: "martllm-test-key", LLMWIKI_MODEL: "deepseek/deepseek-v4-flash" });
-    expect(Reflect.get(getProvider(), "model")).toBe("deepseek/deepseek-v4-flash");
+  it("honors LLMWIKI_MODEL for the client and the active model id", () => {
+    const override = "deepseek/deepseek-v4-flash";
+    env.setEnv({ LLMWIKI_PROVIDER: "martllm", MARTLLM_API_KEY: "martllm-test-key", LLMWIKI_MODEL: override });
+    expect([Reflect.get(getProvider(), "model"), resolveActiveModelId()]).toEqual([override, override]);
   });
 
   it.each([undefined, "", " "])("rejects an absent or blank MARTLLM_API_KEY: %j", (apiKey) => {
