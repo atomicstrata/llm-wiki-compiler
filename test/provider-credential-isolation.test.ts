@@ -18,6 +18,7 @@ const gateways = [
   ["nodecode", "NODECODE_API_KEY", "https://api.nodecode.ai/v1"],
   ["atlara", "ATLARA_API_KEY", "https://api.atlara.ai/v1"],
   ["hopscotch", "HOPSCOTCH_API_KEY", "https://api.hopscotchlabs.ai/v1"],
+  ["martllm", "MARTLLM_API_KEY", "https://api.martllm.com/v1"],
 ] as const;
 
 describe("OpenAI-compatible chat credential isolation", () => {

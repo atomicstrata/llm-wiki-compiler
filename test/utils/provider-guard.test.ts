@@ -107,6 +107,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("HOPSCOTCH_API_KEY");
   });
 
+  it("throws ProviderUnavailableError naming MARTLLM_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "martllm";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.MARTLLM_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "martllm");
+    expect(err.missing).toContain("MARTLLM_API_KEY");
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;
