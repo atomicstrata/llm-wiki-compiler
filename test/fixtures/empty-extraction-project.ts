@@ -20,7 +20,8 @@ import { compileAndReport } from "../../src/compiler/index.js";
 import { parseFrontmatter } from "../../src/utils/markdown.js";
 import type { WikiState } from "../../src/utils/types.js";
 import { useCompileProject, type CompileProjectCtx } from "./compile-project.js";
-import { installProviderDouble } from "./provider-double.js";
+import { AnthropicProvider } from "../../src/providers/anthropic.js";
+import { installProviderDouble, mocked } from "./provider-double.js";
 
 /** Genuine failure answers a model or provider can return; none is an explicit empty result. */
 export const FAILURES: Record<string, string> = {
@@ -107,4 +108,12 @@ export async function expectPlainSkipsForcedRuns(dir: string, calls: ProviderCal
   expect(calls.extractions).toEqual([]);
   expect(await compileAndReport(dir, { rebuildSources: [file] })).toMatchObject({ compiled: 1, errors: [] });
   expect(calls.extractions).toHaveLength(1);
+}
+
+/** Forbid every model call and drop the credential, so a dry run that reaches either fails loudly. */
+export function forbidModelAndCredential(): void {
+  for (const method of ["toolCall", "complete"] as const) {
+    mocked(AnthropicProvider.prototype[method]).mockImplementation(async () => { throw new Error("a dry run called the model"); });
+  }
+  delete process.env.ANTHROPIC_API_KEY;
 }

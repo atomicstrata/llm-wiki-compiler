@@ -12,13 +12,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { mocked } from "./fixtures/provider-double.js";
 import { compileDryRun } from "../src/compiler/compile-dry-run.js";
 import type { CompileDryRunPlanV1 } from "../src/compiler/dry-run-plan.js";
 import { compileAndReport } from "../src/compiler/index.js";
-import { AnthropicProvider } from "../src/providers/anthropic.js";
 import { createWikiCore } from "../src/sdk/core.js";
-import { stubProvider, useEmptyExtractionProject } from "./fixtures/empty-extraction-project.js";
+import { forbidModelAndCredential, stubProvider, useEmptyExtractionProject } from "./fixtures/empty-extraction-project.js";
 import { runCLI } from "./fixtures/run-cli.js";
 import { expectTreeUnchanged } from "./fixtures/tree-snapshot.js";
 import { plantPendingTwoTargetBatch, writeJournal } from "./trust/journal-fixture.js";
@@ -29,10 +27,7 @@ const { ctx } = useEmptyExtractionProject("dry-run-surfaces");
 async function compiledThenOffline(): Promise<void> {
   stubProvider();
   await compileAndReport(ctx.dir);
-  for (const method of ["toolCall", "complete"] as const) {
-    mocked(AnthropicProvider.prototype[method]).mockImplementation(async () => { throw new Error("a dry run called the model"); });
-  }
-  delete process.env.ANTHROPIC_API_KEY;
+  forbidModelAndCredential();
 }
 
 describe("dry run and the intent journal (no recovery)", () => {

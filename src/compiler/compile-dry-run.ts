@@ -39,7 +39,7 @@ import { prepareCompile, type CompilePreparation } from "./compile-phases.js";
 import { capped, finishPlan, journalVerdict, zeroDryRunCounts, type CompileDryRunPlanV1, type DryRunCountsV1 } from "./dry-run-plan.js";
 import { planSegmentedDryRun } from "./batch/dry-run.js";
 import { withConceptBudget } from "./concept-policy.js";
-import { withRunSystemPolicy } from "./prompt-modifiers.js";
+import { withRunNoPagesLimit, withRunSystemPolicy } from "./prompt-modifiers.js";
 import { checkedRebuildSources } from "./rebuild-sources.js";
 
 /** What a classic dry run touches. */
@@ -121,7 +121,8 @@ async function planDryRun(root: string, options: CompileOptions): Promise<Compil
   // A dry run must not plan options the real batch compile refuses; embeddings stay a reported verdict, not a throw.
   if (await compileStateSegmented(root)) assertSupportedBatchOptions(options);
   const checked = { ...options, rebuildSources };
-  return withRunSystemPolicy(options.systemPolicy, () => withConceptBudget(options.maxConceptsPerSource, async () => (await compileStateSegmented(root))
+  // The same run scopes the real compile establishes (compiler/index.ts), so the previewed modifier digest matches the run's.
+  return withRunSystemPolicy(options.systemPolicy, () => withRunNoPagesLimit(options.noPagesLimit, () => withConceptBudget(options.maxConceptsPerSource, async () => (await compileStateSegmented(root))
     ? planSegmentedDryRun(root, checked)
-    : planClassicDryRun(root, checked, rebuildSources)));
+    : planClassicDryRun(root, checked, rebuildSources))));
 }
