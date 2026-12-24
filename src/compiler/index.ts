@@ -56,7 +56,7 @@ import { verbose } from "../utils/output.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runExtractionPhases } from "./extraction-phase.js";
-import { withExtractionSnapshot } from "./extraction-snapshot.js";
+import { extractionSourceHash, withExtractionSnapshot } from "./extraction-snapshot.js";
 import {
   finalizeUnchangedCompile, seedThenFinalize, type UnchangedCompilePreparation,
 } from "./compile-finalize.js";
@@ -263,7 +263,6 @@ async function commitLivePageWrites(
  * A source whose concepts are all held records hash + empty concepts list.
  */
 async function persistExtractionStates(
-  access: CompileAccess,
   draft: CompileStateDraft,
   extractions: ExtractionResult[],
   writtenPages: MergedConcept[],
@@ -287,7 +286,7 @@ async function persistExtractionStates(
       if (retained.has(slug)) liveSlugs.add(slug);
     }
     await persistSourceStateFiltered(
-      draft, await access.hashSource(result.sourceFile), result.sourceFile, result.concepts, liveSlugs,
+      draft, extractionSourceHash(result.sourceContent), result.sourceFile, result.concepts, liveSlugs,
     );
     draft.setSource(result.sourceFile, withExtractionSnapshot(
       draft.read().sources[result.sourceFile], result, liveSlugsForSource.get(result.sourceFile),
@@ -431,7 +430,7 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   const retained = new Set(
     [...reconciliationSlugs, ...frozenSlugs].filter((slug) => !written.has(slug)),
   );
-  await persistExtractionStates(access, draft, extractions, generation.writtenPages, retained);
+  await persistExtractionStates(draft, extractions, generation.writtenPages, retained);
   const orphanCandidates = new Set([...reconciliationSlugs, ...frozenSlugs]);
   if (orphanCandidates.size > 0) {
     await steps.orphanFrozen(root, draft, orphanCandidates);

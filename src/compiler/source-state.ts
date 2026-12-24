@@ -15,6 +15,7 @@
  */
 
 import type { CompileAccess } from "./compile-access.js";
+import { extractionSourceHash } from "./extraction-snapshot.js";
 import { slugify } from "../utils/markdown.js";
 import type { ExtractionResult } from "./deps.js";
 import type { SourceState } from "../utils/types.js";
@@ -22,7 +23,7 @@ import type { SourceState } from "../utils/types.js";
 /**
  * Compute a per-source state snapshot keyed by source filename.
  *
- * Hashes every contributing source once so each candidate carries the
+ * Hashes the text each contributing source was extracted from (not the file as it is later on disk) so each candidate carries the
  * incremental-state payload required to mark its sources compiled on
  * approval. Sources with no extracted concepts are skipped — we only mark
  * sources compiled when extraction succeeded, mirroring the live path's
@@ -41,21 +42,21 @@ export async function buildExtractionSourceStates(
 
   for (const result of extractions) {
     if (result.concepts.length === 0) continue;
-    snapshot[result.sourceFile] = await buildEntry(access, result, compiledAt);
+    // Fails for a source that is gone or unreadable, so a proposal is never staged for it; the value is discarded.
+    await access.hashSource(result.sourceFile);
+    snapshot[result.sourceFile] = buildEntry(result, compiledAt);
   }
 
   return snapshot;
 }
 
 /** Build a single SourceState entry for one extraction result. */
-async function buildEntry(
-  access: CompileAccess,
-  result: ExtractionResult,
-  compiledAt: string,
-): Promise<SourceState> {
-  const hash = await access.hashSource(result.sourceFile);
+function buildEntry(result: ExtractionResult, compiledAt: string): SourceState {
+  // The hash of the text that was extracted. Hashing the file again here would
+  // record an edit saved during the model call against content built from the
+  // old text, and the next compile would skip the source as unchanged.
   return {
-    hash,
+    hash: extractionSourceHash(result.sourceContent),
     concepts: result.concepts.map((concept) => slugify(concept.concept)),
     compiledAt,
   };
