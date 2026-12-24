@@ -1,0 +1,125 @@
+/**
+ * Viewer-owned tokens the shared theme package deliberately does not define:
+ * graph colors, workflow gate colors, the contradicted/neutral status fills,
+ * and the graph names of the public vocabulary.
+ *
+ * Loaded after @atomicstrata/themes' maps and its llmwiki public adapter, so
+ * values here may read semantic and public names but never redefine one. The
+ * root block is the default every theme inherits (Nebula uses it unchanged
+ * apart from its own graph edges and backdrop); each theme block lists only
+ * what differs. Values only: no component or route selector belongs here.
+ */
+
+/* fallow-ignore-file unused-file */
+:root {
+  --status-danger-badge-soft: rgba(176, 0, 32, 0.10);
+  --status-contradicted: #6400b4;
+  --status-contradicted-soft: rgba(100, 0, 180, 0.10);
+  --status-neutral-soft: rgba(100, 100, 110, 0.12);
+  --gate-awaiting: #2a6df4;
+  --gate-approved: #16794b;
+  --gate-rejected: #b00020;
+  --graph-overlay-surface: #1f2937;
+  --graph-overlay-border: #374151;
+  --graph-overlay-panel: #111827;
+  --graph-overlay-text: #e2e8f0;
+  --graph-overlay-muted: #7a8fa6;
+  --graph-overlay-subtle: #4a5568;
+  --graph-canvas: #ffffff;
+  --graph-node-concept-fill: #1c3e67;
+  --graph-node-concept-stroke: #1565c0;
+  --graph-node-entity-fill: #143f44;
+  --graph-node-entity-stroke: #00695c;
+  --graph-node-comparison-fill: #653724;
+  --graph-node-comparison-stroke: #e65100;
+  --graph-node-overview-fill: #1e3c2f;
+  --graph-node-overview-stroke: #1b5e20;
+  --graph-node-orphan-fill: #212121;
+  --graph-node-orphan-stroke: #424242;
+  --graph-node-missing-fill: #0f172a;
+  --graph-node-missing-stroke: #475569;
+  --graph-edge-default: #374151;
+  --graph-edge-relation: #2d5a3d;
+  --graph-edge-hot: #2563eb;
+  --graph-node-label: #1a202c;
+  --graph-elevation-color: #2563eb;
+  --graph-node-highlight-filter: none;
+  --graph-edge: var(--graph-edge-default);
+  --graph-edge-dangling: var(--danger-border);
+  --graph-bg-inner: var(--graph-canvas);
+  --graph-bg-outer: var(--canvas);
+}
+
+[data-theme="minimal"] {
+  --graph-edge-hot: #60a5fa;
+  --graph-node-label: #e2e8f0;
+  --graph-elevation-color: #60a5fa;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="minimal"] {
+    --status-contradicted: #b464ff;
+    --status-contradicted-soft: rgba(180, 100, 255, 0.14);
+    --gate-awaiting: #7eb1ff;
+    --gate-rejected: #ff8a8a;
+    --graph-canvas: #16181d;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="minimal"] {
+    --graph-node-label: #1a202c;
+  }
+}
+
+[data-theme="scientific-clay"] {
+  --status-danger-badge-soft: rgba(220, 38, 38, 0.14);
+  --status-contradicted: #9333ea;
+  --status-contradicted-soft: rgba(147, 51, 234, 0.12);
+  --status-neutral-soft: rgba(99, 95, 105, 0.12);
+  --gate-awaiting: #0ea5e9;
+  --gate-approved: #10b981;
+  --gate-rejected: #dc2626;
+  --graph-overlay-surface: #3b3445;
+  --graph-overlay-border: #6d6478;
+  --graph-overlay-panel: #292430;
+  --graph-overlay-text: #f8f5fb;
+  --graph-overlay-muted: #c7bdcf;
+  --graph-overlay-subtle: #8d8298;
+  --graph-canvas: #efebf5;
+  --graph-node-concept-fill: #7c3aed;
+  --graph-node-concept-stroke: #c4b5fd;
+  --graph-node-entity-fill: #0ea5e9;
+  --graph-node-entity-stroke: #bae6fd;
+  --graph-node-comparison-fill: #db2777;
+  --graph-node-comparison-stroke: #fbcfe8;
+  --graph-node-overview-fill: #10b981;
+  --graph-node-overview-stroke: #a7f3d0;
+  --graph-node-orphan-fill: #635f69;
+  --graph-node-orphan-stroke: #c7bdcf;
+  --graph-node-missing-fill: #332f3a;
+  --graph-node-missing-stroke: #8d8298;
+  --graph-edge-default: #8d8298;
+  --graph-edge-relation: #10b981;
+  --graph-edge-hot: #7c3aed;
+  --graph-node-label: #332f3a;
+  --graph-elevation-color: rgba(124, 58, 237, 0.36);
+  --graph-node-highlight-filter: url(#viewer-graph-node-elevation);
+}
+
+[data-theme="nebula-dark"],
+[data-theme="nebula-light"] {
+  --graph-edge: #2c2842;
+  --graph-edge-hot: #a78bfa;
+  --graph-edge-dangling: #4a2f34;
+  --graph-bg-inner: #131120;
+  --graph-bg-outer: #0d0c16;
+}
+
+[data-theme="nebula-light"] {
+  --graph-edge: #ded9ec;
+  --graph-edge-hot: #6d28d9;
+  --graph-edge-dangling: #eec6c6;
+  --graph-bg-inner: #fbfaff;
+  --graph-bg-outer: #faf9fe;
+}

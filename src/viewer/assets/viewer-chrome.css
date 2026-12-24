@@ -466,8 +466,16 @@
     border-right: none;
     border-bottom: 1px solid var(--border-soft);
   }
-  .app-header { position: static; padding: 16px; }
+  /* Unpinned here; `relative` (not `static`) so the search results below
+   * can anchor to the whole header. */
+  .app-header { position: relative; padding: 16px; }
   .content-grid { grid-template-columns: minmax(0, 1fr); }
+  /* The header's actions wrap here, so a results list hanging from the
+   * search field would cover the GitHub link and theme control on the row
+   * below it. Anchored to the header instead, it opens below every header
+   * control. */
+  .app-actions .sidebar-search { position: static; }
+  .search-results { top: calc(100% + 8px); left: 16px; right: 16px; width: auto; }
 }
 
 @media (max-width: 800px) {

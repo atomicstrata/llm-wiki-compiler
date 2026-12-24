@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
 - `WikiCore` and `Wiki` gain one more member, `compileDryRun`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the four members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected.
 
+### Viewer
+
+- The viewer's four themes, their fonts and the theme selector now come from
+  the `@atomicstrata/themes` package (pinned to 0.3.0, MIT-licensed), copied
+  into the served assets at build time. Saved theme choices, the default theme
+  and the migration of older light/dark preferences are unchanged.
+- Nebula Light and Nebula Dark now style workflow run pages with their own
+  colors; those pages previously fell back to the Minimal light palette.
+- Small status words (warnings, problems, "verified" labels) use darker,
+  readable inks. The change is visible in Nebula Light and on workflow run
+  pages; decorative borders, fills and large figures keep their accent colors.
+- Font files moved from `/assets/fonts/` to
+  `/assets/atomicstrata-themes/css/fonts/`.
+
+### Context
+
+- Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
+
 ## [1.7.0] - 2026-12-22
 
 Run llmwiki natively on Windows, and ingest web pages more safely by default.
