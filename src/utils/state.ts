@@ -141,13 +141,36 @@ export function applySourceState(
 }
 
 /**
+ * True for the entry a removed source leaves behind when it carried attestations:
+ * no compiler progress (empty hash, no concepts, never compiled) and only its
+ * `authored` map. It is not a source awaiting deletion, so detection skips it.
+ */
+export function isRetiredAuthored(entry: SourceState | undefined): boolean {
+  return entry !== undefined && entry.hash === "" && entry.compiledAt === "" && entry.concepts.length === 0
+    && Object.keys(entry.authored ?? {}).length > 0;
+}
+
+/**
  * Pure in-memory transform: remove a source entry from `state` (mutating it in
  * place) and return it. Shared by {@link removeSourceState} and the compile
  * draft for the same no-drift reason as {@link applySourceState}.
+ *
+ * Attestations outlive the source: an authored page stays protected from the
+ * compiler (and reads stale, its source being gone) after the last source it
+ * was attested against is removed, so an entry that carries `authored` is
+ * reduced to {@link isRetiredAuthored} instead of deleted.
  */
 export function removeSourceFrom(state: WikiState, sourceFile: string): WikiState {
-  delete state.sources[sourceFile];
+  const retired = retiredAuthoredEntry(state.sources[sourceFile]);
+  if (retired) state.sources[sourceFile] = retired;
+  else delete state.sources[sourceFile];
   return state;
+}
+
+/** What a removed source leaves behind: its attestations alone, or undefined when it had none. */
+export function retiredAuthoredEntry(entry: SourceState | undefined): SourceState | undefined {
+  const authored = entry?.authored;
+  return authored && Object.keys(authored).length > 0 ? { hash: "", concepts: [], compiledAt: "", authored } : undefined;
 }
 
 /**

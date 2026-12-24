@@ -45,8 +45,8 @@ Attesting the same page again replaces its attested sources exactly.
 | Status | When |
 |--------|------|
 | `fresh` | The page and every attested source are unchanged. |
-| `stale` | An attested source changed or is gone. |
-| `unverified` | The page text changed since it was attested, or one of its declared sources lost its attestation. Attest again. |
+| `stale` | An attested source changed or is gone, including a source removed with [`rm`](/cli/rm). |
+| `unverified` | The page text changed since it was attested, or its frontmatter declares a source that was never attested. Attest again. |
 
 [`llmwiki status`](/cli/status) and exports report these. `llmwiki refresh --stale` lists stale authored pages but never recompiles them: revise the page, then attest it again.
 
@@ -58,4 +58,12 @@ If a compile extracts a concept whose slug matches an attested authored page, th
 
 ## What it does not touch
 
-Attestations are stored apart from compiled page ownership in `.llmwiki/state.json`. `compile`, orphan pruning and [`rm`](/cli/rm) never rewrite or delete an authored page. Removing an attested source drops its attestation, so the page reads `unverified` until you attest it again.
+Attestations are stored apart from compiled page ownership in `.llmwiki/state.json`. `compile`, orphan pruning and [`rm`](/cli/rm) never rewrite or delete an authored page.
+
+## After a source is removed
+
+Removing an attested source with [`rm`](/cli/rm), or deleting its file and running `compile`, keeps its attestation. The page reads `stale` because an attested source is gone, and `refresh --stale` lists it. Nothing recompiles the page.
+
+The page's slug stays protected from the compiler even when no attested source is left. If you later add a source that extracts the same slug, `compile` skips that concept with a warning and leaves the page unchanged, so the compiler never takes it over.
+
+The protection follows the attestation, not the page file. If you delete the page by hand, its slug stays protected and the compiler will not write a page under it. Attesting a page again replaces its attestation and records the sources you name, which is how you bring a stale page back to `fresh` after you revise it.

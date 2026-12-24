@@ -12,6 +12,7 @@
 
 import { describe, it, expect } from "bun:test";
 import { existsSync } from "fs";
+import { rm } from "fs/promises";
 import path from "path";
 import { createWiki, AttestationRefusedError } from "../src/index.js";
 import { resolveStaleRefresh } from "../src/compiler/refresh-plan.js";
@@ -143,7 +144,7 @@ describe("attestPageSources", () => {
     expect(await refusal(owned)).toBe("page-compiler-owned");
   });
 
-  it("survives a compile write to the same source, and is never fresh once a source entry is removed", async () => {
+  it("survives a compile write to the same source, and stays attested but never fresh once a source is removed", async () => {
     const { fixture, pageText } = await authoredProject("coexist");
     const wiki = createWiki({ root: fixture.root });
     await wiki.attestPageSources({ page: SLUG, pageHash: sha256Hex(pageText), sources: refs() });
@@ -154,9 +155,10 @@ describe("attestPageSources", () => {
     await compiledEntryWithAttestation(fixture.root, compiled);
     expect((await exported(fixture.root)).freshnessStatus).toBe("fresh");
 
-    // What `rm` writes: the entry goes, and job.md's attestation alone must not read as fresh.
+    // What `rm` does: the file goes and the entry is reduced to its attestation, so the page reads stale.
+    await rm(path.join(fixture.root, "sources", "status.md"));
     await removeSourceState(fixture.root, "status.md");
-    expect((await exported(fixture.root)).freshnessStatus).toBe("unverified");
-    expect((await resolveStaleRefresh(fixture.root)).plan!.authoredStalePages).toEqual([]);
+    expect((await exported(fixture.root)).freshnessStatus).toBe("stale");
+    expect((await resolveStaleRefresh(fixture.root)).plan!.authoredStalePages).toEqual([SLUG]);
   });
 });

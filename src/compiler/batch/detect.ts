@@ -33,6 +33,7 @@ import { inheritPublished } from "./inherit.js";
 import { readSourceBounded } from "./sources.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
+import { isRetiredAuthored } from "../../utils/state.js";
 import { report } from "./report.js";
 
 /** A listing row. */
@@ -159,7 +160,9 @@ export async function runDetection(run: BatchRun, state: StateSnapshot, reads: L
   const selection = await loadSourceSelectionFrom(reads);
   for await (const file of state.sourcesInOrder()) {
     if ((await run.get(`f:${file}`)) !== undefined) continue;
-    await recordAuthored(run, await state.source(file));
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    if (isRetiredAuthored(entry)) continue;
     await detectedRow(run, seq++, { file, detected: "deleted", scoped: "deleted", ...(isSourceSelected(file, selection) ? {} : { reason: "deselected" as const }) });
     await report(run, { kind: "deleted", file });
   }
