@@ -546,14 +546,14 @@
     "approvedAdditions": []
   },
   "artifact": {
-    "note": "What a staged public tarball may contain beyond its built code. Approved package exports and bin maps are the public baseline's, read from baseline.json. This tree keeps the public baseline's viewer assets and theme build; the internal branch's bundled @atomicstrata/themes migration is intentionally not carried, so no third-party asset bundle is expected and none is allowed.",
+    "note": "What a staged public tarball may contain beyond its built code. Approved package exports and bin maps are the public baseline's, read from baseline.json. The viewer port bundles exactly @atomicstrata/themes 0.3.0 (the exact devDependency pin) under dist/viewer/assets/atomicstrata-themes/ in place of the baseline's vendored fonts and themes; this bundle is approved for that exact version only, and any other version or later non-MIT/OFL asset is not covered. The package's code and styles are MIT and its font files are SIL OFL 1.1; the viewer's existing D3 is separately ISC and sits outside the theme prefix.",
     "viewerAssetPrefix": "dist/viewer/assets/",
     "bundledThirdPartyAssets": [
       {
         "prefix": "dist/viewer/assets/atomicstrata-themes/",
         "package": "@atomicstrata/themes",
-        "allocation": "excluded-not-carried",
-        "reason": "the internal branch's themes migration is not part of this candidate; any file under this prefix in a tarball fails the artifact check"
+        "allocation": "approved",
+        "reason": "approved bundle of exactly @atomicstrata/themes 0.3.0 (code and styles MIT, font files SIL OFL 1.1; the existing viewer D3 is separately ISC outside this prefix); the exact pin and the notices are the approval, so a different version or a later non-MIT/OFL asset is not covered"
       }
     ],
     "releaseDocuments": {

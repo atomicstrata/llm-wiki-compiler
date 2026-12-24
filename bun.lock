@@ -28,12 +28,9 @@
         "zod": "^4.4.3",
       },
       "devDependencies": {
+        "@atomicstrata/themes": "0.3.0",
         "@aws-sdk/client-bedrock-runtime": "^3.1149.0",
         "@copilotkit/aimock": "^1.15.1",
-        "@fontsource/dm-sans": "5.2.6",
-        "@fontsource/jetbrains-mono": "^5.3.0",
-        "@fontsource/nunito": "5.2.7",
-        "@fontsource/space-grotesk": "^5.3.0",
         "@smithy/node-http-handler": "^4.12.1",
         "@types/bun": "^1.4.4",
         "@types/js-yaml": "^4.0.9",
@@ -124,6 +121,8 @@
     "@atomicstrata/llmwiki-core": ["@atomicstrata/llmwiki-core@workspace:packages/llmwiki-core"],
 
     "@atomicstrata/llmwiki-local-workflows": ["@atomicstrata/llmwiki-local-workflows@workspace:packages/llmwiki-local-workflows"],
+
+    "@atomicstrata/themes": ["@atomicstrata/themes@0.3.0", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"], "bin": { "atomicstrata-design-system": "dist/design-system/cli.js" } }, "sha512-q7RIo3Yd4N8fdzZB5Qs9Tq/EI86qEGjSkbKw4mWw2kz7p7i2aJYA8Q9hlX8scgtDg5qzAixahflEkcdLNoNGCA=="],
 
     "@aws-sdk/client-bedrock-runtime": ["@aws-sdk/client-bedrock-runtime@3.1149.0", "", { "dependencies": { "@aws-sdk/core": "^3.978.2", "@aws-sdk/credential-provider-node": "^3.972.85", "@aws-sdk/eventstream-handler-node": "^3.972.36", "@aws-sdk/middleware-eventstream": "^3.972.31", "@aws-sdk/middleware-websocket": "^3.972.55", "@aws-sdk/token-providers": "3.1149.0", "@aws-sdk/types": "^3.974.6", "@smithy/core": "^3.35.2", "@smithy/fetch-http-handler": "^5.8.0", "@smithy/node-http-handler": "^4.12.1", "@smithy/types": "^4.19.0", "tslib": "^2.6.2" } }, "sha512-FArzHL7gOVLDCuF9VeYNgzlR7l119+iIexadd8tRp+UZvEIGWzIt9rWvNnGxJsXK5Ga2MEdKCu9MvTn7q2vFHg=="],
 
@@ -256,14 +255,6 @@
     "@fallow-cli/win32-arm64-msvc": ["@fallow-cli/win32-arm64-msvc@2.82.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-rYQi69+yEvdHQE8BKRqmbfaOF9/nKPoEP121DxvMTSvljq7Flruomx0+AKQFbLbcHOd7OrmwedYlOJWkRED8TA=="],
 
     "@fallow-cli/win32-x64-msvc": ["@fallow-cli/win32-x64-msvc@2.82.0", "", { "os": "win32", "cpu": "x64" }, "sha512-zFTJIsu+XcJ82ZBdSR+uHc5/GDfEpYdU1nGmxAoys73tFELfDljKHSmcAgruBaVqerDbCvmksXzcO95YzMPbiA=="],
-
-    "@fontsource/dm-sans": ["@fontsource/dm-sans@5.2.6", "", {}, "sha512-3AmJcX93hqmevsC2ixNwHj3iO3sNY/YHBqGhg0MjIyfhk6aZLNv1s2HqJ6xf8yf1rXXK3yR56rzyA3O21htKkg=="],
-
-    "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.0", "", {}, "sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A=="],
-
-    "@fontsource/nunito": ["@fontsource/nunito@5.2.7", "", {}, "sha512-pmtBq0H9ex9nk+RtJYEJOD9pag393iHETnl/PVKleF4i06cd0ttngK5ZCTgYb5eOqR3Xdlrjtev8m7bmgYprew=="],
-
-    "@fontsource/space-grotesk": ["@fontsource/space-grotesk@5.3.0", "", {}, "sha512-ksnGizDPXIDuvqcTYTSrmZ+evx9sDlS8rp7+42BQ7wU+spt3twEoXfbJz672C+5CLg6VeUQwRy5RXshWb67LcQ=="],
 
     "@hono/node-server": ["@hono/node-server@1.19.14", "", { "peerDependencies": { "hono": "^4" } }, "sha512-GwtvgtXxnWsucXvbQXkRgqksiH2Qed37H9xHZocE5sA3N8O8O8/8FA3uclQXxXVzc9XBZuEOMK7+r02FmSpHtw=="],
 
