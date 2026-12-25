@@ -27,7 +27,7 @@ import {
   findWithdrawnConcepts,
   type ExtractionResult,
 } from "./deps.js";
-import { buildExtractionSourceStates } from "./source-state.js";
+import { buildExtractionSourceStates, requireHeldSourcesReadable, requireSourcesReadable } from "./source-state.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import { mergeExtractions } from "./extraction-merge.js";
@@ -222,10 +222,11 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   const merged = concepts.map((entry) => ({ ...entry, linkTargets }));
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
-  const shouldBuildSourceStates = options.review || !isPolicyOff(policy);
-  const sourceStates = shouldBuildSourceStates
-    ? await buildExtractionSourceStates(access, extractions)
-    : {};
+  const sourceStates = buildExtractionSourceStates(extractions);
+  // Refuse BEFORE any page is generated: generating a live page discards its pending proposal, which a later
+  // refusal would lose. Any page may be staged under review or a policy; a plain compile stages only held ones.
+  if (options.review || !isPolicyOff(policy)) await requireSourcesReadable(access, sourceStates);
+  else await requireHeldSourcesReadable(access, sourceStates, concepts);
   // Collect per-outcome errors and candidate info AFTER every page settles, then
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and
