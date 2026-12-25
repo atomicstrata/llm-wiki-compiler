@@ -28,7 +28,7 @@ import type { Page, PageRef, ListPagesOptions, ListPagesResult } from "../pages/
 import type { PageRecord } from "../pages/read.js";
 import type { SelectedPageRef, SearchWarning } from "../search/retrieval.js";
 import type { JsonExportDocument, ExportJsonOptions } from "../export/json-export.js";
-import type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
+import type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
 import type { AttestPageSourcesInput, AttestPageSourcesResult } from "../sources/attest.js";
 import type { OkfExportReport } from "../export/okf/run.js";
 import type { OkfImportReport } from "../import/run.js";
@@ -434,6 +434,12 @@ export interface WikiCore {
   listSources(options?: ListSourcesOptions): Promise<ListSourcesResult>;
   /** Fetch a single source record by its basename id (e.g. "note.md"); returns null if absent. Always includes body. No LLM required. */
   getSource(id: string): Promise<SourceRecord | null>;
+  /**
+   * Fetch the file a source was converted from, with that source, when it was
+   * ingested with `--keep-original`; returns null if absent or none was kept.
+   * Rejects when the kept copy is missing or has changed. No LLM required.
+   */
+  getSourceOriginal(id: string): Promise<SourceOriginal | null>;
   /** Delete the source file for the given id (the id is the `IngestResult.filename`, e.g. "note.md").
    *  Returns true if deleted, false if not found. The compiled page in `wiki/` is NOT removed
    *  immediately — reconciliation happens on the next `compile()`. No LLM required. */

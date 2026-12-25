@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Ingest
 
 - Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier.
+- Add `wiki.getSourceOriginal(id)` to the SDK: read the original file kept for a source, checked against its SHA-256.
 - Add `llmwiki ingest --keep-original`: keep an exact copy of a local file under `originals/`, named by its SHA-256 and recorded in the saved source. Earlier versions stay when the file changes, and removing the source removes its copies.
 
 ### Compile
@@ -66,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Sources
 
 - Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page. Removing an attested source keeps the attestation: the page reads stale and its slug stays protected from later compiles.
-- `WikiCore` and `Wiki` gain two more members, `compileDryRun` and `attestPageSources`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the five members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
+- `WikiCore` and `Wiki` gain three more members, `compileDryRun`, `attestPageSources` and `getSourceOriginal`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the six members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
 
 ## [1.7.0] - 2026-12-22
 
