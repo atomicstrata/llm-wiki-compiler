@@ -391,6 +391,10 @@ Review candidates require fresh approval after all pending targets are published
   Read a single source record by its basename (e.g. `"note.md"` - the `filename` field from `IngestResult`). Always includes body. Returns `null` if the source does not exist. No credentials required.
 </ParamField>
 
+<ParamField body="wiki.getSourceOriginal(id)" type="Promise<SourceOriginal | null>">
+  Read the file a source was converted from, when it was ingested with [`--keep-original`](/cli/ingest#keep-the-original-file). Returns `{ name, bytes, source }`, where `name` is the SHA-256 of the bytes plus the file extension and `source` is the matching source record from the same read. Returns `null` if the source does not exist or no original was kept, and rejects if the kept copy is missing or has changed. No credentials required.
+</ParamField>
+
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">
   Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
 </ParamField>
