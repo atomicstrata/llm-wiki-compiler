@@ -35,7 +35,7 @@ In an `.srt` file, a digit-only line is removed only as a cue number: at the sta
 
 ### Spreadsheets
 
-A workbook is read on your machine, without Excel, a network call, macros or calculation. Each visible sheet becomes a Markdown table headed by its column letters, and each line starts with its row number, so a value can be traced to its cell. A sheet with a few cells scattered over a large area becomes a list of addresses and values instead:
+A workbook is read on your machine, without Excel, a network call, macros or calculation. Each visible sheet becomes a Markdown table headed by its column letters, and each line starts with its row number, so a value can be traced to its cell. The saved source records `format: xlsx`, and [`llmwiki view`](/cli/view) names the sheet and rows of cited lines. A sheet with a few cells scattered over a large area becomes a list of addresses and values instead:
 
 ```markdown
 ## Sheet: Budget

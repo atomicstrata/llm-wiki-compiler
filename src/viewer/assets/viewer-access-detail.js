@@ -4,6 +4,7 @@
  */
 import { el, displayLabel, technicalDetails } from "./viewer-dom.js";
 import { pdfPagesOf } from "./viewer-pdf-pages.js";
+import { sheetRowsOf } from "./viewer-sheet-rows.js";
 
 const FILE_HEALTH_LABELS = Object.assign(Object.create(null), {
   ok: "Passed", missing: "Source file not found", unsupported: "This file type cannot be previewed",
@@ -41,17 +42,25 @@ export async function renderSourceDetail(main, route) {
 }
 
 /**
- * Show the text with the cited lines marked. Above it, name the PDF page they
- * came from when that is certain, and offer the original file when it was kept.
+ * Show the text with the cited lines marked. Above it, name the PDF page or the
+ * spreadsheet rows they came from when that is certain, and offer the original file when it was kept.
  */
 function appendSourceText(section, body, route, metadata, originalUrl) {
   const start = Number.isSafeInteger(route.start) && route.start > 0 ? route.start : undefined;
   const end = Number.isSafeInteger(route.end) && route.end >= start ? route.end : start;
   const lines = body.split("\n");
-  const pages = start === undefined ? undefined : pdfPagesOf(lines, metadata.sourceType, start, end);
-  if (pages) section.appendChild(el("p", "source-pages", pagesSentence(pages)));
+  const { pages, sentence } = start === undefined ? {} : placeOf(lines, metadata.sourceType, start, end);
+  if (sentence) section.appendChild(el("p", "source-pages", sentence));
   if (metadata.original) section.appendChild(originalEntry(metadata.original, originalUrl, pages));
   section.appendChild(numberedSource(lines, start, end));
+}
+
+/** Where the cited lines are in the original, as a sentence, with the page numbers when it is a PDF. */
+function placeOf(lines, sourceType, start, end) {
+  const pages = pdfPagesOf(lines, sourceType, start, end);
+  if (pages) return { pages, sentence: pagesSentence(pages) };
+  const sheets = sheetRowsOf(lines, start, end);
+  return sheets ? { sentence: sheetsSentence(sheets) } : {};
 }
 
 /** Link to the original: a PDF opens in a new tab at the cited page, any other file downloads. */
@@ -73,6 +82,14 @@ function originalEntry({ isPdf, present }, url, pages) {
 function pagesSentence({ first, last, total }) {
   const pages = first === last ? `page ${first}` : `pages ${first} to ${last}`;
   return `The marked lines come from ${pages} of ${total} in the PDF file.`;
+}
+
+/** Name the rows on one sheet, or only the sheets when the lines run over several. */
+function sheetsSentence(places) {
+  const [{ sheet, first, last }] = places;
+  if (places.length > 1) return `The marked lines come from the sheets “${sheet}” to “${places.at(-1).sheet}”.`;
+  const rows = first === undefined ? "" : first === last ? `row ${first} of ` : `rows ${first} to ${last} of `;
+  return `The marked lines come from ${rows}the sheet “${sheet}”.`;
 }
 
 /** Keep line numbers physical, including frontmatter; ignore invalid selection ranges. */

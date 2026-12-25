@@ -18,8 +18,9 @@ const MAX_EMPTY_PLACES = 1_000_000;
 /** A named, visible worksheet. */
 export interface NamedWorksheet { name: string; sheet: Worksheet }
 
-/** Keep a cell on one line and inside its column. */
-const inCell = (text: string): string => text.trim().replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, "<br>");
+/** Keep a text on one line and inside its column. */
+const escaped = (text: string): string => text.replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, "<br>");
+const inCell = (text: string): string => escaped(text.trim());
 
 const ascending = (values: Iterable<number>): number[] => [...new Set(values)].sort((a, b) => a - b);
 
@@ -83,7 +84,8 @@ export function renderSheets(sheets: NamedWorksheet[]): string[] {
   return sheets.map(({ name, sheet }) => {
     const { lines, empty } = content(sheet.cells, emptyPlaces);
     emptyPlaces -= empty;
-    return [`## Sheet: ${inCell(name)}`, ...sheetNotes(sheet), lines.join("\n")].join("\n\n");
+    // Outer spaces are kept: they can be all that tells two sheets apart.
+    return [`## Sheet: ${escaped(name)}`, ...sheetNotes(sheet), lines.join("\n")].join("\n\n");
   });
 }
 
