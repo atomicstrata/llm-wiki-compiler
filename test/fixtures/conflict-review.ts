@@ -108,7 +108,6 @@ export async function editSource(project: ConflictProject, key: SourceKey, text:
   await writeFile(path.join(project.ctx.dir, "sources", project.files[key]), text);
 }
 
-
 /** Script for the live write-up that the notebook proposal will dispute. */
 export const WRONG_SCRIPT: ScriptedConcept = { concept: REVIEW_TITLE, claimText: WRONG_CLAIM };
 /** Script for the notebook concept that disputes it. */

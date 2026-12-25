@@ -17,9 +17,12 @@ export const BETA = "---\ntitle: Beta\n---\nBeta relates to Alpha here.\n";
 export async function stageDisputingAlphaAndBetaUpdate(root: string): Promise<Record<string, string>> {
   await writeFile(conceptPage(root, "beta"), BETA);
   stubProvider([{ concept: "Alpha", confidence: 0.9 }, { concept: "Beta", confidence: 0.9 }]);
-  const concepts = ["Alpha", "Beta"].map(concept => ({ concept, confidence: 0.9, summary: `${concept} summary.`, is_new: true }));
   const contradicted_by = [{ slug: "beta", reason: "Describes Beta differently." }];
-  concepts[0] = { ...concepts[0], contradicted_by } as typeof concepts[0];
+  const shared = { confidence: 0.9, is_new: true };
+  const concepts = [
+    { concept: "Alpha", summary: "Alpha summary.", ...shared, contradicted_by },
+    { concept: "Beta", summary: "Beta summary.", ...shared },
+  ];
   vi.spyOn(AnthropicProvider.prototype, "toolCall").mockResolvedValue(JSON.stringify({ concepts }));
   await compileAndReport(root, { review: true });
   return Object.fromEntries((await listCandidates(root)).map(c => [c.slug, c.id]));
