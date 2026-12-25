@@ -34,7 +34,7 @@ import { mergeExtractions } from "./extraction-merge.js";
 import { buildLinkTargets } from "./link-targets.js";
 import { runExtractionPhases } from "./extraction-phase.js";
 import { reusableSourceFiles } from "./extraction-snapshot.js";
-import { generateMergedPage } from "./review-pipeline.js";
+import { discardReplacedProposals, generateMergedPage } from "./review-pipeline.js";
 import { printChangesSummary, reportSchemaStatus, summarizeCompile } from "./compile-report.js";
 import { isPolicyOff } from "../review/policy.js";
 import type { ReviewPolicy } from "../review/policy.js";
@@ -223,8 +223,8 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
   const sourceStates = buildExtractionSourceStates(extractions);
-  // Refuse BEFORE any page is generated: generating a live page discards its pending proposal, which a later
-  // refusal would lose. Any page may be staged under review or a policy; a plain compile stages only held ones.
+  // Refuse BEFORE any page is generated: staging a page replaces its pending proposal, which a later refusal
+  // could not undo. Any page may be staged under review or a policy; a plain compile stages only held ones.
   if (options.review || !isPolicyOff(policy)) await requireSourcesReadable(access, sourceStates);
   else await requireHeldSourcesReadable(access, sourceStates, concepts);
   // Collect per-outcome errors and candidate info AFTER every page settles, then
@@ -251,7 +251,7 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // then derive writtenPages from what ACTUALLY committed (skipped pages folded
   // into errors), so finalizeWiki never resolves/embeds an uncommitted page.
   const { writtenPages, batchErrors } = await input.commitLive(outcomes);
-  errors.push(...batchErrors);
+  errors.push(...batchErrors, ...await discardReplacedProposals(access, writtenPages));
   return { pages, writtenPages, errors, candidates, review, seedSlugs: [] };
 }
 
