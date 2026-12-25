@@ -392,6 +392,10 @@ Review candidates require fresh approval after all pending targets are published
   Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
 </ParamField>
 
+<ParamField body="wiki.attestPageSources(input)" type="Promise<AttestPageSourcesResult>">
+  Register that an authored `wiki/concepts/` page you wrote yourself was written from exact source versions, so it takes part in source freshness. `input` is `{ page, pageHash, sources: [{ file, hash }], attestedBy? }` with lowercase SHA-256 hex hashes. A missing or mismatched page, source or hash refuses the whole registration with an `AttestationRefusedError` (see its `reason`) and writes nothing. It is a caller declaration, not a certification. See [`llmwiki attest`](/cli/attest). No credentials required.
+</ParamField>
+
 ### Status and quality
 
 <ParamField body="wiki.status()" type="Promise<WikiStatus>">

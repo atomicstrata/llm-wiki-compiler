@@ -124,7 +124,19 @@ export function isValidSourceEntry(entry: unknown): boolean {
   if (typeof entry.hash !== "string" || typeof entry.compiledAt !== "string") return false;
   if (!isSafeSlugArray(entry.concepts)) return false; // slugs path-join into orphan writes
   if ("entities" in entry && !isStringArray(entry.entities)) return false;
+  if ("authored" in entry && !isValidAuthoredMap(entry.authored)) return false;
   return true;
+}
+
+/** True when `value` is a slug-keyed map of well-formed attestations. */
+function isValidAuthoredMap(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value).every(([slug, attestation]) =>
+    isSafeFilenameComponent(slug) && // slugs path-join into the page hash read
+    isPlainObject(attestation) &&
+    typeof attestation.pageHash === "string" &&
+    typeof attestation.sourceHash === "string" &&
+    typeof attestation.attestedAt === "string");
 }
 
 /** True when every optional top-level frozen list, if present, is a string array. */
