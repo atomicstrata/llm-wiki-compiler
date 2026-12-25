@@ -49,7 +49,6 @@ function runPhase(provider: GatedProvider, concepts: string[], concurrency: numb
   const events: string[] = [];
   const access = memoryCompileProject(held, {
     emitCandidate: async (draft) => ({ ...draft, id: draft.slug, generatedAt: "fixed" }) as ReviewCandidate,
-    hasUnresolvedEdit: async () => false,
     discardCandidatesForSlug: async (slug) => { if (slug === failSlug) throw undefined; events.push(`finished ${slug}`); },
   });
   const commitLive = vi.fn<CommitLiveWrites>(async (outcomes) => ({

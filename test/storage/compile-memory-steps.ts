@@ -144,6 +144,8 @@ export function memoryCompileProject(held: Held, hooks: MemoryCompileHooks): Com
   return localCompileAccess(memoryStores(held).reads, {
     readState: async () => ({ version: 1, indexHash: "", sources: {} }),
     pendingSourceStates: async () => new Map(),
+    // A memory project keeps no proposal queue, so no edit is ever unresolved.
+    hasUnresolvedEdit: async () => false,
     ...hooks,
   });
 }

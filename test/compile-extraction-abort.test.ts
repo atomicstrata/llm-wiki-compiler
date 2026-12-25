@@ -39,7 +39,6 @@ function runCompile(provider: GatedProvider, concurrency: number) {
   const access = memoryCompileProject(held, {
     emitCandidate: async (draft) => { drafts.push(draft); return { ...draft, id: draft.slug, generatedAt: "fixed" } as ReviewCandidate; },
     discardCandidatesForSlug: async () => {},
-    hasUnresolvedEdit: async () => false,
   });
   const events: string[] = [];
   const run = withProvider(provider, () => withQuiet(() => runReviewProposal(access, { review: true, concurrency })));

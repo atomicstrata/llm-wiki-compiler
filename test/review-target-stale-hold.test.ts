@@ -67,6 +67,15 @@ async function reject(id: string): Promise<void> {
   try { await reviewRejectCommand(id); } finally { process.chdir(cwd); }
 }
 
+/** Back on a confident extraction, another source change and a plain compile still leave the edit held. */
+async function secondPlainRegenerationStaysHeld(id: string): Promise<void> {
+  vi.restoreAllMocks();
+  stubProvider([{ concept: "Alpha", confidence: 0.9 }]);
+  await changeSource("Second change.");
+  await compileAndReport(ctx.dir, PLAIN);
+  await expectStillHeld(id);
+}
+
 describe("the hold lasts until the person approves or rejects", () => {
   it("survives two consecutive plain regenerations", async () => {
     const id = await staleProposal();
@@ -91,11 +100,7 @@ describe("the hold lasts until the person approves or rejects", () => {
     const forced = await readCandidate(ctx.dir, id);
     expect(forced?.reviewMode).toBe("forced");
     expect(forced?.body).toContain(FORCED_BODY);
-    vi.restoreAllMocks();
-    stubProvider([{ concept: "Alpha", confidence: 0.9 }]);
-    await changeSource("Second change.");
-    await compileAndReport(ctx.dir, PLAIN);
-    await expectStillHeld(id);
+    await secondPlainRegenerationStaysHeld(id);
   });
 
   it("survives a policy hold in between", async () => {
@@ -111,11 +116,7 @@ describe("the hold lasts until the person approves or rejects", () => {
     const held = await readCandidate(ctx.dir, id);
     expect(held?.reviewMode).toBe("policy");
     expect(held?.heldReasons?.map(r => r.code)).toContain("low-confidence");
-    vi.restoreAllMocks();
-    stubProvider([{ concept: "Alpha", confidence: 0.9 }]);
-    await changeSource("Second change.");
-    await compileAndReport(ctx.dir, PLAIN);
-    await expectStillHeld(id);
+    await secondPlainRegenerationStaysHeld(id);
   });
 
   it.each(["approve", "reject"] as const)("ends with %s: the next plain compile publishes as today", async resolution => {
