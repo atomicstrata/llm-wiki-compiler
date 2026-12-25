@@ -32,11 +32,15 @@ async function ingest(name: string, bytes: Uint8Array | string, keepOriginal = t
   await ingestSource(root, file, [], { keepOriginal });
 }
 
-/** Serve the project and return a fetch for one source's routes. */
+/** Serve the project and return a fetch for one source's routes; a request for the original names the current version, as the page does. */
 async function serve(id: string, host = "127.0.0.1"): Promise<(rest?: string) => Promise<Response>> {
   server = await startViewerServer(await buildViewerSnapshot(root), { host, port: 0 });
   const base = `http://127.0.0.1:${server.port}/api/source/${encodeURIComponent(id)}`;
-  return (rest = "") => fetch(`${base}${rest}`);
+  return async (rest = "") => {
+    if (rest !== "/original") return fetch(`${base}${rest}`);
+    const revision = (await fetch(base)).headers.get("X-Source-Revision");
+    return fetch(`${base}${rest}?revision=${revision}`);
+  };
 }
 
 /** The one copy kept for a source. */
