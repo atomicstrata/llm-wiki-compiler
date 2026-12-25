@@ -154,6 +154,7 @@ The strict page search needs every word of the prompt on one page, so a plain qu
 - A question that uses words your wiki lacks (for example an exact phrase from a source) can still return an empty pack.
 - A term found on no page counts double against every page, and a minimum coverage keeps pages that share one common word out. Both are development heuristics, not guarantees: an unrelated question can occasionally return a page, flagged as partial.
 - With embeddings on, the fallback runs only when semantic search also found no page. A pack that semantic or strict search filled is unchanged.
+- The fallback reads only the first 2,000 characters of the prompt and at most 24 distinct content terms from them, so a detail late in a long prompt may be ignored. Strict search uses only the first 200 characters; semantic search receives the whole prompt.
 - The prompt is split on whitespace, so results for languages written without spaces are not guaranteed.
 - When the returned pages cite line ranges and `--include-sources` was not used, `suggestedActions` names `--include-sources` (MCP: `includeSources`). Source windows stay opt-in.
 
