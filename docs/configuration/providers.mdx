@@ -663,6 +663,40 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="TrustedRouter">
+
+The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1`. Model ids are `vendor/model`, such as `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5.5`, `openai/gpt-5.4` or `google/gemini-3.8-flash`. `GET https://api.trustedrouter.com/v1/models` lists the full catalogue without a key.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `trustedrouter` |
+| `TRUSTEDROUTER_API_KEY` | Yes | Your TrustedRouter API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `deepseek/deepseek-v4-flash`; must be a model that supports tool calls |
+
+**Setup**
+
+Embeddings are not wired up for TrustedRouter in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=trustedrouter
+export TRUSTEDROUTER_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+TrustedRouter embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep TrustedRouter for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=trustedrouter
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Dedicated extraction endpoint

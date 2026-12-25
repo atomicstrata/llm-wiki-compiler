@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Providers
+
+- **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
+  tool calls to TrustedRouter's OpenAI-compatible router using
+  `TRUSTEDROUTER_API_KEY`, with `deepseek/deepseek-v4-flash` as the default model.
+  `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
+  tool calls. The adapter handles chat and tool calls only; disable embedding
+  refreshes or choose a separate embedding provider.
+
 ### Query and links
 
 - Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
