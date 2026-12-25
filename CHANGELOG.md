@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Ingest
 
-- Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier.
+- Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
+- Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier, then compile, because line numbers change.
 - Add `wiki.getSourceOriginal(id)` to the SDK: read the original file kept for a source, checked against its SHA-256.
 - `llmwiki ingest` reads local spreadsheets (`.xlsx` and `.xlsm`), also through the SDK, `quickstart` and the MCP `ingest_source` tool. Each visible sheet becomes a table, or a list if its cells are widely scattered, with cell addresses, formatted values and formulas. It reads the file directly, with no model call, network access, macros or calculation: a formula shows the result last saved in the workbook, or says that none was saved. Hidden sheets, rows and columns, charts, images and comments are left out and named in the saved source and in a warning. `saxes`, already installed through `jsdom`, is now a direct dependency.
 - Add `llmwiki ingest --keep-original`: keep an exact copy of a local file under `originals/`, named by its SHA-256 and recorded in the saved source. Earlier versions stay when the file changes, and removing the source removes its copies.
