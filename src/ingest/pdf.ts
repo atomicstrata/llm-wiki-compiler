@@ -5,7 +5,8 @@
  * content via getText() and the document metadata via getInfo(). The title
  * comes from the PDF's Info dictionary when present, falling back to a
  * caller-supplied name (the filename for local files, the URL path for web
- * documents). Pages are joined into a single markdown body.
+ * documents). Pages are joined into a single markdown body, and words split by a
+ * hyphen at a line end are put back together.
  *
  * The byte-level extractor is shared by local `.pdf` ingestion and by web
  * ingestion of URLs that serve a PDF, so both paths parse identically and both
@@ -18,6 +19,7 @@
  */
 
 import { readFile } from "fs/promises";
+import { joinLineEndHyphens } from "./line-end-hyphens.js";
 import { titleFromFilename, type IngestedSource } from "./shared.js";
 
 /** The header marker that identifies PDF data (`%PDF-` followed by the version). */
@@ -81,7 +83,7 @@ export async function extractPdf(data: Uint8Array, fallbackName: string): Promis
     const infoResult = await parser.getInfo();
 
     const title = resolveTitle(fallbackName, infoResult.info);
-    const content = textResult.text.trim();
+    const content = joinLineEndHyphens(textResult.text).trim();
     if (content.replace(PAGE_MARKER_LINES, "").trim().length === 0) {
       throw new Error(
         `PDF "${title}" has no extractable text layer (${textResult.total} page(s)); ` +

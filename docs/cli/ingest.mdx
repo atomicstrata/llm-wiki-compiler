@@ -25,7 +25,7 @@ Fetches `<url>` or reads `<file>` from disk, converts the content to Markdown, e
 | **Web page** | An `http://` or `https://` URL (not YouTube) whose response is HTML or other text or markup | Readable page text converted to Markdown, with relative links resolved against the final URL after redirects |
 | **PDF from a URL** | An `http://` or `https://` URL whose response is a PDF, by `application/pdf` media type or a `%PDF-` signature in the leading bytes, even when the server labels it differently | Text extracted by the same extractor as local PDFs |
 | **YouTube transcript** | YouTube URLs (`youtube.com`, `youtu.be`) | Auto-generated or manual transcript |
-| **PDF** | Local `.pdf` file | Text extracted from the PDF |
+| **PDF** | Local `.pdf` file | Text extracted from the PDF, with words split by a hyphen at a line end put back together. A hyphen that belongs to the word can occasionally be lost, so "prize-" / "winning" may become "prizewinning" |
 | **Image** | Local `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`, `.tif`, `.svg` | LLM-described image content |
 | **Transcript** | Local `.vtt`, `.srt`, or `.txt` files that contain speaker-tag or timestamp patterns | Transcript formatted as Markdown |
 | **Markdown / text** | Any other local file (`.md`, `.txt`, `.rst`, …) | File content verbatim |
