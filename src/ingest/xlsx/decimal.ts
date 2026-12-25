@@ -46,14 +46,12 @@ export function plainNumber(value: number): string {
 /** A number as the file stores it. */
 export interface StoredNumber {
   value: number;
-  /** All its digits, except those that are only a calculation's rounding error. */
+  /** Its text without a format: the 15 digits a spreadsheet shows, then the stored digits in brackets when they differ. */
   plain: string;
+  /** Every digit the file holds. */
+  exact: string;
 }
 
-/** A computed value has at most this many digits; more were written by hand or by another program. */
-const COMPUTED_DIGITS = 17;
-/** A computed value whose 15 digits end in at least two zeros differs from them only by rounding error. */
-const MAX_CLEAN_DIGITS = SIGNIFICANT_DIGITS - 2;
 /** Longer than any number written out in full; more is text, and checking its digits could take very long. */
 const MAX_NUMBER_LENGTH = 400;
 const DECIMAL = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
@@ -64,8 +62,9 @@ const significant = (text: string): string => text.replace(/e.*$/i, "").replace(
 /**
  * Read a stored number, or undefined when the text is not one.
  *
- * 0.1+0.2 is stored as 0.30000000000000004 and shown as 0.3, as spreadsheets
- * do. A whole number is never shortened: its last digits are part of it.
+ * 0.1+0.2 is stored as 0.30000000000000004 and shown as 0.3 in a spreadsheet.
+ * The file does not say whether such digits are rounding error or data, so both
+ * are given. A whole number, such as a long identifier, is simply written in full.
  */
 export function storedNumber(text: string): StoredNumber | undefined {
   if (text.length > MAX_NUMBER_LENGTH) return undefined;
@@ -73,8 +72,6 @@ export function storedNumber(text: string): StoredNumber | undefined {
   const value = Number(written);
   if (!DECIMAL.test(written) || !Number.isFinite(value)) return undefined;
   const shown = plainNumber(value);
-  const digits = significant(written);
-  const isRoundingError = !Number.isInteger(value) && digits.length <= COMPUTED_DIGITS && significant(shown).length <= MAX_CLEAN_DIGITS;
-  const isShort = digits.length <= SIGNIFICANT_DIGITS && (value !== 0 || digits === "");
-  return { value, plain: isShort || (value !== 0 && isRoundingError) ? shown : written };
+  if (significant(written) === significant(shown)) return { value, plain: shown, exact: shown };
+  return { value, plain: Number.isInteger(value) ? written : `${shown} [${written}]`, exact: written };
 }
