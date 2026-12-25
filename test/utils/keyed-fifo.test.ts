@@ -1,8 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import { acquireKeyedFifo } from "../../src/utils/keyed-fifo.js";
 
 const timeoutError = (): Error => new Error("queue stalled");
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("acquireKeyedFifo", () => {
   it("runs same-key entries in arrival order", async () => {
@@ -40,19 +39,21 @@ describe("acquireKeyedFifo", () => {
   });
 
   it("resets the no-progress bound whenever an entry completes", async () => {
-    const first = await acquireKeyedFifo("project", 100, timeoutError);
-    const second = acquireKeyedFifo("project", 50, timeoutError).then(async (release) => {
-      await delay(35);
-      release();
-      return 2;
-    });
-    const third = acquireKeyedFifo("project", 50, timeoutError).then((release) => {
-      release();
-      return 3;
-    });
+    jest.useFakeTimers();
+    try {
+      const first = await acquireKeyedFifo("project", 100, timeoutError);
+      const second = acquireKeyedFifo("project", 50, timeoutError);
+      const third = acquireKeyedFifo("project", 50, timeoutError).then((release) => { release(); return "ran"; }, (error: Error) => error.message);
 
-    await delay(35);
-    first();
-    await expect(Promise.all([second, third])).resolves.toEqual([2, 3]);
+      jest.advanceTimersByTime(35);
+      first();
+      const releaseSecond = await second;
+      // 70 ms after it queued, "third" is past its own 50 ms bound but only 35 ms after the last progress.
+      jest.advanceTimersByTime(35);
+      releaseSecond();
+      expect(await third).toBe("ran");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
