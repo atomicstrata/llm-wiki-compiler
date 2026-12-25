@@ -27,6 +27,21 @@ describe("access detail UI", () => {
       expect(main.querySelector(".source-pages")?.textContent).toBe(shown);
     }
   });
+  it.each([
+    ["a PDF at the cited page", { isPdf: true, present: true }, "Open the original PDF at page 2", "/api/source/report.md/original?revision=r1#page=2", "_blank"],
+    ["any other file as a download", { isPdf: false, present: true }, "Download the original file", "/api/source/report.md/original?revision=r1", ""],
+    ["nothing when the copy is gone", { isPdf: true, present: false }, "The original file was kept, but it is no longer in the project.", undefined, undefined],
+  ] as const)("offers %s", async (_case, original, text, href, target) => {
+    const body = "one\n-- 1 of 2 --\ntwo\n-- 2 of 2 --\n";
+    const headers = { "X-Source-Revision": "r1" };
+    stubGlobal("fetch", async (url: string) => url.endsWith("/content")
+      ? new Response(body, { headers }) : Response.json({ title: "Report", sourceType: "pdf", health: "ok", contentAccess: "available", original }, { headers }));
+    await renderSourceDetail(main, { filename: "report.md", start: 3, end: 3 });
+    const line = main.querySelector(".source-original");
+    expect(line?.textContent).toBe(text);
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe(href as string);
+    expect(line?.querySelector("a")?.target).toBe(target as string);
+  });
   it("does not request source bytes when metadata reports a nonloopback binding", async () => {
     const requests: string[] = [];
     stubGlobal("fetch", async (url: string) => {

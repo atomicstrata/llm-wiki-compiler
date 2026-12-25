@@ -20,7 +20,7 @@ export async function renderSourceDetail(main, route) {
   main.replaceChildren(section);
   const endpoint = `/api/source/${encodeURIComponent(route.filename)}`;
   try {
-    const metadata = await fetchMetadata(endpoint);
+    const { value: metadata, revision } = await fetchSource(endpoint, (response) => response.json());
     section.appendChild(el("h1", "page-title", metadata.title || route.filename));
     section.appendChild(el("p", "source-description", "Source text used by the wiki. This may be an imported text copy rather than the original document."));
     appendMetadata(section, metadata);
@@ -29,21 +29,44 @@ export async function renderSourceDetail(main, route) {
       section.appendChild(el("p", "source-access-note", "To preview files, run the viewer bound to localhost on the computer storing this project. Network-shared viewers show file details only."));
       return;
     }
-    const body = await fetchContent(`${endpoint}/content`);
-    appendSourceText(section, body, route, metadata.sourceType);
+    const content = await fetchSource(`${endpoint}/content`, (response) => response.text());
+    if (content.revision !== revision) {
+      section.appendChild(el("p", "source-access-error", "The source changed while this page was loading. Reload the page."));
+      return;
+    }
+    appendSourceText(section, content.value, route, metadata, `${endpoint}/original?revision=${revision}`);
   } catch {
     section.appendChild(el("p", "source-access-error", "Source content unavailable. The entry may have changed since this snapshot."));
   }
 }
 
-/** Show the text with the cited lines marked, and above it the PDF page they came from when that is certain. */
-function appendSourceText(section, body, route, sourceType) {
+/**
+ * Show the text with the cited lines marked. Above it, name the PDF page they
+ * came from when that is certain, and offer the original file when it was kept.
+ */
+function appendSourceText(section, body, route, metadata, originalUrl) {
   const start = Number.isSafeInteger(route.start) && route.start > 0 ? route.start : undefined;
   const end = Number.isSafeInteger(route.end) && route.end >= start ? route.end : start;
   const lines = body.split("\n");
-  const pages = start === undefined ? undefined : pdfPagesOf(lines, sourceType, start, end);
+  const pages = start === undefined ? undefined : pdfPagesOf(lines, metadata.sourceType, start, end);
   if (pages) section.appendChild(el("p", "source-pages", pagesSentence(pages)));
+  if (metadata.original) section.appendChild(originalEntry(metadata.original, originalUrl, pages));
   section.appendChild(numberedSource(lines, start, end));
+}
+
+/** Link to the original: a PDF opens in a new tab at the cited page, any other file downloads. */
+function originalEntry({ isPdf, present }, url, pages) {
+  const line = el("p", "source-original");
+  if (!present) {
+    line.textContent = "The original file was kept, but it is no longer in the project.";
+    return line;
+  }
+  const at = pages ? ` at page ${pages.first}` : "";
+  const link = el("a", undefined, isPdf ? `Open the original PDF${at}` : "Download the original file");
+  link.href = isPdf && pages ? `${url}#page=${pages.first}` : url;
+  if (isPdf) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  line.appendChild(link);
+  return line;
 }
 
 /** Name the position in the file, which can differ from a number printed on the page. */
@@ -151,6 +174,13 @@ function artifactControls(panel, ref) {
   const download = el("a", "artifact-download", "Download");
   download.href = `${endpoint}&download=1`;
   panel.append(button, download);
+}
+
+/** Fetch one part of a source, with the version of the source it came from. */
+async function fetchSource(url, read) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error("Source unavailable");
+  return { value: await read(response), revision: response.headers.get("X-Source-Revision") };
 }
 
 /** Fetch current metadata without retaining successful health in a browser cache. */

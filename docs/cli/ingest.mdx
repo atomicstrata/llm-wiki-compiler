@@ -51,7 +51,7 @@ Content longer than 100,000 characters is truncated. The saved file records `tru
 llmwiki ingest report.pdf --keep-original
 ```
 
-This keeps an exact copy of a local file in `originals/<source>/`, for example `originals/report.md/<sha256>.pdf`, so a reader can go back to what the text came from. The copy is never compiled. The saved source names it in its `original` frontmatter field.
+This keeps an exact copy of a local file in `originals/<source>/`, for example `originals/report.md/<sha256>.pdf`, so a reader can go back to what the text came from. The copy is never compiled. The saved source names it in its `original` frontmatter field, and [`llmwiki view`](/cli/view) links to it from the source's page.
 
 - The file name is the SHA-256 of the contents, so you can check a copy with `shasum -a 256`.
 - If the file changes and you ingest it again with the flag, both versions stay and `original` names the new one. Without the flag, the new source has no `original` field, and copies already kept stay.
