@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A source saved while its extraction was running is no longer lost. `compile` and `compile --review` now record the hash of the text that was extracted, instead of hashing the file again afterwards, so the next compile sees the edit as a change and recompiles it. Before, the new hash was recorded against content built from the old text, and the source was skipped as unchanged. A source deleted during extraction in a live compile now compiles from the text that was read, and the next compile treats it as deleted, instead of failing the run with a file-not-found error. A compile that stages proposals (`--review`, or a review policy that holds pages) still stops with that error and stages nothing, because review does not persist source state and the next run could not see the deletion.
+- A source saved while its extraction was running is no longer lost. `compile` and `compile --review` now record the hash of the text that was extracted, instead of using a later disk hash. The next compile therefore sees the edit as a change and recompiles it. Before, the new hash was recorded against content built from the old text, and the source was skipped as unchanged. A source deleted during extraction in a live compile now compiles from the text that was read, and the next compile treats it as deleted, instead of failing the run with a file-not-found error. A compile that stages proposals (`--review`, or a review policy that holds pages) still stops with that error and stages nothing, because review does not persist source state and the next run could not see the deletion.
 
 ## [1.7.0] - 2026-12-22
 

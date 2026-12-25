@@ -44,15 +44,20 @@ function mockExtractionEditing(during: string | null) {
   return toolCall;
 }
 
+/** The next compile must send the edited text to the model exactly once. */
+async function expectEditRecompiled(toolCall: ReturnType<typeof mockExtractionEditing>): Promise<void> {
+  toolCall.mockClear();
+  await compileAndReport(ctx.dir);
+  expect(toolCall).toHaveBeenCalledTimes(1);
+  expect(toolCall.mock.calls[0][0]).toContain("saved during extraction");
+}
+
 describe("source edited during extraction", () => {
   it("records the hash of the extracted text and recompiles the edit", async () => {
     const toolCall = mockExtractionEditing(EDITED);
     expect((await compileAndReport(ctx.dir)).errors).toEqual([]);
     expect((await readState(ctx.dir)).sources["sample.md"].hash).toBe(sha(ORIGINAL));
-    toolCall.mockClear();
-    await compileAndReport(ctx.dir);
-    expect(toolCall).toHaveBeenCalledTimes(1);
-    expect(toolCall.mock.calls[0][0]).toContain("saved during extraction");
+    await expectEditRecompiled(toolCall);
   });
 
   it("keeps the extracted-text hash in a review proposal and recompiles the edit after approval", async () => {
@@ -64,10 +69,7 @@ describe("source edited during extraction", () => {
     process.chdir(ctx.dir);
     try { await reviewApproveCommand(candidate.id); } finally { process.chdir(cwd); }
     expect((await readState(ctx.dir)).sources["sample.md"].hash).toBe(sha(ORIGINAL));
-    toolCall.mockClear();
-    await compileAndReport(ctx.dir);
-    expect(toolCall).toHaveBeenCalledTimes(1);
-    expect(toolCall.mock.calls[0][0]).toContain("saved during extraction");
+    await expectEditRecompiled(toolCall);
   });
 
   it("compiles a source deleted during extraction and treats it as deleted on the next run", async () => {
