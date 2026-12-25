@@ -203,6 +203,8 @@ export const EXPORT_DIR = "dist/exports";
 
 /** Directory names relative to the project root. */
 export const SOURCES_DIR = "sources";
+/** Exact copies of ingested files, kept on request and never compiled. */
+export const ORIGINALS_DIR = "originals";
 export const CONCEPTS_DIR = "wiki/concepts";
 export const QUERIES_DIR = "wiki/queries";
 

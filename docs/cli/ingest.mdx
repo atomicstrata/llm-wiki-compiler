@@ -45,6 +45,20 @@ A URL source's frontmatter keeps `source` as the URL you requested and adds a `r
 
 Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies.
 
+### Keep the original file
+
+```bash
+llmwiki ingest report.pdf --keep-original
+```
+
+This keeps an exact copy of a local file in `originals/<source>/`, for example `originals/report.md/<sha256>.pdf`, so a reader can go back to what the text came from. The copy is never compiled. The saved source names it in its `original` frontmatter field.
+
+- The file name is the SHA-256 of the contents, so you can check a copy with `shasum -a 256`.
+- If the file changes and you ingest it again with the flag, both versions stay and `original` names the new one. Without the flag, the new source has no `original` field, and copies already kept stay.
+- [`llmwiki rm`](/cli/rm) and the SDK's `deleteSource` remove every copy kept for the source. They leave any other file in that folder, including a copy that was edited, and `rm` says so. Deleting a file from `sources/` by hand removes no copies.
+- The copy is the whole file, including anything the conversion left out. Check before you commit `originals/` to a shared repository.
+- The flag works only with local files, not web addresses. `quickstart`, MCP and the SDK do not offer it.
+
 ### Flags
 
 Web pages and URL-served PDFs require HTTP or HTTPS without embedded credentials.
