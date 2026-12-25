@@ -52,8 +52,8 @@ describe("ingesting a spreadsheet", () => {
   });
 
   it("keeps every digit of a long number, also as a formula's saved result", async () => {
-    const text = await savedRows(`<row r="1">${numberCell("A1", "12345678901234567890")}${formula("B1", "A1", "<v>1234567890123456</v>")}${numberCell("C1", "1234567890123456", 1)}</row>`, { formats: [0, 1] });
-    expect(text).toContain("| 1 | 12345678901234567890 | 1234567890123456 (=A1) | 1234567890123460 [1234567890123456] |");
+    const text = await savedRows(`<row r="1">${numberCell("A1", "12345678901234567890")}${formula("B1", "A1", "<v>1234567890123456</v>")}${numberCell("C1", "1234567890123456", 1)}${formula("D1", "0.1+0.2", "<v>0.30000000000000004</v>")}</row>`, { formats: [0, 1] });
+    expect(text).toContain("| 1 | 12345678901234567890 | 1234567890123456 (=A1) | 1234567890123460 [1234567890123456] | 0.3 [0.30000000000000004] (=0.1+0.2) |");
   });
 
   it("keeps the minus sign of a saved result whose format hides it", async () => {

@@ -168,7 +168,7 @@ function pickSection(value: number, code: string): { section: string; shown: num
 export function formatNumber(stored: string, code: string, uses1904: boolean): string {
   const number = storedNumber(stored);
   if (!number) return stored;
-  const { value, plain } = number;
+  const { value, plain, exact } = number;
   if (code.length > MAX_CODE_LENGTH) return `${plain} [format too long]`;
   if (/^(?:general|@)?$/i.test(code)) return plain;
   if (sections(code).some((section) => CONDITION.test(section))) return `${plain} [format ${code}]`;
@@ -177,6 +177,6 @@ export function formatNumber(stored: string, code: string, uses1904: boolean): s
   const isDate = parts.some((part) => part.kind === "date" || part.kind === "elapsed");
   const result = isDate ? showDate(Number(plainNumber(value)), parts, uses1904) : showNumber(shown, parts, { sign, isNegative: value < 0 });
   if (result === undefined) return `${plain} [format ${code}]`;
-  const hasAllDigits = isDate || plain === plainNumber(value);
-  return result.exact && hasAllDigits ? result.text : `${result.text} [${plain}]`.trim();
+  const hasAllDigits = isDate || exact === plainNumber(value);
+  return result.exact && hasAllDigits ? result.text : `${result.text} [${exact}]`.trim();
 }
