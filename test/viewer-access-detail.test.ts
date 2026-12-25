@@ -17,6 +17,16 @@ describe("access detail UI", () => {
     expect(main.querySelector("script")).toBeNull();
     expect(main.textContent).toContain("1  ---");
   });
+  it("names the PDF page of the cited lines, and only for a PDF", async () => {
+    const body = "---\ntitle: Report\n---\n\nFirst page.\n\n-- 1 of 2 --\n\nSecond page.\n\n-- 2 of 2 --\n";
+    for (const [sourceType, shown] of [["pdf", "The marked lines come from page 2 of 2 in the PDF file."], ["file", undefined]] as const) {
+      stubGlobal("fetch", async (url: string) => url.endsWith("/content")
+        ? new Response(body) : Response.json({ title: "Report", sourceType, health: "ok", contentAccess: "available" }));
+      await renderSourceDetail(main, { filename: "report.md", start: 9, end: 9 });
+      expect(main.querySelector("mark")?.textContent).toBe("9  Second page.\n");
+      expect(main.querySelector(".source-pages")?.textContent).toBe(shown);
+    }
+  });
   it("does not request source bytes when metadata reports a nonloopback binding", async () => {
     const requests: string[] = [];
     stubGlobal("fetch", async (url: string) => {

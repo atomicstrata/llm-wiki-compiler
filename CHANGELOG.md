@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Viewer
 
+- Citation chips on concept, query and index pages are now links that open the
+  source text at the cited lines, as they already were on typed pages. Chips for
+  sources in subfolders are links too.
+- Opening the cited lines of a source that came from a PDF now also names the
+  page of the PDF they came from. It works for PDFs already ingested, unless
+  the text was cut off or its page lines were changed.
 - The viewer's four themes, their fonts and the theme selector now come from
   the `@atomicstrata/themes` package (pinned to 0.3.0, MIT-licensed), copied
   into the served assets at build time. Saved theme choices, the default theme
