@@ -5,12 +5,13 @@
  * through the real `ingestSource` and reads the saved file.
  */
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { ingestSource } from "../src/commands/ingest.js";
 import { withQuiet } from "../src/utils/output.js";
+import { columnName } from "../src/ingest/xlsx/cell-address.js";
 import { numberCell, textCell, workbookBytes, type WorkbookSpec } from "./fixtures/workbook.js";
 
 let root: string;
@@ -50,6 +51,16 @@ describe("ingesting a spreadsheet", () => {
     expect(text).toContain("Nothing was recalculated.");
   });
 
+  it("keeps every digit of a long number, also as a formula's saved result", async () => {
+    const text = await savedRows(`<row r="1">${numberCell("A1", "12345678901234567890")}${formula("B1", "A1", "<v>1234567890123456</v>")}${numberCell("C1", "1234567890123456", 1)}</row>`, { formats: [0, 1] });
+    expect(text).toContain("| 1 | 12345678901234567890 | 1234567890123456 (=A1) | 1234567890123460 [1234567890123456] |");
+  });
+
+  it("keeps the minus sign of a saved result whose format hides it", async () => {
+    const text = await savedRows(`<row r="1"><c r="A1" s="1"><f>B1-C1</f><v>-5</v></c></row>`, { formats: [0, "0;0"] });
+    expect(text).toContain("| 1 | 5 [-5] (=B1-C1) |");
+  });
+
   it("says when a formula has no saved result instead of showing a blank or a zero", async () => {
     const text = await savedRows(`<row r="1">${formula("A1", "B2+B3")}${formula("B1", "B2+B3", "<v/>")}${formula("C1", "B2-B2", "<v>0</v>")}<c r="D1" t="str"><f>IF(A1,"","")</f><v></v></c><c r="E1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="F1" t="str"><f>"_xlfn.a"</f></c></row>`);
     expect(text).toContain('| 1 | [no saved result] (=B2+B3) | [no saved result] (=B2+B3) | 0 (=B2-B2) | "" (=IF(A1,"","")) | #DIV/0! (=1/0) | [no saved result] (="_xlfn.a") |');
@@ -70,6 +81,19 @@ describe("ingesting a spreadsheet", () => {
   it("reads other value types, the 1904 calendar, and cells without addresses", async () => {
     const text = await savedRows('<row><c t="b"><v>1</v></c><c t="b"><v>true</v></c><c t="d"><v>2026-10-24</v></c><c s="1"><v>1</v></c></row>', { formats: [0, 14], settings: '<workbookPr date1904="1"/>' });
     expect(text).toContain("| 1 | TRUE | TRUE | 2026-10-24 | 1904-01-02 |");
+  });
+
+  it("lists the cells of a large sheet when a table would hold over a million empty places", async () => {
+    const width = 1100;
+    const column = (index: number): string => columnName(index + 1);
+    // One full first row, then one cell a row: few gaps for each cell, but over a million in all.
+    const wide = `<row r="1">${Array.from({ length: width }, (_, i) => numberCell(`${column(i)}1`, i)).join("")}</row>`;
+    const cells = 60;
+    const rest = Array.from({ length: 1000 }, (_, i) => `<row r="${i + 2}">${Array.from({ length: cells }, (_, j) => numberCell(`${column(j)}${i + 2}`, j)).join("")}</row>`).join("");
+    const { filename } = await ingestBytes(workbookBytes({ sheets: [{ name: "Data", rows: wide + rest }] }));
+    const text = await readFile(path.join(root, "sources", filename), "utf8");
+    expect(text).toContain("- A1: 0\n- B1: 1\n");
+    expect(text).not.toContain("| Row |");
   });
 
   it("lists scattered cells instead of writing a table that is nearly all gaps", async () => {
@@ -99,6 +123,27 @@ describe("what a spreadsheet source leaves out", () => {
     expect(text).toContain("| 1 | shown |");
   });
 
+  it("keeps the rows a workbook writes out when it hides all unused rows", async () => {
+    // As Excel saves it: `zeroHeight` hides the rows that are not written out; a hidden one that is says so itself.
+    const rows = `<row r="1">${textCell("A1", "shown")}</row><row r="2" hidden="1">${textCell("A2", "secret")}</row>`;
+    const text = await savedRows(rows, { sheets: [{ name: "Data", before: '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/>', rows }] });
+    expect(text).toContain("| 1 | shown |");
+    expect(text).not.toContain("secret");
+  });
+
+  it.each([" true ", "TRUE", "yes"])("treats a row marked hidden=%p as hidden", async (hidden) => {
+    const text = await savedRows(`<row r="1">${textCell("A1", "shown")}</row><row r="2" hidden="${hidden}">${textCell("A2", "secret")}</row>`);
+    expect(text).not.toContain("secret");
+    expect(text).toContain("Left out because they are hidden: row 2.");
+  });
+
+  it("leaves out rows and columns stored with no height or width", async () => {
+    const rows = `<row r="1">${textCell("A1", "shown")}${textCell("B1", "secret")}</row><row r="2" ht="0" customHeight="1">${textCell("A2", "secret")}</row>`;
+    const text = await saved({ sheets: [{ name: "Data", before: '<cols><col min="2" max="2" width="0" customWidth="1"/></cols>', rows }] });
+    expect(text).not.toContain("secret");
+    expect(text).toContain("Left out because they are hidden: row 2 and column B.");
+  });
+
   it("names charts, images and comments, and records merged cells", async () => {
     const extraParts = ["xl/charts/chart1.xml", "xl/charts/chart2.xml", "xl/media/image1.png", "xl/comments1.xml"].map((name) => ({ name, data: "x" }));
     const text = await saved({ extraParts, sheets: [{ name: "Data", rows: `<row r="1">${textCell("A1", "Title")}</row>`, after: '<mergeCells><mergeCell ref="A1:C1"/></mergeCells>' }, { name: "Graph", isChart: true }] });
@@ -113,6 +158,7 @@ describe("a spreadsheet that cannot be read", () => {
   const longText = `<t>${"x".repeat(32_767)}</t>`;
   const repeats = Array.from({ length: 3000 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="s"><v>0</v></c></row>`).join("");
   const good = workbookBytes({ sheets: [{ name: "Data", rows: `<row r="1">${textCell("A1", "x")}</row>` }] });
+  const secret = { name: "Pay", state: "hidden", rows: `<row r="1">${textCell("A1", "secret")}</row>` };
   const doctype = workbookBytes({ sheets: [{ name: "Data" }], extraParts: [] , settings: "<!DOCTYPE a>" });
   it.each([
     ["a cut-off file", good.subarray(0, good.length - 40), "truncated or damaged"],
@@ -124,10 +170,22 @@ describe("a spreadsheet that cannot be read", () => {
     ["the same cell twice", withRows('<row r="1"><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'), "cell A1 is stored twice"],
     ["a hidden column range without bounds", workbookBytes({ sheets: [{ name: "Data", before: '<cols><col max="2" hidden="1"/></cols>' }] }), "a hidden column range is not on the sheet"],
     ["a sheet whose part is missing from the list", workbookBytes({ sheets: [{ name: "Data", isUnlinked: true }] }), 'sheet "Data" is not linked to its cells'],
+    ["a visible sheet that leads to a hidden sheet's cells", workbookBytes({ sheets: [secret, { name: "Data", target: "worksheets/SHEET1.XML" }] }), 'sheet "Data" has the same cells part as another sheet'],
+    ["a hidden chart sheet that leads to a visible sheet's cells", workbookBytes({ sheets: [{ ...secret, state: "visible" }, { name: "Graph", state: "hidden", isChart: true, target: "worksheets/sheet1.xml" }] }), 'sheet "Graph" has the same cells part as another sheet'],
+    ["two links with one id", workbookBytes({ sheets: [secret, { name: "Data", link: "s1" }] }), 'two links share the id "s1"'],
+    ["a sheet entry that opens another entry's data", workbookBytes({ sheets: [secret, { name: "Data", rows: secret.rows, aliasOf: "xl/worksheets/sheet1.xml" }] }), "does not match its own header"],
+    ["a sheet whose columns have no width unless they say so", workbookBytes({ sheets: [{ name: "Data", before: '<sheetFormatPr defaultRowHeight="15" defaultColWidth="0"/>', rows: secret.rows }] }), "its rows or columns have no size by default"],
     ["text repeated until it is enormous", withRows(repeats, { sharedStrings: [longText] }), "over the limit of"],
     ["a workbook whose only content is hidden", workbookBytes({ sheets: [{ name: "Pay", state: "hidden", rows: `<row r="1">${textCell("A1", "x")}</row>` }] }), 'no visible cells with content \\(not included: hidden sheet "Pay"\\)'],
   ])("is refused with a reason and saves nothing: %s", async (_label, bytes, reason) => {
     await expect(ingestBytes(bytes)).rejects.toThrow(new RegExp(`Cannot read spreadsheet .*(?:${reason})`));
     expect(await readdir(root)).toEqual(["q3_budget.xlsx"]);
+  });
+
+  it("is refused when it is over the size limit, before it is read", async () => {
+    const file = path.join(root, "huge.xlsx");
+    await writeFile(file, "");
+    await truncate(file, 100 * 1024 * 1024 + 1);
+    await expect(ingestSource(root, file)).rejects.toThrow("at most 100 MiB");
   });
 });

@@ -6,12 +6,13 @@
  * currency symbols, thousands separators and dates come from the format code.
  * Only the common grammar is applied. A code outside it (fractions, scientific
  * layouts, conditions, digits split by text) is never approximated: the plain
- * number is shown with the code beside it. When a format rounds, or shows no
- * digits at all, the stored number follows in brackets, so nothing is lost.
+ * number is shown with the code beside it. When a format rounds, scales, hides
+ * the sign or shows no digits at all, the stored number follows in brackets, so
+ * nothing is lost.
  */
 
-import { dateText, elapsedText, type DateParts } from "./dates.js";
-import { plainNumber, roundDecimal } from "./decimal.js";
+import { dateText, elapsedText, isWholeSeconds, type DateParts } from "./dates.js";
+import { plainNumber, roundDecimal, storedNumber } from "./decimal.js";
 
 const DATE = "yyyy-mm-dd";
 const TIME = "h:mm:ss";
@@ -84,7 +85,8 @@ function showDigits(value: number, pattern: string, percents: number): Shown & {
   const fraction = rounded.fraction.slice(0, required) + kept;
   const integer = rounded.integer.padStart((whole.match(/0/g) ?? []).length, "0");
   const text = (whole.includes(",") ? grouped(integer) : integer) + (fraction ? `.${fraction}` : "");
-  return { text, exact: rounded.exact, zero: !/[1-9]/.test(rounded.integer + rounded.fraction) };
+  // `12` for 12,000 reads as twelve unless the thousands are named, which text in any language may or may not do.
+  return { text, exact: rounded.exact && (scaling === 0 || value === 0), zero: !/[1-9]/.test(rounded.integer + rounded.fraction) };
 }
 
 const NUMBER_KINDS: ReadonlySet<Token["kind"]> = new Set(["literal", "digits", "percent", "general"]);
@@ -106,13 +108,34 @@ function shownDigits(value: number, pattern: Token, percents: number): ReturnTyp
   return showDigits(value, pattern.text, percents);
 }
 
-/** Show a number through one section that has at most one digit pattern. */
-function showNumber(value: number, parts: Token[], sign: string): Shown | undefined {
+/**
+ * Whether the text around the digits leaves the number as it is stored: with its
+ * own sign and no further digits. A format may drop the minus (`0;0`), show one
+ * that is not stored (`-0`), or put a digit beside the number (`"1"0`).
+ */
+function isFaithful(before: string, after: string, isNegative: boolean): boolean {
+  if (/\d[.,]?$/.test(before) || /^[.,]?\d/.test(after)) return false;
+  if (!isNegative) return !/[-\u2212(]/.test(before) && !/^\s*[-\u2212]/.test(after);
+  const mark = /^[^\p{L}\d]*?([-\u2212(])/u.exec(before)?.[1];
+  return mark === "(" ? after.includes(")") : mark !== undefined;
+}
+
+/**
+ * Show a number through one section that has at most one digit pattern.
+ * @param value - The number without its sign.
+ * @param sign - The minus to add, when the section does not bring its own.
+ */
+function showNumber(value: number, parts: Token[], { sign, isNegative }: { sign: string; isNegative: boolean }): Shown | undefined {
   const pattern = digitPattern(parts);
   if (!pattern) return undefined;
   const digits = shownDigits(value, pattern, parts.filter((part) => part.kind === "percent").length);
-  const text = parts.map((part) => (part === pattern ? digits.text : part.text)).join("").trim();
-  return { text: `${digits.zero ? "" : sign}${text}`, exact: digits.exact && /\d/.test(digits.text) };
+  const at = parts.indexOf(pattern);
+  const joined = (some: Token[]): string => some.map((part) => part.text).join("");
+  const before = `${digits.zero ? "" : sign}${joined(parts.slice(0, Math.max(0, at))).trimStart()}`;
+  const after = joined(parts.slice(at + 1)).trimEnd();
+  // A percent sign in quotes does not multiply by 100, so `5%` stands for 5.
+  const hasPlainPercent = parts.some((part) => part.kind === "literal" && /[%\u2030]/.test(part.text));
+  return { text: `${before}${digits.text}${after}`.trim(), exact: digits.exact && digits.text !== "" && !hasPlainPercent && isFaithful(before, after, isNegative) };
 }
 
 /** Which parts of a date a code shows; `m` is minutes beside hours or seconds, months otherwise. */
@@ -124,9 +147,9 @@ function dateParts(parts: Token[]): DateParts {
 
 /** Show a value through a date or elapsed-time section. */
 function showDate(value: number, parts: Token[], uses1904: boolean): Shown | undefined {
-  if (parts.some((part) => part.kind === "elapsed")) return value < 0 ? undefined : { text: elapsedText(value), exact: true };
+  if (parts.some((part) => part.kind === "elapsed")) return value < 0 ? undefined : { text: elapsedText(value), exact: isWholeSeconds(value) };
   const text = dateText(value, uses1904, dateParts(parts));
-  return text === undefined ? undefined : { text, exact: true };
+  return text === undefined ? undefined : { text, exact: isWholeSeconds(value) };
 }
 
 /** The section that applies to `value`, the number it shows and any minus sign it needs. */
@@ -138,18 +161,22 @@ function pickSection(value: number, code: string): { section: string; shown: num
 }
 
 /**
- * The text for a stored number under its format code.
+ * The text for a stored number under its format code; text that is not a number is returned as it is.
+ * @param stored - The number as the file writes it.
  * @param uses1904 - Whether the workbook counts days from 1904.
  */
-export function formatNumber(value: number, code: string, uses1904: boolean): string {
-  const plain = plainNumber(value);
+export function formatNumber(stored: string, code: string, uses1904: boolean): string {
+  const number = storedNumber(stored);
+  if (!number) return stored;
+  const { value, plain } = number;
   if (code.length > MAX_CODE_LENGTH) return `${plain} [format too long]`;
   if (/^(?:general|@)?$/i.test(code)) return plain;
   if (sections(code).some((section) => CONDITION.test(section))) return `${plain} [format ${code}]`;
   const { section, shown, sign } = pickSection(value, code);
   const parts = tokens(section);
   const isDate = parts.some((part) => part.kind === "date" || part.kind === "elapsed");
-  const result = isDate ? showDate(Number(plain), parts, uses1904) : showNumber(shown, parts, sign);
+  const result = isDate ? showDate(Number(plainNumber(value)), parts, uses1904) : showNumber(shown, parts, { sign, isNegative: value < 0 });
   if (result === undefined) return `${plain} [format ${code}]`;
-  return result.exact ? result.text : `${result.text} [${plain}]`.trim();
+  const hasAllDigits = isDate || plain === plainNumber(value);
+  return result.exact && hasAllDigits ? result.text : `${result.text} [${plain}]`.trim();
 }

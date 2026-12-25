@@ -377,8 +377,7 @@ export interface IngestOptions {
 async function readBoundedFile(source: string): Promise<Buffer> {
   // Resolved first, because the file may be given through a link.
   const read = await readCappedNoFollowBuffer(await realpath(source), MAX_ORIGINAL_BYTES);
-  // The length is checked again because the file may have grown while it was read.
-  if (read.kind === "ok" && read.body.length <= MAX_ORIGINAL_BYTES) return read.body;
+  if (read.kind === "ok") return read.body;
   throw new Error(`Cannot keep "${source}": it must be a readable regular file of at most ${MAX_ORIGINAL_BYTES / BYTES_PER_MIB} MiB.`);
 }
 

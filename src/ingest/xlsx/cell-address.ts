@@ -25,9 +25,9 @@ export function columnName(column: number): string {
   return name;
 }
 
-/** `C` → `3`. */
+/** `C` or `c` → `3`. */
 function columnNumber(name: string): number {
-  return [...name].reduce((sum, letter) => sum * LETTERS + letter.charCodeAt(0) - CODE_BEFORE_A, 0);
+  return [...name.toUpperCase()].reduce((sum, letter) => sum * LETTERS + letter.charCodeAt(0) - CODE_BEFORE_A, 0);
 }
 
 /** `C12` → its position, or undefined when it is not a cell on a worksheet. */
@@ -50,8 +50,8 @@ const NOT_BEFORE_NAME = "(?![\\p{L}\\p{N}_.(!])";
 const REFERENCE = new RegExp(
   `"(?:[^"]|"")*"|'(?:[^']|'')*'|\\[[^\\]]*\\]` +
   `|${NOT_AFTER_NAME}[\\p{L}\\p{N}_.]+(?::[\\p{L}\\p{N}_.]+)?!` +
-  `|${NOT_AFTER_NAME}(?<cPin>\\$?)(?<c>[A-Z]{1,3})(?<rPin>\\$?)(?<r>\\d{1,7})${NOT_BEFORE_NAME}` +
-  `|${NOT_AFTER_NAME}(?<aPin>\\$?)(?<a>[A-Z]{1,3}):(?<bPin>\\$?)(?<b>[A-Z]{1,3})${NOT_BEFORE_NAME}` +
+  `|${NOT_AFTER_NAME}(?<cPin>\\$?)(?<c>[A-Za-z]{1,3})(?<rPin>\\$?)(?<r>[1-9]\\d{0,6})${NOT_BEFORE_NAME}` +
+  `|${NOT_AFTER_NAME}(?<aPin>\\$?)(?<a>[A-Za-z]{1,3}):(?<bPin>\\$?)(?<b>[A-Za-z]{1,3})${NOT_BEFORE_NAME}` +
   `|${NOT_AFTER_NAME}(?<xPin>\\$?)(?<x>\\d{1,7}):(?<yPin>\\$?)(?<y>\\d{1,7})${NOT_BEFORE_NAME}`,
   "gu",
 );
@@ -71,6 +71,9 @@ export function shiftFormula(formula: string, by: CellPosition): string {
   };
   return formula.replace(REFERENCE, (whole: string, ...rest: unknown[]) => {
     const g = rest.at(-1) as Record<string, string | undefined>;
+    // `ZIP1` looks like a cell but lies past the last column, so it is a name and stays.
+    const isOnSheet = [g.c, g.a, g.b].every((name) => name === undefined || columnNumber(name) <= MAX_COLUMN) && [g.r, g.x, g.y].every((text) => text === undefined || Number(text) <= MAX_ROW);
+    if (!isOnSheet) return whole;
     if (g.c !== undefined) return joined("", column(g.c, g.cPin!), row(g.r!, g.rPin!));
     if (g.a !== undefined) return joined(":", column(g.a, g.aPin!), column(g.b!, g.bPin!));
     if (g.x !== undefined) return joined(":", row(g.x, g.xPin!), row(g.y!, g.yPin!));

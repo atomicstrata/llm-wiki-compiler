@@ -15,6 +15,9 @@ import { PackageRefusal } from "../zip-directory.js";
 /** Attributes of one element by local name. */
 export type XmlAttributes = Readonly<Record<string, string>>;
 
+/** An XML true/false attribute; space around the value does not count. */
+export const isTrue = (value: string | undefined): boolean => value?.trim() === "1" || value?.trim() === "true";
+
 /** What a caller listens for. Names are local names. */
 export interface XmlHandlers {
   open?(name: string, attributes: XmlAttributes): void;

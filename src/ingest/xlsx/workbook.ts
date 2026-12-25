@@ -11,7 +11,7 @@
 import path from "node:path";
 import { PackageRefusal, readZipDirectory, readZipEntry, type ZipEntryInfo } from "../zip-directory.js";
 import { formatCode } from "./number-format.js";
-import { readXmlPart, type XmlHandlers } from "./xml.js";
+import { isTrue, readXmlPart, type XmlHandlers } from "./xml.js";
 
 /** One sheet as the workbook lists it. */
 export interface SheetEntry {
@@ -45,18 +45,21 @@ const UNREAD_PARTS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ["sheet with cell comments", /^xl\/(?:comments\/)?(?:comments|threadedcomments\/threadedcomment)\d*\.xml$/i],
 ];
 
+/** Part names differing only in case are the same part. */
+const partKey = (name: string): string => name.toLowerCase();
+
 /** The package's parts, read by name without regard to case (as part names are defined). */
 class PackageParts {
   private readonly entries: ReadonlyMap<string, ZipEntryInfo>;
 
   constructor(private readonly bytes: Uint8Array) {
-    this.entries = new Map(readZipDirectory(bytes).map((entry) => [entry.name.toLowerCase(), entry]));
+    this.entries = new Map(readZipDirectory(bytes).map((entry) => [partKey(entry.name), entry]));
   }
 
-  has(name: string): boolean { return this.entries.has(name.toLowerCase()); }
+  has(name: string): boolean { return this.entries.has(partKey(name)); }
 
   async read(name: string, handlers: XmlHandlers): Promise<void> {
-    const entry = this.entries.get(name.toLowerCase());
+    const entry = this.entries.get(partKey(name));
     if (!entry) throw new PackageRefusal(`the workbook refers to ${name}, which is not in the file`);
     await readXmlPart(name, readZipEntry(this.bytes, entry, Math.max(1, entry.uncompressedSize)), handlers);
   }
@@ -66,10 +69,14 @@ class PackageParts {
     const { dir, base } = path.posix.parse(part);
     const relationshipPart = path.posix.join(dir, "_rels", `${base}.rels`);
     const found: Relationship[] = [];
+    const ids = new Set<string>();
     if (!this.has(relationshipPart)) return found;
     await this.read(relationshipPart, {
       open: (name, { Id, Type, Target, TargetMode }) => {
-        if (name !== "Relationship" || TargetMode === "External" || !Id || !Type || !Target) return;
+        if (name !== "Relationship" || !Id) return;
+        if (ids.has(Id)) throw new PackageRefusal(`two links share the id "${Id}" in ${relationshipPart}`);
+        ids.add(Id);
+        if (TargetMode === "External" || !Type || !Target) return;
         found.push({ id: Id, type: Type.slice(Type.lastIndexOf("/") + 1), target: path.posix.resolve("/", dir, Target).slice(1) });
       },
     });
@@ -121,31 +128,34 @@ async function readStyleFormats(parts: PackageParts, part: string | undefined): 
   return ids.map((id) => formatCode(id, custom));
 }
 
-const isTrue = (value: string | undefined): boolean => value === "1" || value === "true";
-
 /**
  * The part that holds a sheet's cells, or undefined for a chart or macro sheet.
- * A sheet that leads nowhere, or to another sheet's cells, means a damaged file.
+ * A sheet that leads nowhere, or to another sheet's part, means a damaged file:
+ * a hidden sheet's cells could otherwise be read through a visible one.
+ * @param taken - Parts of the sheets before this one, in the form {@link PackageParts} looks them up.
  */
-function cellsPart(name: string, related: Relationship[], id: string | undefined, sheets: SheetEntry[]): string | undefined {
+function cellsPart(name: string, related: Relationship[], id: string | undefined, taken: Set<string>): string | undefined {
   const link = related.find((relationship) => relationship.id === id);
   if (!link) throw new PackageRefusal(`sheet "${name}" is not linked to its cells`);
-  if (link.type !== "worksheet") return undefined;
-  if (sheets.some(({ part }) => part === link.target)) throw new PackageRefusal(`sheet "${name}" has the same cells part as another sheet`);
-  return link.target;
+  const key = partKey(link.target);
+  if (taken.has(key)) throw new PackageRefusal(`sheet "${name}" has the same cells part as another sheet`);
+  taken.add(key);
+  return link.type === "worksheet" ? link.target : undefined;
 }
 
 /** The sheet list and workbook-wide settings. */
 async function readWorkbookPart(parts: PackageParts, part: string, related: Relationship[]) {
   const result = { sheets: [] as SheetEntry[], uses1904: false, recalculatesOnOpen: false };
+  const taken = new Set<string>();
   await parts.read(part, {
     open: (name, attributes) => {
       if (name === "workbookPr") result.uses1904 = isTrue(attributes.date1904);
       if (name === "calcPr") result.recalculatesOnOpen = isTrue(attributes.fullCalcOnLoad);
       if (name !== "sheet") return;
-      const isHidden = attributes.state === "hidden" || attributes.state === "veryHidden";
+      // Anything but "visible" hides it, so a value this reader does not know never shows a sheet.
+      const isHidden = (attributes.state?.trim() ?? "visible") !== "visible";
       const sheetName = attributes.name ?? "";
-      result.sheets.push({ name: sheetName, hidden: isHidden, part: cellsPart(sheetName, related, attributes.id, result.sheets) });
+      result.sheets.push({ name: sheetName, hidden: isHidden, part: cellsPart(sheetName, related, attributes.id, taken) });
     },
   });
   return result;

@@ -12,7 +12,7 @@ const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/rel
 const PACKAGE_RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 /** One sheet: `rows` is the XML inside `<sheetData>`; the others go before and after it. */
-export interface SheetSpec { name: string; rows?: string; before?: string; after?: string; state?: string; isChart?: boolean; isUnlinked?: boolean }
+export interface SheetSpec { name: string; rows?: string; before?: string; after?: string; state?: string; isChart?: boolean; isUnlinked?: boolean; /** The relationship target, when it is not this sheet's own part. */ target?: string; /** The relationship id, when it is not this sheet's own. */ link?: string; /** Point this part's ZIP entry at the data of another. */ aliasOf?: string }
 
 /** A workbook to build. */
 export interface WorkbookSpec {
@@ -40,15 +40,19 @@ function stylesXml(formats: (number | string)[]): string {
 
 /** The worksheet parts, one per sheet that has cells. */
 function sheetEntries(sheets: SheetSpec[]): ZipEntry[] {
-  return sheets.flatMap(({ rows = "", before = "", after = "", isChart }, i) =>
-    isChart ? [] : [{ name: `xl/worksheets/sheet${i + 1}.xml`, deflate: true, data: `<worksheet xmlns="${MAIN}">${before}<sheetData>${rows}</sheetData>${after}</worksheet>` }]);
+  return sheets.flatMap(({ rows = "", before = "", after = "", isChart, aliasOf }, i) =>
+    isChart ? [] : [{ name: `xl/worksheets/sheet${i + 1}.xml`, deflate: true, aliasOf, data: `<worksheet xmlns="${MAIN}">${before}<sheetData>${rows}</sheetData>${after}</worksheet>` }]);
 }
 
 /** The bytes of the workbook `spec` describes. */
 export function workbookBytes(spec: WorkbookSpec): Buffer {
   const { sheets, sharedStrings = [], formats = [0], settings = "", extraParts = [] } = spec;
   const list = sheets.map(({ name, state }, i) => `<sheet name="${escapeXml(name)}" sheetId="${i + 1}" r:id="s${i + 1}"${state ? ` state="${state}"` : ""}/>`).join("");
-  const links = sheets.map(({ isChart, isUnlinked }, i) => (isUnlinked ? "" : isChart ? relationship(`s${i + 1}`, "chartsheet", `chartsheets/sheet${i + 1}.xml`) : relationship(`s${i + 1}`, "worksheet", `worksheets/sheet${i + 1}.xml`)));
+  const links = sheets.map(({ isChart, isUnlinked, target, link }, i) => {
+    if (isUnlinked) return "";
+    const id = link ?? `s${i + 1}`;
+    return isChart ? relationship(id, "chartsheet", target ?? `chartsheets/sheet${i + 1}.xml`) : relationship(id, "worksheet", target ?? `worksheets/sheet${i + 1}.xml`);
+  });
   return zip([
     { name: "_rels/.rels", data: relationships([relationship("r1", "officeDocument", "xl/workbook.xml")]) },
     { name: "xl/workbook.xml", data: `<workbook xmlns="${MAIN}" xmlns:r="${RELATIONSHIPS}">${settings}<sheets>${list}</sheets></workbook>` },

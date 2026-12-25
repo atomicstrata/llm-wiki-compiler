@@ -46,7 +46,7 @@ A workbook is read on your machine, without Excel, a network call, macros or cal
 | 2 | Staff | $13,990 [13990.4] | 25.3% (=B2/B9) |
 ```
 
-- **Values** appear as the cell formats them. If the format hides digits, the stored number follows in square brackets. Dates are always written as `YYYY-MM-DD`. A number format llmwiki does not apply, such as a fraction, shows the plain number and the format code.
+- **Values** appear as the cell formats them. If the format hides digits or the minus sign, the stored number follows in square brackets. Long numbers keep every digit the file holds. Dates are always written as `YYYY-MM-DD`. A number format llmwiki does not apply, such as a fraction, shows the plain number and the format code.
 - **Formulas** follow the result last saved in the workbook, which may be out of date. A formula with no saved result shows `[no saved result]`, never a blank or a zero. Open and save the workbook in a spreadsheet app to store its results.
 - **Hidden sheets, rows and columns are left out**, as are charts, images and comments. The saved source and a warning name what was left out. Unhide anything you want included. A visible cell that uses hidden cells still shows its own result and formula, as it does in a spreadsheet app.
 - **Refused, with nothing saved:** password-protected workbooks, `.xls` files, workbooks whose visible sheets are damaged, and files over 100 MiB packed or unpacked, 50 million characters of cell text or 5 million cells in a sheet.
@@ -77,7 +77,7 @@ This keeps an exact copy of a local file in `originals/<source>/`, for example `
 - The file name is the SHA-256 of the contents, so you can check a copy with `shasum -a 256`.
 - If the file changes and you ingest it again with the flag, both versions stay and `original` names the new one. Without the flag, the new source has no `original` field, and copies already kept stay.
 - [`llmwiki rm`](/cli/rm) and the SDK's `deleteSource` remove every copy ingest made for the source. `.llmwiki-kept.json` in the same folder records which files those are. Any other file there stays, as does a copy that was edited, and `rm` says so. A copy is recorded only after it is written, so if ingest is interrupted in between, `rm` treats that copy as one of the other files and keeps it. Deleting a file from `sources/` by hand removes no copies, and nothing here removes copies in backups or version control.
-- The copy is the whole file, including anything the conversion left out. Each copy ingest makes is readable only by your user account, whatever the original allowed. If the same file is already in that folder, ingest uses it as it is and does not change its permissions. Committing or sharing `originals/` is a separate choice, so check it first.
+- The copy is the whole file, including anything the conversion left out, such as the hidden sheets, rows and columns of a spreadsheet and any macros. Each copy ingest makes is readable only by your user account, whatever the original allowed. If the same file is already in that folder, ingest uses it as it is and does not change its permissions. Committing or sharing `originals/` is a separate choice, so check it first.
 - The file must be a regular file of at most 100 MiB.
 - The flag works only with local files, not web addresses. `quickstart`, MCP and the SDK do not offer it, but the SDK can read a kept original with [`wiki.getSourceOriginal(id)`](/guides/sdk).
 

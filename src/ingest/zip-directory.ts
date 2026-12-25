@@ -5,10 +5,11 @@
  * archive alone, before any part is read, and refuses rather than guesses: a
  * missing or inconsistent end record (a truncated file), ZIP64, multi-disk archives,
  * encrypted entries, duplicate names (compared without case, as package part
- * names are), and a declared expanded total over the archive limit.
+ * names are), and a declared expanded total over the archive limit. Each
+ * entry's own header must agree with the directory and no two entries may share
+ * bytes, so two names can never lead to the same data.
  *
- * Entry data is read through the entry's own local header, bounds-checked
- * against the file, inflated with an output cap so a bomb stops at the cap
+ * Entry data is bounds-checked against the file, inflated with an output cap so a bomb stops at the cap
  * instead of after it, and checked against its stored
  * size and checksum. Nothing here writes or extracts to disk.
  */
@@ -48,7 +49,10 @@ export interface ZipEntryInfo {
   checksum: number;
   compressedSize: number;
   uncompressedSize: number;
+  /** Where the entry's own header starts. */
   localOffset: number;
+  /** Where its stored data starts, after that header. */
+  dataOffset: number;
 }
 
 const damaged = (): PackageRefusal => new PackageRefusal("truncated or damaged ZIP (the end of the archive is missing or inconsistent)");
@@ -89,6 +93,25 @@ function hasZip64Extra(view: DataView, start: number, length: number): boolean {
   return false;
 }
 
+/** Where an entry's data starts, once its own header agrees with the directory about its name and method. */
+function dataOffset(bytes: Uint8Array, view: DataView, entry: Omit<ZipEntryInfo, "dataOffset">): number {
+  const at = entry.localOffset;
+  if (at + LOCAL_HEADER_BYTES > view.byteLength || view.getUint32(at, true) !== LOCAL_SIGNATURE) throw damaged();
+  const nameEnd = at + LOCAL_HEADER_BYTES + view.getUint16(at + 26, true);
+  const localName = new TextDecoder().decode(bytes.subarray(at + LOCAL_HEADER_BYTES, nameEnd));
+  if (localName !== entry.name || view.getUint16(at + 8, true) !== entry.method) throw new PackageRefusal(`ZIP entry "${entry.name}" does not match its own header`);
+  return nameEnd + view.getUint16(at + 28, true);
+}
+
+/** Refuse entries that share bytes with each other or with the central directory. */
+function refuseOverlaps(entries: readonly ZipEntryInfo[], directoryOffset: number): void {
+  const inOrder = [...entries].sort((a, b) => a.localOffset - b.localOffset);
+  for (const [index, entry] of inOrder.entries()) {
+    const limit = inOrder[index + 1]?.localOffset ?? directoryOffset;
+    if (entry.dataOffset + entry.compressedSize > limit) throw new PackageRefusal(`ZIP entry "${entry.name}" overlaps other data in the archive`);
+  }
+}
+
 function readEntry(bytes: Uint8Array, view: DataView, at: number): { entry: ZipEntryInfo; next: number } {
   if (at + CENTRAL_HEADER_BYTES > view.byteLength || view.getUint32(at, true) !== CENTRAL_SIGNATURE) throw damaged();
   const nameLength = view.getUint16(at + 28, true);
@@ -102,13 +125,14 @@ function readEntry(bytes: Uint8Array, view: DataView, at: number): { entry: ZipE
   const uncompressedSize = view.getUint32(at + 24, true);
   const sizesAreMarkers = compressedSize === ZIP64_MARKER_32 || uncompressedSize === ZIP64_MARKER_32;
   if (sizesAreMarkers || hasZip64Extra(view, at + CENTRAL_HEADER_BYTES + nameLength, extraLength)) throw new PackageRefusal("ZIP64 archives are not supported");
-  return { entry: { name, method: view.getUint16(at + 10, true), checksum: view.getUint32(at + 16, true), compressedSize, uncompressedSize, localOffset: view.getUint32(at + 42, true) }, next };
+  const listed = { name, method: view.getUint16(at + 10, true), checksum: view.getUint32(at + 16, true), compressedSize, uncompressedSize, localOffset: view.getUint32(at + 42, true) };
+  return { entry: { ...listed, dataOffset: dataOffset(bytes, view, listed) }, next };
 }
 
 /**
  * Every entry of the archive, in directory order.
  *
- * @throws {PackageRefusal} For a truncated or damaged archive, ZIP64, multi-disk, an encrypted entry, a duplicate name or an over-limit declared total.
+ * @throws {PackageRefusal} For a truncated or damaged archive, ZIP64, multi-disk, an encrypted entry, a duplicate name, entries that overlap or do not match their own headers, or an over-limit declared total.
  */
 export function readZipDirectory(bytes: Uint8Array): ZipEntryInfo[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -125,6 +149,7 @@ export function readZipDirectory(bytes: Uint8Array): ZipEntryInfo[] {
     at = next;
   }
   if (at !== offset + size) throw damaged();
+  refuseOverlaps(entries, offset);
   const declared = entries.reduce((sum, entry) => sum + entry.uncompressedSize, 0);
   if (declared > MAX_DECLARED_PACKAGE_BYTES) {
     throw new PackageRefusal(`declared expanded size ${declared} bytes is over the ${MAX_DECLARED_PACKAGE_BYTES} byte limit`);
@@ -135,16 +160,10 @@ export function readZipDirectory(bytes: Uint8Array): ZipEntryInfo[] {
 /**
  * The bytes of one entry, never more than `cap`.
  *
- * @throws {PackageRefusal} When the entry's data is outside the file, uses an unsupported method, or expands past `cap`.
+ * @throws {PackageRefusal} When the entry's data is damaged, uses an unsupported method, or expands past `cap`.
  */
 export function readZipEntry(bytes: Uint8Array, entry: ZipEntryInfo, cap: number): Buffer {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const at = entry.localOffset;
-  if (at + LOCAL_HEADER_BYTES > view.byteLength || view.getUint32(at, true) !== LOCAL_SIGNATURE) throw damaged();
-  const start = at + LOCAL_HEADER_BYTES + view.getUint16(at + 26, true) + view.getUint16(at + 28, true);
-  const end = start + entry.compressedSize;
-  if (end > view.byteLength) throw damaged();
-  const data = Buffer.from(bytes.subarray(start, end));
+  const data = Buffer.from(bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize));
   const body = expand(data, entry, cap);
   if (body.length !== entry.uncompressedSize) throw new PackageRefusal(`${entry.name} is damaged (its size does not match)`);
   if (crc32(body) !== entry.checksum) throw new PackageRefusal(`${entry.name} is damaged (its checksum does not match)`);

@@ -26,6 +26,20 @@ export function elapsedText(days: number): string {
   return clock(Math.round(days * SECONDS_PER_DAY));
 }
 
+/** Slack for a day count typed or stored with few digits: a millisecond, and less for a short time. */
+const EXACT_WITHIN_SECONDS = 0.001;
+const EXACT_WITHIN_SHARE = 1e-6;
+
+/** Seconds since midnight as written. Rounding never carries a moment into the next day. */
+const writtenSeconds = (dayPart: number): number => Math.min(SECONDS_PER_DAY - 1, Math.round(dayPart * SECONDS_PER_DAY));
+
+/** Whether a day count is a whole number of seconds, so writing seconds loses nothing. */
+export function isWholeSeconds(days: number): boolean {
+  const dayPart = days - Math.floor(days);
+  const slack = Math.min(EXACT_WITHIN_SECONDS, days * SECONDS_PER_DAY * EXACT_WITHIN_SHARE);
+  return Math.abs(dayPart * SECONDS_PER_DAY - writtenSeconds(dayPart)) <= slack;
+}
+
 /** What a cell's layout shows of a date. */
 export interface DateParts { date: boolean; time: boolean }
 
@@ -37,8 +51,7 @@ export interface DateParts { date: boolean; time: boolean }
  */
 export function dateText(serial: number, uses1904: boolean, parts: DateParts): string | undefined {
   const day = Math.floor(serial);
-  // Rounding never carries a moment into the next day.
-  const seconds = Math.min(SECONDS_PER_DAY - 1, Math.round((serial - day) * SECONDS_PER_DAY));
+  const seconds = writtenSeconds(serial - day);
   if (serial < 0 || day > LAST_DAY || (!uses1904 && day === FAKE_LEAP_DAY)) return undefined;
   // Day 0 is a time alone, except in the 1904 calendar, where it is also a real day.
   if (day === 0 && (!uses1904 || !parts.date)) return seconds > 0 || !parts.date ? clock(seconds) : undefined;

@@ -16,6 +16,12 @@ export interface ZipEntry {
   encrypted?: boolean;
   /** Raw extra field bytes written to the central directory (for ZIP64 tests). */
   centralExtra?: Uint8Array;
+  /** Point the central directory at the entry of this name instead of at this one's own data. */
+  aliasOf?: string;
+  /** Raw extra field bytes written to this entry's own header. */
+  localExtra?: Uint8Array;
+  /** The header position the central directory gives, when it is not the real one. */
+  localOffset?: number;
 }
 
 interface EncodedEntry { name: Uint8Array; stored: Uint8Array; raw: Uint8Array; method: number; flags: number; extra: Uint8Array }
@@ -65,15 +71,20 @@ export interface ZipOptions { declaredSizes?: Record<string, number> }
 export function zip(entries: ZipEntry[], options: ZipOptions = {}): Buffer {
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
+  const offsets = new Map<string, number>();
   let offset = 0;
   for (const entry of entries) {
     const e = encode(entry);
-    parts.push(localHeader(e), e.name, e.stored);
-    const header = centralHeader(e, offset);
+    const localExtra = entry.localExtra ?? new Uint8Array(0);
+    const local = localHeader(e);
+    new DataView(local.buffer).setUint16(28, localExtra.length, true);
+    parts.push(local, e.name, localExtra, e.stored);
+    offsets.set(entry.name, offset);
+    const header = centralHeader(e, entry.localOffset ?? offsets.get(entry.aliasOf ?? entry.name)!);
     const declared = options.declaredSizes?.[entry.name];
     if (declared !== undefined) new DataView(header.buffer).setUint32(24, declared, true);
     central.push(header, e.name, e.extra);
-    offset += 30 + e.name.length + e.stored.length;
+    offset += 30 + e.name.length + localExtra.length + e.stored.length;
   }
   const directory = Buffer.concat(central);
   const end = new DataView(new ArrayBuffer(22));

@@ -28,6 +28,10 @@ describe("a formula shared one row down and two columns right", () => {
     ["LOG10(A1)+Rate_A1+Table1[A1]", "LOG10(C2)+Rate_A1+Table1[A1]"],
     ["[1]Sheet1!A1", "[1]Sheet1!C2"],
     ["SUM(Q1:Q2!A1)", "SUM(Q1:Q2!C2)"],
+    ["a1+$b$2+sum(c:d)", "C2+$B$2+sum(E:F)"],
+    ["log10(a1)+tax_a1+'q1 a1'!b2&\"a1\"", "log10(C2)+tax_a1+'q1 a1'!D3&\"a1\""],
+    ["a0+a1", "a0+C2"],
+    ["ZIP1+zip1+AB2000000", "ZIP1+zip1+AB2000000"],
   ])("%s becomes %s", (formula, moved) => {
     expect(shiftFormula(formula, { row: 1, column: 2 })).toBe(moved);
   });

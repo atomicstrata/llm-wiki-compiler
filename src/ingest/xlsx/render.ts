@@ -12,6 +12,8 @@ import type { SheetCell, Worksheet } from "./worksheet.js";
 
 /** A table may hold this many times more places than cells before a list is used. */
 const MAX_EMPTY_FACTOR = 20;
+/** Most empty places written in all of a workbook's tables; a table that needs more becomes a list. */
+const MAX_EMPTY_PLACES = 1_000_000;
 
 /** A named, visible worksheet. */
 export interface NamedWorksheet { name: string; sheet: Worksheet }
@@ -51,9 +53,9 @@ function list(rows: Map<number, SheetCell[]>): string[] {
   return inOrder.map((cell) => `- ${columnName(cell.column)}${cell.row}: ${inCell(cell.text)}`);
 }
 
-/** The visible cells as a table, or as a list when a table would be nearly all gaps. */
-function content(cells: SheetCell[]): string[] {
-  if (cells.length === 0) return ["This sheet has no visible content."];
+/** The visible cells as a table, or as a list when a table would be nearly all gaps or need more than `emptyPlaces`. */
+function content(cells: SheetCell[], emptyPlaces: number): { lines: string[]; empty: number } {
+  if (cells.length === 0) return { lines: ["This sheet has no visible content."], empty: 0 };
   const rows = new Map<number, SheetCell[]>();
   for (const cell of cells) {
     const row = rows.get(cell.row);
@@ -61,7 +63,9 @@ function content(cells: SheetCell[]): string[] {
     else rows.set(cell.row, [cell]);
   }
   const columns = ascending(cells.map((cell) => cell.column));
-  return rows.size * columns.length > cells.length * MAX_EMPTY_FACTOR ? list(rows) : table(rows, columns);
+  const places = rows.size * columns.length;
+  const empty = places - cells.length;
+  return places > cells.length * MAX_EMPTY_FACTOR || empty > emptyPlaces ? { lines: list(rows), empty: 0 } : { lines: table(rows, columns), empty };
 }
 
 /** What was left out of one sheet, or undefined. */
@@ -73,12 +77,21 @@ export function hiddenPlaces({ hiddenRows, hiddenColumns }: Worksheet): string |
   return places.length > 0 ? places.join(" and ") : undefined;
 }
 
-/** One sheet under its own heading. */
-export function renderSheet({ name, sheet }: NamedWorksheet): string {
+/** Each sheet under its own heading. */
+export function renderSheets(sheets: NamedWorksheet[]): string[] {
+  let emptyPlaces = MAX_EMPTY_PLACES;
+  return sheets.map(({ name, sheet }) => {
+    const { lines, empty } = content(sheet.cells, emptyPlaces);
+    emptyPlaces -= empty;
+    return [`## Sheet: ${inCell(name)}`, ...sheetNotes(sheet), lines.join("\n")].join("\n\n");
+  });
+}
+
+/** What a reader must know about one sheet before its cells. */
+function sheetNotes(sheet: Worksheet): string[] {
   const hidden = hiddenPlaces(sheet);
-  const notes = [
+  return [
     ...(sheet.merged.length > 0 ? [`Merged cells, with the content in the first cell of each: ${sheet.merged.join(", ")}.`] : []),
     ...(hidden ? [`Left out because they are hidden: ${hidden}.`] : []),
   ];
-  return [`## Sheet: ${inCell(name)}`, ...notes, content(sheet.cells).join("\n")].join("\n\n");
 }

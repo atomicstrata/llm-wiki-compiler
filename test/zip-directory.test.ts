@@ -29,6 +29,24 @@ describe("reading a ZIP package", () => {
     expect(() => readZipDirectory(bytes)).toThrow(reason);
   });
 
+  it("refuses an entry that leads to another entry's data", () => {
+    const bytes = zip([part, { ...part, name: "b.xml", aliasOf: "a.xml" }]);
+    expect(() => readZipDirectory(bytes)).toThrow('"b.xml" does not match its own header');
+  });
+
+  it("refuses an entry whose own header names another compression method", () => {
+    const bytes = zip([part]);
+    bytes.writeUInt16LE(8, 8);
+    expect(() => readZipDirectory(bytes)).toThrow("does not match its own header");
+  });
+
+  it("refuses an entry whose header is inside another entry", () => {
+    // Both names are right, and both data offsets are the first entry's: its extra field holds the second's header.
+    const inner = zip([{ ...part, name: "b.xml" }]).subarray(0, 35);
+    const bytes = zip([{ ...part, localExtra: inner }, { ...part, name: "b.xml", localOffset: 35 }]);
+    expect(() => readZipDirectory(bytes)).toThrow("overlaps");
+  });
+
   it("stops an entry that expands past its cap", () => {
     const bytes = zip([{ name: "a.xml", data: "x".repeat(CAP + 1), deflate: true }]);
     expect(() => readZipEntry(bytes, readZipDirectory(bytes)[0]!, CAP)).toThrow("expands past");

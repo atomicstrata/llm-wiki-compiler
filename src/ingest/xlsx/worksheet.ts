@@ -79,6 +79,7 @@ class WorksheetReader implements XmlHandlers {
     else if (name === "c") this.startCell(attributes);
     else if (name === "row") this.startRow(attributes);
     else if (name === "mergeCell" && attributes.ref) this.merged.push(attributes.ref);
+    else if (name === "sheetFormatPr") refuseUnsizedDefaults(attributes);
     else if (name === "col" && isHidden(attributes)) this.hideColumns(Number(attributes.min), Number(attributes.max));
   }
 
@@ -144,7 +145,17 @@ class WorksheetReader implements XmlHandlers {
   }
 }
 
-const isHidden = (attributes: XmlAttributes): boolean => attributes.hidden === "1" || attributes.hidden === "true";
+/**
+ * Whether a row or column cannot be seen: given no size, or marked with
+ * anything but false, so an unknown mark never shows it. A sheet that hides its unused rows (`zeroHeight`) needs no check here, because
+ * that covers only rows the file does not write out, and those hold no cells.
+ */
+const isHidden = ({ hidden = "0", ht, width }: XmlAttributes): boolean => !["0", "false"].includes(hidden.trim()) || Number(ht) === 0 || Number(width) === 0;
+
+/** A sheet whose rows or columns are invisible unless each gives a size is refused: this reader does not work out which those are. */
+function refuseUnsizedDefaults({ defaultRowHeight, defaultColWidth }: XmlAttributes): void {
+  if (Number(defaultRowHeight) === 0 || Number(defaultColWidth) === 0) throw new PackageRefusal("its rows or columns have no size by default");
+}
 
 /** Writes out formulas, including those stored once and shared by many cells. */
 class Formulas {
@@ -175,9 +186,8 @@ class Formulas {
 function valueText(cell: StoredCell, workbook: Workbook): string {
   if (cell.type === "s") return workbook.sharedStrings[Number(cell.value)] ?? "[missing text]";
   if (cell.type === "b") return cell.value === "1" || cell.value === "true" ? "TRUE" : "FALSE";
-  const number = Number(cell.value);
-  if (cell.type !== "n" || !Number.isFinite(number)) return cell.value;
-  return formatNumber(number, workbook.styleFormats[cell.style] ?? "General", workbook.uses1904);
+  if (cell.type !== "n") return cell.value;
+  return formatNumber(cell.value, workbook.styleFormats[cell.style] ?? "General", workbook.uses1904);
 }
 
 /** A cell's full text: its value and, for a formula, the formula in brackets. Empty when it holds nothing. */

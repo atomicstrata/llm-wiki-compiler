@@ -10,10 +10,11 @@
  * an omission is never silent.
  */
 
-import { readFile, stat } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
+import { readCappedNoFollowBuffer } from "../utils/confined-read.js";
 import * as output from "../utils/output.js";
 import { titleFromFilename, type IngestedSource } from "./shared.js";
-import { hiddenPlaces, plural, renderSheet, type NamedWorksheet } from "./xlsx/render.js";
+import { hiddenPlaces, plural, renderSheets, type NamedWorksheet } from "./xlsx/render.js";
 import { openWorkbook, type Workbook } from "./xlsx/workbook.js";
 import { readWorksheet, TextBudget } from "./xlsx/worksheet.js";
 import { PackageRefusal } from "./zip-directory.js";
@@ -25,10 +26,10 @@ const OLD_OFFICE_SIGNATURE = "d0cf11e0a1b11ae1";
 
 /** Read the file, refusing one that is not a regular file, is too large, or is not the format its name says. */
 async function readWorkbookBytes(filePath: string): Promise<Uint8Array> {
-  const info = await stat(filePath);
-  if (!info.isFile()) throw new PackageRefusal("not a regular file");
-  if (info.size > MAX_WORKBOOK_BYTES) throw new PackageRefusal(`the file is over the ${MAX_WORKBOOK_BYTES / 1024 / 1024} MiB limit`);
-  const bytes = await readFile(filePath);
+  // Resolved first, because the file may be given through a link.
+  const read = await readCappedNoFollowBuffer(await realpath(filePath), MAX_WORKBOOK_BYTES);
+  if (read.kind !== "ok") throw new PackageRefusal(`it must be a readable regular file of at most ${MAX_WORKBOOK_BYTES / 1024 / 1024} MiB`);
+  const bytes = read.body;
   if (bytes.subarray(0, OLD_OFFICE_SIGNATURE.length / 2).toString("hex") === OLD_OFFICE_SIGNATURE) {
     throw new PackageRefusal("it is password-protected or in the older .xls format; save it as an .xlsx without a password");
   }
@@ -74,7 +75,7 @@ async function convert(bytes: Uint8Array): Promise<{ content: string; omitted: s
   if (sheets.every(({ sheet }) => sheet.cells.length === 0)) {
     throw new PackageRefusal(`it has no visible cells with content${omitted.length > 0 ? ` (not included: ${omitted.join("; ")})` : ""}`);
   }
-  return { content: [...preface(workbook, sheets, omitted), ...sheets.map(renderSheet)].join("\n\n"), omitted };
+  return { content: [...preface(workbook, sheets, omitted), ...renderSheets(sheets)].join("\n\n"), omitted };
 }
 
 /**
