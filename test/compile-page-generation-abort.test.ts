@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "bun:test";
 import { generatePagesPhase, type CommitLiveWrites } from "../src/compiler/compile-phases.js";
 import type { ExtractionResult } from "../src/compiler/deps.js";
 import type { PageGenerationResult } from "../src/compiler/types.js";
-import { withQuiet } from "../src/utils/output.js";
+import * as output from "../src/utils/output.js";
 import type { ReviewCandidate } from "../src/utils/types.js";
 import { drainTurn, expectNoUnhandledRejections, fatal, GatedProvider } from "./helpers/gated-provider.js";
 import { withProvider } from "./helpers/deterministic-provider.js";
@@ -39,23 +39,31 @@ function extractionsFor(concepts: string[]): ExtractionResult[] {
 }
 
 /**
- * The real phase over a memory project. `events` records each page that ran to
- * its live write (its candidate discard) and the phase's own settlement; the
- * discard of `failSlug`, if named, throws `undefined` instead.
+ * The real phase over a memory project. `events` records each page whose body
+ * was generated (the unresolved-edit question that follows it), each proposal
+ * discarded and the phase's own settlement. For `failSlug`, if named, the step
+ * `failAt` throws `undefined` instead.
  */
-function runPhase(provider: GatedProvider, concepts: string[], concurrency: number, failSlug?: string) {
+function runPhase(provider: GatedProvider, concepts: string[], concurrency: number, failSlug?: string, failAt: "generation" | "discard" = "generation") {
   const held: Held = { files: new Map(), dirs: new Set() };
   put(held, "wiki/index.md", "# Index\n");
+  const extractions = extractionsFor(concepts);
+  for (const { sourceFile, sourceContent } of extractions) put(held, `sources/${sourceFile}`, sourceContent);
   const events: string[] = [];
+  const step = (name: typeof failAt, slug: string, event: string) => {
+    if (slug === failSlug && name === failAt) throw undefined;
+    events.push(event);
+  };
   const access = memoryCompileProject(held, {
     emitCandidate: async (draft) => ({ ...draft, id: draft.slug, generatedAt: "fixed" }) as ReviewCandidate,
-    discardCandidatesForSlug: async (slug) => { if (slug === failSlug) throw undefined; events.push(`finished ${slug}`); },
+    discardCandidatesForSlug: async (slug) => step("discard", slug, `discarded ${slug}`),
   });
+  access.hasUnresolvedEdit = async (slug) => { step("generation", slug, `finished ${slug}`); return false; };
   const commitLive = vi.fn<CommitLiveWrites>(async (outcomes) => ({
     writtenPages: outcomes.filter(({ result }) => result.liveWrite).map(({ entry }) => entry), batchErrors: [],
   }));
-  const run: Promise<PageGenerationResult> = withProvider(provider, () => withQuiet(async () => generatePagesPhase({
-    access, extractions: extractionsFor(concepts), frozenSlugs: new Set(), reconciliationSlugs: new Set(),
+  const run: Promise<PageGenerationResult> = withProvider(provider, () => output.withQuiet(async () => generatePagesPhase({
+    access, extractions, frozenSlugs: new Set(), reconciliationSlugs: new Set(),
     schema: await access.loadSchema(), options: {}, policy: OFF_POLICY, concurrency, commitLive,
   })));
   run.then(() => events.push("phase resolved"), () => events.push("phase rejected"));
@@ -142,6 +150,19 @@ describe("page generation without a fatal failure", () => {
     expect(commitLive.mock.calls[0]![0].map(({ entry }) => entry.slug)).toEqual(order);
     expect(result.writtenPages.map((page) => page.slug)).toEqual(order);
     expect(result.errors).toEqual([]);
+  });
+
+  it("reports a proposal it could not discard and still returns every written page", async () => {
+    const provider = new GatedProvider(new Set());
+    const status = vi.spyOn(output, "status");
+    const { run, commitLive, events } = runPhase(provider, [ALPHA, BETA], 1, "alpha-ferry", "discard");
+    const result = await run;
+    expect(status.mock.calls.flat().join("\n")).toContain("Reject that proposal; do not approve it.");
+    status.mockRestore();
+    expect(commitLive).toHaveBeenCalledTimes(1);
+    expect(result.writtenPages.map((page) => page.slug)).toEqual(["alpha-ferry", "beta-library"]);
+    expect(result.errors).toEqual([expect.stringContaining('Page "alpha-ferry" was written, but its old pending proposal could not be removed')]);
+    expect(events).toEqual(["finished alpha-ferry", "finished beta-library", "discarded beta-library", "phase resolved"]);
   });
 
   it("collects a recoverable page error and keeps admitting later pages", async () => {

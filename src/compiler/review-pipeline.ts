@@ -105,12 +105,35 @@ export async function generateMergedPage(
   // DEFER the write — return it as a pending CompilePageWrite so the caller can
   // apply every page as one journalled executor batch (instead of an inline
   // atomicWrite here). Generation only ever writes concept-namespace pages.
+  // A pending proposal for this page stays until that write commits (see discardReplacedProposals).
   if (!validateWikiPage(fullPage)) {
     output.status("!", output.warn(`Invalid page for "${entry.concept.concept}" — skipped.`));
     return { error: `Invalid page for "${entry.concept.concept}" — failed validation` };
   }
-  await access.discardCandidatesForSlug(entry.slug);
   return { liveWrite: { namespace: "concepts", slug: entry.slug, body: fullPage } };
+}
+
+/**
+ * Remove the pending proposals that pages just written live have replaced.
+ * Called only AFTER those writes commit, so a run that fails earlier, or a page
+ * the write refused, keeps its proposal. A removal that fails is reported and
+ * returned as an error, not thrown: the pages are live and their state must still
+ * be recorded. The proposal left behind is out of date and must be rejected; until
+ * then a later compile may hold that page for review instead of writing it.
+ */
+export async function discardReplacedProposals(access: CompileAccess, written: readonly MergedConcept[]): Promise<string[]> {
+  const errors: string[] = [];
+  for (const { slug } of written) {
+    try {
+      await access.discardCandidatesForSlug(slug);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const message = `Page "${slug}" was written, but its old pending proposal could not be removed (${reason}). Reject that proposal; do not approve it.`;
+      output.status("!", output.warn(message));
+      errors.push(message);
+    }
+  }
+  return errors;
 }
 
 /** Persist a candidate JSON record for later review and report it on stdout. */
