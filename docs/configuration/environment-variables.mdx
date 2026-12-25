@@ -254,7 +254,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). Model ids are `vendor/model`. The default model is `deepseek/deepseek-v4-flash` and `LLMWIKI_MODEL` overrides it |
+| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs?utm_source=llmwiki), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys?utm_source=llmwiki)). Model ids are `vendor/model`. The default model is `deepseek/deepseek-v4-flash` and `LLMWIKI_MODEL` overrides it |
 
 An override can be any model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.trustedrouter.com/v1/models` lists the catalogue without a key). Embeddings are not wired up for this provider.
 

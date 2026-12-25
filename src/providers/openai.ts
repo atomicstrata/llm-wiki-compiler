@@ -31,6 +31,8 @@ function loadOpenAI(): typeof OpenAI {
 interface OpenAIProviderOptions {
   baseURL?: string;
   apiKey?: string;
+  /** Fixed headers for the chat endpoint, such as an app title. */
+  defaultHeaders?: Record<string, string>;
   /**
    * `json_schema` sends the one tool's schema as a strict `response_format` for
    * endpoints that cannot call functions, and validates the reply locally.
@@ -192,6 +194,7 @@ export class OpenAIProvider implements LLMProvider {
       apiKey: resolvedKey,
       baseURL: options.baseURL ?? null,
       timeout,
+      defaultHeaders: options.defaultHeaders,
       ...(options.isolateCredentials ? isolatedCredentialOptions(resolvedKey) : {}),
     });
     this.embeddingsClient = this.buildEmbeddingsClient(options, resolvedKey, timeout);

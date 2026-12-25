@@ -12,7 +12,7 @@ import { TRUSTEDROUTER_BASE_URL } from "../utils/constants.js";
 /** TrustedRouter-backed LLM provider using the OpenAI-compatible endpoint. */
 export class TrustedRouterProvider extends OpenAIProvider {
   constructor(model: string, apiKey: string) {
-    super(model, { baseURL: TRUSTEDROUTER_BASE_URL, apiKey });
+    super(model, { baseURL: TRUSTEDROUTER_BASE_URL, apiKey, defaultHeaders: { "X-Title": "llmwiki" } });
   }
 
   /** Embeddings are not wired up for TrustedRouter in llmwiki; fail closed instead of inheriting OpenAI semantics. */
