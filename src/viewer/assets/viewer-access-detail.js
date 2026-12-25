@@ -30,20 +30,39 @@ export async function renderSourceDetail(main, route) {
       return;
     }
     const body = await fetchContent(`${endpoint}/content`);
-    appendSourceText(section, body, route, metadata.sourceType);
+    appendSourceText(section, body, route, metadata, `${endpoint}/original`);
   } catch {
     section.appendChild(el("p", "source-access-error", "Source content unavailable. The entry may have changed since this snapshot."));
   }
 }
 
-/** Show the text with the cited lines marked, and above it the PDF page they came from when that is certain. */
-function appendSourceText(section, body, route, sourceType) {
+/**
+ * Show the text with the cited lines marked. Above it, name the PDF page they
+ * came from when that is certain, and offer the original file when it was kept.
+ */
+function appendSourceText(section, body, route, metadata, originalUrl) {
   const start = Number.isSafeInteger(route.start) && route.start > 0 ? route.start : undefined;
   const end = Number.isSafeInteger(route.end) && route.end >= start ? route.end : start;
   const lines = body.split("\n");
-  const pages = start === undefined ? undefined : pdfPagesOf(lines, sourceType, start, end);
+  const pages = start === undefined ? undefined : pdfPagesOf(lines, metadata.sourceType, start, end);
   if (pages) section.appendChild(el("p", "source-pages", pagesSentence(pages)));
+  if (metadata.original) section.appendChild(originalEntry(metadata.original, originalUrl, pages));
   section.appendChild(numberedSource(lines, start, end));
+}
+
+/** Link to the original: a PDF opens in a new tab at the cited page, any other file downloads. */
+function originalEntry({ isPdf, present }, url, pages) {
+  const line = el("p", "source-original");
+  if (!present) {
+    line.textContent = "The original file was kept, but it is no longer in the project.";
+    return line;
+  }
+  const at = pages ? ` at page ${pages.first}` : "";
+  const link = el("a", undefined, isPdf ? `Open the original PDF${at}` : "Download the original file");
+  link.href = isPdf && pages ? `${url}#page=${pages.first}` : url;
+  if (isPdf) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  line.appendChild(link);
+  return line;
 }
 
 /** Name the position in the file, which can differ from a number printed on the page. */

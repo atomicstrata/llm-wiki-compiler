@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Viewer
 
+- A source ingested with `--keep-original` now links to its original file. A PDF
+  opens at the cited page; other files are downloaded. Only a viewer bound to
+  this computer offers it.
 - Citation chips on concept, query and index pages are now links that open the
   source text at the cited lines, as they already were on typed pages. Chips for
   sources in subfolders are links too.

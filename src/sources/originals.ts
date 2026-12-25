@@ -24,7 +24,8 @@ import { AtomicWriteCollisionError, atomicWriteNoReplace } from "../utils/atomic
 import { fsyncConfinedDirectory, isConfinedDirectory, rmdirConfinedDurable, unlinkConfinedLeafMatching } from "../utils/confined-delete.js";
 import { listConfinedDirBounded, type ConfinedDirEntry } from "../utils/confined-dir.js";
 import { openConfinedLeaf, readConfinedLeafBuffer } from "../utils/confined-read.js";
-import { ORIGINALS_DIR } from "../utils/constants.js";
+import { MAX_ORIGINAL_BYTES, ORIGINALS_DIR } from "../utils/constants.js";
+import { parseFrontmatter } from "../utils/markdown.js";
 import { streamConfinedDigest } from "../utils/stream-digest.js";
 import { leafPresent } from "../storage/disk-guarded-leaves.js";
 import { addKeptName, KEPT_RECORD, PRIVATE_FILE_MODE, readKeptNames, removeKeptRecord } from "./originals-record.js";
@@ -73,6 +74,29 @@ export async function keepOriginal(root: string, id: string, original: OriginalF
     throw new Error(`${originalsFolder(id)}/${original.name} does not match the file it was kept from. Remove it and ingest the file again.`);
   }
   if (!names.includes(original.name)) await addKeptName(root, folder, names, original.name);
+}
+
+/** The copy a saved source names in its `original` field; undefined when it names none. */
+export function originalNameIn(sourceText: unknown): string | undefined {
+  if (typeof sourceText !== "string") return undefined;
+  const { original } = parseFrontmatter(sourceText).meta;
+  return typeof original === "string" && COPY_NAME.test(original) ? original : undefined;
+}
+
+/** Whether a copy can be opened inside the project, without checking its contents. */
+export async function hasOriginal(root: string, id: string, name: string): Promise<boolean> {
+  const folder = path.join(root, originalsFolder(id));
+  const opened = await openConfinedLeaf(root, path.join(folder, name), folder);
+  if (opened.kind !== "confirmed") return false;
+  await opened.handle.close();
+  return true;
+}
+
+/** Read a copy; null when it cannot be read or its contents no longer match its name. */
+export async function readOriginal(root: string, id: string, name: string): Promise<Buffer | null> {
+  const folder = path.join(root, originalsFolder(id));
+  const read = await readConfinedLeafBuffer(root, path.join(folder, name), folder, MAX_ORIGINAL_BYTES);
+  return read.kind === "ok" && originalFile(read.body, name).name === name ? read.body : null;
 }
 
 /** A kept copy, with a test for whether a file is still the one whose contents were checked. */
