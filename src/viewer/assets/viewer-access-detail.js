@@ -3,6 +3,7 @@
  * text; each preview fetch rechecks content rather than trusting earlier health.
  */
 import { el, displayLabel, technicalDetails } from "./viewer-dom.js";
+import { pdfPagesOf } from "./viewer-pdf-pages.js";
 
 const FILE_HEALTH_LABELS = Object.assign(Object.create(null), {
   ok: "Passed", missing: "Source file not found", unsupported: "This file type cannot be previewed",
@@ -29,18 +30,32 @@ export async function renderSourceDetail(main, route) {
       return;
     }
     const body = await fetchContent(`${endpoint}/content`);
-    section.appendChild(numberedSource(body, route));
+    appendSourceText(section, body, route, metadata.sourceType);
   } catch {
     section.appendChild(el("p", "source-access-error", "Source content unavailable. The entry may have changed since this snapshot."));
   }
 }
 
-/** Keep line numbers physical, including frontmatter; ignore invalid selection ranges. */
-function numberedSource(body, route) {
-  const pre = el("pre", "source-preview");
+/** Show the text with the cited lines marked, and above it the PDF page they came from when that is certain. */
+function appendSourceText(section, body, route, sourceType) {
   const start = Number.isSafeInteger(route.start) && route.start > 0 ? route.start : undefined;
   const end = Number.isSafeInteger(route.end) && route.end >= start ? route.end : start;
-  const lines = body.split("\n").map((line, index) => `${index + 1}  ${line}\n`);
+  const lines = body.split("\n");
+  const pages = start === undefined ? undefined : pdfPagesOf(lines, sourceType, start, end);
+  if (pages) section.appendChild(el("p", "source-pages", pagesSentence(pages)));
+  section.appendChild(numberedSource(lines, start, end));
+}
+
+/** Name the position in the file, which can differ from a number printed on the page. */
+function pagesSentence({ first, last, total }) {
+  const pages = first === last ? `page ${first}` : `pages ${first} to ${last}`;
+  return `The marked lines come from ${pages} of ${total} in the PDF file.`;
+}
+
+/** Keep line numbers physical, including frontmatter; ignore invalid selection ranges. */
+function numberedSource(body, start, end) {
+  const pre = el("pre", "source-preview");
+  const lines = body.map((line, index) => `${index + 1}  ${line}\n`);
   // Three nodes at most: a newline-heavy in-cap file must not create a million DOM nodes.
   if (start === undefined || start > lines.length) pre.textContent = lines.join("");
   else {
