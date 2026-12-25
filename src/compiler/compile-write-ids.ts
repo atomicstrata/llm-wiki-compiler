@@ -17,7 +17,7 @@ import {
   type SkippedWrite,
 } from "./compile-write.js";
 import * as output from "../utils/output.js";
-import { observePagesBefore, rebindPendingTargets, type PageTextBefore } from "./candidate-target-rebind.js";
+import { NOT_APPROVING, observePagesBefore, rebindPendingTargets, type ApprovingIds, type PageTextBefore } from "./candidate-target-rebind.js";
 import { qualifiedPageId, type PageId } from "../utils/page-id.js";
 
 /** The compile page write a derived pass goes through. Local: `applyCompilePageWritesLocked(root, items, options)`. */
@@ -27,16 +27,17 @@ export type CompilePageWritePass = (
   options: { beforeApply: BeforeCompilePageWrites } | undefined,
 ) => Promise<{ skipped: SkippedWrite[] }>;
 
-/** Apply a derived pass, optionally persisting approved IDs before writes; return committed IDs. */
+/** Apply a derived pass, optionally persisting approved IDs before writes; return committed IDs. An approval names its own proposals in `approving`. */
 export async function applyCompilePageWritesWithIdsLocked(
   root: string,
   items: CompilePageWrite[],
   beforeApply?: (pageIds: PageId[]) => Promise<void>,
+  approving: ApprovingIds = NOT_APPROVING,
 ): Promise<PageId[]> {
   // Link resolution and repair are the tool's own edits: pending proposals pinned to the exact replaced text follow them.
   const before = await observePagesBefore(root, items);
   const committed = await applyCompilePageWritesWithIdsWith((at, writes, options) => applyCompilePageWritesLocked(at, writes, options), root, items, beforeApply);
-  await rebindOrWarn(root, items.filter((item) => committed.includes(qualifiedPageId(item.namespace, item.slug))), before);
+  await rebindOrWarn(root, items.filter((item) => committed.includes(qualifiedPageId(item.namespace, item.slug))), before, approving);
   return committed;
 }
 
@@ -60,9 +61,9 @@ export async function applyCompilePageWritesWithIdsWith(
  * here is safe (approval then refuses the unmoved pin and says how to recover), so
  * it must not stop a compile or approval whose pages are already written.
  */
-async function rebindOrWarn(root: string, written: CompilePageWrite[], before: PageTextBefore): Promise<void> {
+async function rebindOrWarn(root: string, written: CompilePageWrite[], before: PageTextBefore, approving: ApprovingIds): Promise<void> {
   try {
-    await rebindPendingTargets(root, written, before);
+    await rebindPendingTargets(root, written, before, approving);
   } catch (error) {
     output.status("!", output.warn(`Could not update pending proposals after link edits (${(error as Error).message}); a stale proposal will ask to be proposed again.`));
   }

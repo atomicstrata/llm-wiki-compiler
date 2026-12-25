@@ -7,7 +7,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { compileAndReport } from "../src/compiler/index.js";
 import { listCandidates } from "../src/compiler/candidates.js";
 import { useCompileProject } from "./fixtures/compile-project.js";
-import { useQuietBatchTests } from "./fixtures/review-batch.js";
+import { sha256Text } from "../src/connectors/hash.js";
+import { stageBatchCandidate, useQuietBatchTests } from "./fixtures/review-batch.js";
 import { approveVia, conceptPage, holdLowConfidence, stubProvider, type Via } from "./fixtures/review-target-approve.js";
 
 const ctx = useCompileProject({ dirSuffix: "review-target-links", sourceContent: "# Sample\n\nAlpha and Beta are related." });
@@ -64,6 +65,26 @@ describe.each(["single", "batch"] as Via[])("approved via %s", via => {
     expect(await approve(ids.alpha!)).toBe(true);
     expect(await approve(ids.beta!)).toBe(false);
     expect(await readFile(beta(), "utf8")).toBe(BETA_HAND_LINKED);
+  });
+});
+
+describe.each(["single", "batch"] as Via[])("a proposal that changes nothing, approved via %s", via => {
+  it("is cleared after finalizing links its page, and a proposal for another linked page follows the link", async () => {
+    const gamma = conceptPage(ctx.dir, "gamma");
+    const gammaText = "---\ntitle: Gamma\n---\nGamma relates to Beta here.\n";
+    await writeFile(conceptPage(ctx.dir, "alpha"), "---\ntitle: Alpha\n---\nAlpha text.\n");
+    await writeFile(beta(), BETA);
+    await writeFile(gamma, gammaText);
+    const unchanged = await stageBatchCandidate(ctx.dir, "beta", { title: "Beta", body: BETA, expectedTargetHash: sha256Text(BETA) });
+    const other = await stageBatchCandidate(ctx.dir, "gamma", { title: "Gamma", expectedTargetHash: sha256Text(gammaText) });
+
+    expect(await approveVia(ctx.dir, via, unchanged.id)).toBe(true);
+
+    expect(await readFile(beta(), "utf8")).toContain("[[alpha|Alpha]]");
+    const linkedGamma = await readFile(gamma, "utf8");
+    expect(linkedGamma).toContain("[[beta|Beta]]");
+    const pending = await listCandidates(ctx.dir);
+    expect(pending.map(c => [c.id, c.expectedTargetHash])).toEqual([[other.id, sha256Text(linkedGamma)]]);
   });
 });
 

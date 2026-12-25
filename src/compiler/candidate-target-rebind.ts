@@ -11,6 +11,10 @@
  * crash between them leaves the old pin against the new page, so approval refuses
  * (recoverable: reject the proposal and propose again). It can never permit an
  * overwrite, because a pin only ever names text a person has not edited.
+ *
+ * APPROVING PROPOSALS ARE EXCLUDED. An approval captures the exact record it will
+ * delete before it writes the page. Moving that record's own pin would replace the
+ * record, so the approval's cleanup would refuse it and leave it pending.
  */
 import { selectReadableCandidateEntriesForMutation } from "./candidate-selection.js";
 import { diskCandidateCustodyReads, observeCandidateCustodyFrom, CandidateCustodyUnavailableError } from "./candidate-custody.js";
@@ -22,6 +26,11 @@ import type { CompilePageWrite } from "./compile-write.js";
 
 /** One page's text as the tool found it, or null when it did not exist. */
 export type PageTextBefore = Map<string, string | null>;
+
+/** IDs of the proposals an approval is applying; none outside an approval. */
+export type ApprovingIds = ReadonlySet<string>;
+
+export const NOT_APPROVING: ApprovingIds = new Set<string>();
 
 function pageRel(item: CompilePageWrite): string {
   return `wiki/${item.namespace}/${item.slug}.md`;
@@ -39,8 +48,13 @@ export async function observePagesBefore(root: string, items: readonly CompilePa
   return before;
 }
 
-/** Move each matching pin from the replaced text's hash to the committed text's hash, in one store scan. `items` must be only the writes that committed. */
-export async function rebindPendingTargets(root: string, items: readonly CompilePageWrite[], before: PageTextBefore): Promise<void> {
+/** Move each matching pin from the replaced text's hash to the committed text's hash, in one store scan. `items` must be only the writes that committed. Records in `approving` are left exactly as they are. */
+export async function rebindPendingTargets(
+  root: string,
+  items: readonly CompilePageWrite[],
+  before: PageTextBefore,
+  approving: ApprovingIds = NOT_APPROVING,
+): Promise<void> {
   const moves = new Map<string, string>();
   for (const item of items) {
     const replaced = before.get(pageRel(item));
@@ -50,7 +64,7 @@ export async function rebindPendingTargets(root: string, items: readonly Compile
   }
   if (moves.size === 0) return;
   const reads = diskCandidateCustodyReads(root);
-  const entries = await selectReadableCandidateEntriesForMutation(root, (candidate) => moves.has(moveKey(candidate)));
+  const entries = await selectReadableCandidateEntriesForMutation(root, (candidate) => !approving.has(candidate.id) && moves.has(moveKey(candidate)));
   for (const entry of entries) {
     if (await observeCandidateCustodyFrom(reads, entry.custodyReceipt, "public") !== "restored") throw new CandidateCustodyUnavailableError();
     const moved = { ...entry.candidate, expectedTargetHash: moves.get(moveKey(entry.candidate)) };
