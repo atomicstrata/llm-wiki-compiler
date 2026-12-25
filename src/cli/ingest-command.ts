@@ -13,10 +13,11 @@ export function registerIngestCommand(command: Command): void {
     .option("--verbose", "Print detailed progress (or set LLMWIKI_VERBOSE=1)")
     .option("--allow-private-origin <origin>", "Trust this exact private web origin (repeatable)",
       (origin: string, previous: string[]) => [...previous, origin], [])
-    .action(async (source: string, options: { verbose?: boolean; allowPrivateOrigin?: string[] }) => {
+    .option("--keep-original", "Keep an exact copy of a local file under originals/")
+    .action(async (source: string, options: { verbose?: boolean; allowPrivateOrigin?: string[]; keepOriginal?: boolean }) => {
       try {
         setVerbose(verboseEnabled(options.verbose));
-        await ingestCommand(source, options.allowPrivateOrigin);
+        await ingestCommand(source, options.allowPrivateOrigin, { keepOriginal: options.keepOriginal });
       } catch (err) {
         console.error(`\x1b[31mError:\x1b[0m ${err instanceof Error ? err.message : err}`);
         process.exit(1);

@@ -19,6 +19,7 @@ import { locationKindNoFollow } from "../storage/disk-local-reads.js";
 import { readLocationText } from "../storage/disk-locations.js";
 import { listSelectedSourceFiles } from "./scan.js";
 import { confinedRegularFile, resolveSourcesDir } from "../utils/path-confine.js";
+import { removeOriginals } from "./originals.js";
 import {
   assertSafeSourceId,
   toRecord,
@@ -89,8 +90,12 @@ export async function listSourcesFrom(leaves: SourceStoreLeaves, options: ListSo
  * Reconciliation of the now-orphaned compiled page is deferred to the next
  * `compile`, consistent with how llmwiki already handles deleted sources —
  * this does not touch `wiki/`.
+ *
+ * Copies kept by `ingest --keep-original` go first: if one cannot be removed the
+ * source is still there, so the delete can be run again.
  */
 export async function deleteSource(root: string, id: string): Promise<boolean> {
+  await removeOriginals(root, id);
   return deleteSourceFrom(diskSourceStoreLeaves(root), id);
 }
 
