@@ -114,6 +114,8 @@ const MODULE_ORDER = [
   "viewer-health-lint.js",
   "viewer-pipeline-model.js",
   "viewer-connections.js",
+  // Imported by viewer-access-detail.js, which sorts before it.
+  "viewer-pdf-pages.js",
 ];
 
 /** Match `import { a, b } from "./viewer-x.js";` including multi-line forms. */

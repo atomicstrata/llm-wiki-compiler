@@ -227,6 +227,7 @@
   font-family: var(--font-mono);
   white-space: pre;
 }
+.source-pages { color: var(--fg-body); }
 .source-preview mark { background: var(--bg-chip); color: var(--fg-strong); }
 .artifact-download { margin-left: var(--space-9); color: var(--accent-text); }
 .artifact-limit, .artifact-empty, .source-access-note { color: var(--fg-dim); }
