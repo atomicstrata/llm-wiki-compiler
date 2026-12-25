@@ -24,6 +24,8 @@ export interface ExtractionResult {
   concepts: ExtractedConcept[];
   /** Invalid extraction output; an explicit empty array is a successful result. */
   failed?: true;
+  /** A successful extraction whose every concept names an attested authored page, so none is compiled. */
+  authoredOnly?: true;
   /** Committed metadata reused for an unchanged contributor, not new work. */
   reused?: true;
   /** Prior assignments also need regeneration if fresh extraction drops them. */

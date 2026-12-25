@@ -4,7 +4,7 @@
  * These audit observations never substitute for fresh publication validation.
  */
 import { isSafeFilenameComponent } from "../profile/identity.js";
-import { slugify } from "../utils/markdown.js";
+import { isCanonicalWikilinkTarget } from "../wiki/wikilink-target.js";
 import type { AnswerCitation } from "./answer-types.js";
 
 /** Exclusive discriminator for reviewed generated answers. */
@@ -53,7 +53,7 @@ function isCandidateIds(value: unknown): boolean {
 
 /** Check an observation without normalizing or dropping malformed fields. */
 function isCitation(value: unknown): boolean {
-  if (!isRecord(value) || typeof value.target !== "string" || slugify(value.target) !== value.target) return false;
+  if (!isRecord(value) || typeof value.target !== "string" || !isCanonicalWikilinkTarget(value.target)) return false;
   if (value.status === "broken") return exactKeys(value, ["target", "status"]);
   if (value.status === "resolved") return exactKeys(value, ["target", "status", "pageId"]) && isPageId(value.pageId);
   if (value.status === "pending") return exactKeys(value, ["target", "status", "candidateIds"]) && isCandidateIds(value.candidateIds);

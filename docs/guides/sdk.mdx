@@ -326,6 +326,13 @@ An expected scale is a planning target, not verified capacity.
 
 `answerCitations` is a version-1 report of unique, normalized answer-body wikilink targets in first-occurrence order. Successful collection returns it, including `{ version: 1, citations: [] }` when no links are recognized; a query with no grounding also returns an empty report. If collection fails, the field is absent, meaning citations are unavailable. The answer remains available; any requested publication performs its own fresh check and may succeed or return a refusal. SDK calls remain quiet, including warnings and refusals. Optional fields keep older `QueryResult` producers compatible. Import `QueryResult`, `AnswerCitation`, and `AnswerCitationReport` from the package entry point.
 
+Bare-title targets are slug-normalized. Explicit `concepts/<filename-stem>`
+and `queries/<filename-stem>` targets retain their exact identity and resolve
+only within that namespace, without alias fallback. These qualified targets
+can appear in both reports and reviewed-answer manifests. Qualified pending
+proposals are not resolved before publication. Citation resolution alone
+does not establish factual support or that the page grounded the answer.
+
 ```ts
 const result = await wiki.query("How does attention work?");
 if (!result.answerCitations) {
@@ -386,6 +393,10 @@ Review candidates require fresh approval after all pending targets are published
 
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">
   Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
+</ParamField>
+
+<ParamField body="wiki.attestPageSources(input)" type="Promise<AttestPageSourcesResult>">
+  Register that an authored `wiki/concepts/` page you wrote yourself was written from exact source versions, so it takes part in source freshness. `input` is `{ page, pageHash, sources: [{ file, hash }], attestedBy? }` with lowercase SHA-256 hex hashes. A missing or mismatched page, source or hash refuses the whole registration with an `AttestationRefusedError` (see its `reason`) and writes nothing. It is a caller declaration, not a certification. See [`llmwiki attest`](/cli/attest). No credentials required.
 </ParamField>
 
 ### Status and quality

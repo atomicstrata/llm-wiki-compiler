@@ -27,12 +27,12 @@ import { slugify } from "../../utils/markdown.js";
 import type { ExtractedConcept, SourceState, WikiState } from "../../utils/types.js";
 import type { CompileAccess } from "../compile-access.js";
 import type { ExtractionResult } from "../deps.js";
-import { extractForSource } from "../extraction-phase.js";
+import { extractForSource, withoutAuthoredConcepts } from "../extraction-phase.js";
 import { runLimitedUntilFailure } from "../limited-until-failure.js";
 import { BatchCompileError, contributionKey, keySeq, seqKey } from "./contracts.js";
 import { compiledDirectly, detectedOf, type ToExtractV1 } from "./closure.js";
 import { freshPosition, walkOwners, type WalkPosition } from "./bfs.js";
-import type { ListedSourceV1 } from "./detect.js";
+import { authoredSlugKey, type ListedSourceV1 } from "./detect.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
 import { report } from "./report.js";
@@ -51,6 +51,8 @@ export interface ExtractionRowV1 {
   readonly file: string;
   readonly concepts: ExtractedConcept[];
   readonly reused?: true;
+  /** Succeeded, but every concept names an attested authored page (see `isFailedExtraction`). */
+  readonly authoredOnly?: true;
   readonly previousConcepts?: string[];
   /** The hash of the exact text extracted (the listing's hash). */
   readonly hash: string;
@@ -78,7 +80,18 @@ async function extractOne(context: ExtractContext, file: string): Promise<Extrac
   const entry = await context.state.source(file);
   const detected = await detectedOf(context.run, file);
   const reusable = context.reuseAllowed && detected?.detected === "unchanged" && detected.scoped === "unchanged";
-  return extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []) });
+  const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []) });
+  return withoutAttestedConcepts(context.run, result);
+}
+
+/** The result without concepts named like an attested authored page (the slugs detection recorded), by point lookups. */
+async function withoutAttestedConcepts(run: BatchRun, result: ExtractionResult): Promise<ExtractionResult> {
+  const attested = new Set<string>();
+  for (const concept of result.concepts) {
+    const slug = slugify(concept.concept);
+    if ((await run.get(authoredSlugKey(slug))) !== undefined) attested.add(slug);
+  }
+  return attested.size === 0 ? result : withoutAuthoredConcepts(result, attested);
 }
 
 /**
@@ -105,7 +118,7 @@ async function listedSourceOf(run: BatchRun, file: string): Promise<HashedListed
 function extractionRow(result: ExtractionResult, listed: HashedListedSource, round: number): ExtractionRowV1 {
   return {
     file: result.sourceFile, concepts: result.concepts, hash: listed.hash, bytes: listed.bytes, round,
-    ...(result.reused ? { reused: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
+    ...(result.reused ? { reused: true as const } : {}), ...(result.authoredOnly ? { authoredOnly: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
   };
 }
 

@@ -25,7 +25,7 @@ import { resolveAndApplyLinks } from "../compiler/resolver.js";
 import { repairAndApplyLinks } from "../compiler/link-repair.js";
 import { refreshEmbeddingsDrainingPending, refreshAffectedEmbeddings } from "../utils/embeddings-refresh.js";
 import { qualifiedPageId } from "../utils/page-id.js";
-import { readState, writeState } from "../utils/state.js";
+import { applySourceState, readState, writeState } from "../utils/state.js";
 import type { ReviewCandidate, SourceState, WikiState } from "../utils/types.js";
 import type { PageId } from "../utils/page-id.js";
 import { isValidatedAnswer } from "./review-publication.js";
@@ -179,7 +179,8 @@ export function mergeApprovedSourceStates(state: WikiState, candidates: readonly
   const defaults = candidates.filter(carriesDefaultSourceState);
   for (const candidate of defaults) {
     for (const [source, entry] of Object.entries(candidate.sourceStates!)) {
-      state.sources[source] = approvedSourceState(state.sources[source], candidate.slug, entry);
+      // Through the shared merge, so attestations on this source survive approval.
+      applySourceState(state, source, approvedSourceState(state.sources[source], candidate.slug, entry));
     }
   }
   return defaults.length > 0;

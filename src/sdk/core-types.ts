@@ -29,6 +29,7 @@ import type { PageRecord } from "../pages/read.js";
 import type { SelectedPageRef, SearchWarning } from "../search/retrieval.js";
 import type { JsonExportDocument, ExportJsonOptions } from "../export/json-export.js";
 import type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
+import type { AttestPageSourcesInput, AttestPageSourcesResult } from "../sources/attest.js";
 import type { OkfExportReport } from "../export/okf/run.js";
 import type { OkfImportReport } from "../import/run.js";
 import type { SdkStageEntityPageInput } from "../trust/staging.js";
@@ -437,6 +438,16 @@ export interface WikiCore {
    *  Returns true if deleted, false if not found. The compiled page in `wiki/` is NOT removed
    *  immediately — reconciliation happens on the next `compile()`. No LLM required. */
   deleteSource(id: string): Promise<boolean>;
+  /**
+   * Record a caller's attestation that an AUTHORED default-profile concept page
+   * was written from exact source versions, so `status()`, `exportJson()` and the
+   * refresh plan report it stale when one of those sources changes. The caller
+   * supplies the page hash and each source hash it used; a missing or mismatched
+   * reference throws `AttestationRefusedError` and writes nothing. Attesting the
+   * same page again replaces its dependency set. This is a declaration, not model
+   * extraction and not a certification. No LLM required.
+   */
+  attestPageSources(input: AttestPageSourcesInput): Promise<AttestPageSourcesResult>;
   /**
    * Collect a read-only status snapshot of the wiki. No LLM required.
    *

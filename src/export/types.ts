@@ -155,6 +155,20 @@ export interface ExportPage {
    */
   sourceHashes: string[];
   /**
+   * Present only for an AUTHORED page whose source dependencies a caller
+   * attested. It marks that {@link sourceHashes} are the versions the caller
+   * declared, not versions a model compile recorded, and that the attestation
+   * covered the page file with `pageHash`. It is a declaration, not a
+   * certification that the text reflects those sources.
+   */
+  sourceAttestation?: {
+    kind: "caller-attested";
+    /** SHA-256 of the whole page file (frontmatter included) that was attested. */
+    pageHash: string;
+    attestedAt: string;
+    attestedBy?: string;
+  };
+  /**
    * Model id that produced this page's current content, stamped into the
    * page's frontmatter at compile time (export provenance). Unlike an export-time env
    * read, this is true per-page lineage: a page compiled by model A keeps

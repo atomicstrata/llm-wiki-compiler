@@ -82,6 +82,23 @@ export interface ExtractedConcept extends ProvenanceMetadata {
   tags?: string[];
 }
 
+/**
+ * A caller's attestation that one AUTHORED page was written from one exact
+ * version of this source. It records what the caller declared, not what a model
+ * extracted and not a certification: the compiler only checks that the named
+ * page and source had these hashes when the attestation was registered.
+ */
+export interface SourceAttestation {
+  /** SHA-256 of the authored page file at registration. */
+  pageHash: string;
+  /** SHA-256 of this source file at registration. */
+  sourceHash: string;
+  /** ISO timestamp of the registration. */
+  attestedAt: string;
+  /** Optional caller-supplied label for who or what made the attestation. */
+  attestedBy?: string;
+}
+
 /** Per-source entry in .llmwiki/state.json. */
 export interface SourceState {
   hash: string;
@@ -96,6 +113,14 @@ export interface SourceState {
    * downgradeable. Present only after migration to `version: 2`.
    */
   entities?: EntityId[];
+  /**
+   * Caller-attested dependencies of AUTHORED pages on this source, keyed by page
+   * slug. Deliberately separate from {@link concepts}: `concepts` also drives
+   * compile regeneration, orphan pruning and `rm`, none of which may rewrite or
+   * delete a page the compiler did not generate. Each attestation carries its own
+   * source hash, so {@link hash} and model ownership are unaffected.
+   */
+  authored?: Record<string, SourceAttestation>;
 }
 
 /** Root shape of .llmwiki/state.json. */

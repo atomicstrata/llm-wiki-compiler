@@ -27,13 +27,14 @@ import { diskStreamingDirectory, type StreamingLocalDirectory } from "../../stor
 import type { LegacyLocalReads } from "../../storage/legacy-local-reads.js";
 import { isSourceExcluded, isSourceSelected, loadSourceSelectionFrom, type SourceSelection } from "../../sources/selection.js";
 import { SOURCES_DIR } from "../../utils/constants.js";
-import type { SourceChange } from "../../utils/types.js";
+import type { SourceChange, SourceState } from "../../utils/types.js";
 import { CompileStateError, ORDINAL_LIMIT } from "../../cstate/contracts.js";
 import { BatchCompileError, seqKey } from "./contracts.js";
 import { inheritPublished } from "./inherit.js";
 import { readSourceBounded } from "./sources.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
+import { isRetiredAuthored } from "../../utils/state.js";
 import { report } from "./report.js";
 
 /** A listing row. */
@@ -127,10 +128,50 @@ export function classify(previous: string | undefined, hash: string): SourceChan
   return previous === hash ? "unchanged" : "changed";
 }
 
+/** Row key of a slug some source attests an authored page for (read at extraction, by point lookup). */
+export const authoredSlugKey = (slug: string): string => `au:${slug}`;
+
+/** Remember the slugs `entry` attests, so extraction can protect those pages without rescanning the state. */
+async function recordAuthored(run: BatchRun, entry: SourceState | undefined): Promise<void> {
+  for (const slug of Object.keys(entry?.authored ?? {})) await run.put(authoredSlugKey(slug), 1);
+}
+
 /** Append one detected row. */
 async function detectedRow(run: BatchRun, seq: number, row: DetectedRowV1): Promise<void> {
   await run.put(seqKey("d:", seq), row);
   await run.put(`k:${row.file}`, seq);
+}
+
+/** Detect every listed source; a promoted or explicitly rebuilt `unchanged` source is scoped `changed`. Returns the rows written. */
+async function detectListed(run: BatchRun, state: StateSnapshot, promote: boolean, forced: ReadonlySet<string>): Promise<number> {
+  let seq = 0;
+  let forcedListed = 0;
+  for await (const row of run.scan("f:")) {
+    const file = row.k.slice(2);
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    const detected = classify(entry?.hash, (row.v as ListedSourceV1).hash as string);
+    if (forced.has(file)) forcedListed += 1;
+    const promoted = detected === "unchanged" && (promote || forced.has(file));
+    await detectedRow(run, seq++, { file, detected, scoped: promoted ? "changed" : detected });
+  }
+  if (forcedListed !== forced.size) listingChanged("a --rebuild-source selection (one of its sources is not in the run's listing)");
+  return seq;
+}
+
+/** Detect the state's sources missing from the listing as deleted (retired authored entries are skipped). Returns the next row number. */
+async function detectMissing(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads, first: number): Promise<number> {
+  let seq = first;
+  const selection = await loadSourceSelectionFrom(reads);
+  for await (const file of state.sourcesInOrder()) {
+    if ((await run.get(`f:${file}`)) !== undefined) continue;
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    if (isRetiredAuthored(entry)) continue;
+    await detectedRow(run, seq++, { file, detected: "deleted", scoped: "deleted", ...(isSourceSelected(file, selection) ? {} : { reason: "deselected" as const }) });
+    await report(run, { kind: "deleted", file });
+  }
+  return seq;
 }
 
 /**
@@ -142,24 +183,8 @@ async function detectedRow(run: BatchRun, seq: number, row: DetectedRowV1): Prom
  * resume replays the same promotion).
  */
 export async function runDetection(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads, rebuildSources: readonly string[] = []): Promise<void> {
-  const promote = promptModifiersChanged(state.meta.promptModifiers ?? undefined);
-  const forced = new Set(rebuildSources);
-  let seq = 0;
-  let forcedListed = 0;
-  for await (const row of run.scan("f:")) {
-    const file = row.k.slice(2);
-    const detected = classify((await state.source(file))?.hash, (row.v as ListedSourceV1).hash as string);
-    if (forced.has(file)) forcedListed += 1;
-    const promoted = detected === "unchanged" && (promote || forced.has(file));
-    await detectedRow(run, seq++, { file, detected, scoped: promoted ? "changed" : detected });
-  }
-  if (forcedListed !== forced.size) listingChanged("a --rebuild-source selection (one of its sources is not in the run's listing)");
-  const selection = await loadSourceSelectionFrom(reads);
-  for await (const file of state.sourcesInOrder()) {
-    if ((await run.get(`f:${file}`)) !== undefined) continue;
-    await detectedRow(run, seq++, { file, detected: "deleted", scoped: "deleted", ...(isSourceSelected(file, selection) ? {} : { reason: "deselected" as const }) });
-    await report(run, { kind: "deleted", file });
-  }
+  const listedCount = await detectListed(run, state, promptModifiersChanged(state.meta.promptModifiers ?? undefined), new Set(rebuildSources));
+  const seq = await detectMissing(run, state, reads, listedCount);
   run.counters.detected = seq;
   run.counters.deleted = await countScoped(run, "deleted");
   run.counters.unchanged = await countScoped(run, "unchanged");
