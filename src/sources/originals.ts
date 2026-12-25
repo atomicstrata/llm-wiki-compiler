@@ -55,14 +55,15 @@ export function originalsFolder(id: string): string {
 
 /**
  * Keep one copy for a source. Never replaces a file: one already there must
- * hold the same bytes, and is not recorded as made by ingest unless it was.
+ * hold the same bytes, and is not recorded as made by ingest. A copy is recorded
+ * only after this call has created it, so a failure can leave a copy that `rm`
+ * keeps, but never a record that lets `rm` delete someone else's file.
  * @throws When the folder leaves the project, or a file there does not match its name.
  */
 export async function keepOriginal(root: string, id: string, original: OriginalFile): Promise<void> {
   const folder = path.join(root, originalsFolder(id));
   const leaf = path.join(folder, original.name);
   const names = await readKeptNames(root, folder);
-  if (!names.includes(original.name) && !(await leafPresent(folder, original.name))) await addKeptName(root, folder, names, original.name);
   try {
     await atomicWriteNoReplace(leaf, original.bytes, { confineRoot: root, exactParent: true, mode: PRIVATE_FILE_MODE });
   } catch (error) {
@@ -71,6 +72,7 @@ export async function keepOriginal(root: string, id: string, original: OriginalF
     if (read.kind === "ok" && read.body.equals(original.bytes)) return;
     throw new Error(`${originalsFolder(id)}/${original.name} does not match the file it was kept from. Remove it and ingest the file again.`);
   }
+  if (!names.includes(original.name)) await addKeptName(root, folder, names, original.name);
 }
 
 /** A kept copy, with a test for whether a file is still the one whose contents were checked. */
@@ -122,7 +124,7 @@ async function filesBeside(root: string, id: string): Promise<ConfinedDirEntry[]
 async function readFolder(root: string, id: string): Promise<{ kept: KeptCopy[]; others: number }> {
   const files = await filesBeside(root, id);
   const folder = path.join(root, originalsFolder(id));
-  const made = new Set(files.length > 0 ? await readKeptNames(root, folder) : []);
+  const made = new Set(await readKeptNames(root, folder));
   const kept: KeptCopy[] = [];
   for (const { name, kind } of files) {
     const copy = kind === "file" && COPY_NAME.test(name) && made.has(name) ? await checkedCopy(root, folder, name) : null;

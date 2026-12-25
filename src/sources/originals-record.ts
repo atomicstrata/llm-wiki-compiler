@@ -5,8 +5,9 @@
  *
  * A matching name and digest does not prove who made a file: a user may keep
  * their own file there under its digest. Removal deletes only files named here.
- * A name is recorded before its copy is written, so an interrupted ingest can
- * leave a name without a file, but never a copy that nothing accounts for.
+ * A name is recorded only after ingest has created its copy, so an interrupted
+ * ingest can leave a copy that removal keeps, but never a name that would let
+ * removal delete a file someone else puts there later.
  */
 
 import path from "node:path";
