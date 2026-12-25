@@ -35,6 +35,7 @@ import { MorseProvider } from "../providers/morse.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
+import { MartLLMProvider } from "../providers/martllm.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -140,6 +141,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getAtlaraProvider();
     case "hopscotch":
       return getHopscotchProvider();
+    case "martllm":
+      return getMartLLMProvider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -199,7 +202,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch" | "martllm",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -313,6 +316,18 @@ function getHopscotchProvider(): HopscotchProvider {
   return new HopscotchProvider(getModelForProvider("hopscotch"), apiKey);
 }
 
+/** Build the MartLLM chat client with the same nonblank-key rule as the guard. */
+function getMartLLMProvider(): MartLLMProvider {
+  const apiKey = readOptionalEnv("MARTLLM_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "MartLLM provider requires MARTLLM_API_KEY environment variable.\n" +
+      "  Set it with: export MARTLLM_API_KEY=your_key",
+    );
+  }
+  return new MartLLMProvider(getModelForProvider("martllm"), apiKey);
+}
+
 function getAnthropicProvider(): AnthropicProvider {
   const model = resolveAnthropicModelFromEnv() ?? PROVIDER_MODELS.anthropic;
   const baseURL = resolveAnthropicBaseURLFromEnv();
@@ -378,6 +393,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch" | "martllm",
   );
 }
