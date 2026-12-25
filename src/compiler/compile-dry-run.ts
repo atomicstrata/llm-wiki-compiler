@@ -33,8 +33,7 @@ import { withQuiet } from "../utils/output.js";
 import type { CompileOptions, WikiState } from "../utils/types.js";
 import type { BatchRunOptions } from "./batch/contracts.js";
 import { assertSupportedBatchOptions } from "./batch/options.js";
-import { listCandidates } from "./candidates.js";
-import { localCompileAccess, pendingSourceStatesFrom, type CompileAccess } from "./compile-access.js";
+import { diskProposalReads, localCompileAccess, type CompileAccess } from "./compile-access.js";
 import { prepareCompile, type CompilePreparation } from "./compile-phases.js";
 import { capped, finishPlan, journalVerdict, zeroDryRunCounts, type CompileDryRunPlanV1, type DryRunCountsV1 } from "./dry-run-plan.js";
 import { planSegmentedDryRun } from "./batch/dry-run.js";
@@ -49,8 +48,8 @@ const CLASSIC_ACCESS = "read-only: no lock, journal recovery, page, state, candi
 function readOnlyAccess(root: string, state: WikiState): CompileAccess {
   const refuse = async (): Promise<never> => { throw new Error("a dry run writes no review candidate"); };
   return localCompileAccess(diskLocalReads(root), {
+    ...diskProposalReads(root),
     readState: async () => state,
-    pendingSourceStates: () => pendingSourceStatesFrom(() => listCandidates(root)),
     emitCandidate: refuse,
     discardCandidatesForSlug: refuse,
   });

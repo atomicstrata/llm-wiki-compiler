@@ -195,13 +195,14 @@ function isNonConceptTarget(candidate: ReviewCandidate): boolean {
   return Boolean(candidate.targetEntityType) || candidate.targetDirectory === "queries";
 }
 
-/** The compile state and proposal queue of the local project at `root`, on the legacy stores. */
-function diskCompileRecords(root: string): CompileRecords {
+/**
+ * What a compile reads from the proposal queue of the local project at `root`,
+ * writing nothing. A compile and its dry run share it, so a plan treats a stale
+ * proposal exactly as the compile it describes would.
+ */
+export function diskProposalReads(root: string): Pick<CompileRecords, "pendingSourceStates" | "hasUnresolvedEdit"> {
   return {
-    readState: async () => (await CompileStateDraft.load(root)).read(),
     pendingSourceStates: () => pendingSourceStatesFrom(() => listCandidates(root), async (candidate) => !(await targetUnchangedSincePropose(root, candidate))),
-    emitCandidate: (draft) => writeCandidate(root, draft),
-    discardCandidatesForSlug: async (slug) => { await deleteCandidateBySlug(root, slug); },
     hasUnresolvedEdit: async (slug) => {
       for (const candidate of await listCandidates(root)) {
         if (candidate.slug !== slug || isNonConceptTarget(candidate)) continue;
@@ -209,6 +210,16 @@ function diskCompileRecords(root: string): CompileRecords {
       }
       return false;
     },
+  };
+}
+
+/** The compile state and proposal queue of the local project at `root`, on the legacy stores. */
+function diskCompileRecords(root: string): CompileRecords {
+  return {
+    ...diskProposalReads(root),
+    readState: async () => (await CompileStateDraft.load(root)).read(),
+    emitCandidate: (draft) => writeCandidate(root, draft),
+    discardCandidatesForSlug: async (slug) => { await deleteCandidateBySlug(root, slug); },
   };
 }
 
