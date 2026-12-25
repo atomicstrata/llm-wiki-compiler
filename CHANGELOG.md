@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pages excluded from context (`includeInContext: false`) no longer appear as graph nodes, bridges or edges in `llmwiki context` results. The viewer graph is unchanged.
 
+### Fixed
+
+- **Review proposals no longer overwrite a page edited after staging.** A proposal from `compile --review` (or held by review policy), from `import --okf`, or staged through the SDK or a connector now records the exact live page it was generated against, or that none existed. `review approve` and `review approve-batch` refuse, keeping the page and the proposal, when the page was edited, replaced, deleted or created afterwards. Approving a proposal whose page is unchanged works as before, and proposals staged by an earlier release record no page and are approved as before. Links the tool itself adds to a page do not make a pending proposal stale, and an approval interrupted after its page was written can be retried while the page is exactly what it wrote. `wiki.promoteStagedPage` in the SDK now checks the same recorded page. A plain `compile` that regenerates a page with a stale pending proposal holds the new page for review instead of writing it over the edit, and keeps holding it, through any later regeneration, until the proposal is approved or rejected. `compile --review` re-proposes a stale compile proposal; import, connector and SDK proposals are recovered by rejecting and re-staging (see the review docs). The project lock does not stop an editor, so the check and the write are not atomic.
+
 ### Sources
 
 - Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page. Removing an attested source keeps the attestation: the page reads stale and its slug stays protected from later compiles.

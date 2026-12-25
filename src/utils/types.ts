@@ -351,6 +351,13 @@ export interface ReviewCandidate {
    * no precondition at all.
    */
   expectTargetAbsent?: boolean;
+  /**
+   * Set when a person's edit of the live page made an earlier proposal for it stale
+   * and nobody has approved or rejected the proposal since. A compile that replaces
+   * the proposal carries the marker over, and no compile writes that page live while
+   * a marked proposal is pending. Only approving or rejecting clears it.
+   */
+  unresolvedEdit?: true;
   /** Host-authored provenance for connector-fetched candidates. */
   connectorProvenance?: ConnectorProvenance;
   /** Confidence parsed from the generated page frontmatter, for review display. */

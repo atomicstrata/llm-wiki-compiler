@@ -6,9 +6,11 @@
  * moved behind the legacy-compatibility read binding.
  *
  * `fixtures/t1-journey-incumbent.json` is what the shared driver observed when
- * run against a build of the pinned public base `47769971`, adjusted for
- * the v8 prompt stamp only: that line of the shown candidate and the digests
- * of the files that carry it. Each case runs
+ * run against a build of the pinned public base `47769971`, adjusted for two
+ * later additions only: the v8 prompt stamp (that line of the shown candidate
+ * and the digests of the files that carry it), and the `expectedTargetHash` a
+ * proposal records for the page it was made against (the digests of the pending
+ * proposal files; without that one line they equal the original). Each case runs
  * the SAME driver against this tree's build and requires an equal observation: every
  * command's exit code and output, every resulting file's digest, and every
  * provider request in order. Generated metadata is tokenized position by
