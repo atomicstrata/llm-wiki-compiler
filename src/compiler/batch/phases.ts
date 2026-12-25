@@ -69,7 +69,7 @@ const reuseAllowed = (run: BatchRun, state: StateSnapshot): boolean => state.met
 /** Every phase's body. */
 const BODIES: Readonly<Record<Exclude<BatchPhase, "done" | "superseded">, PhaseBody>> = {
   listing: ({ run, root, reads }) => runListing(run, root, reads),
-  detect: ({ run, reads }, state) => runDetection(run, state, reads),
+  detect: ({ run, reads, options }, state) => runDetection(run, state, reads, options.rebuildSources),
   closure: ({ run }, state) => runClosure(run, state),
   "orphan-deleted": ({ run }, state) => runDeletionOrphans(run, state),
   extract: ({ run, concurrency }, state) => runExtraction({ run, state, access: batchAccess(run), concurrency, reuseAllowed: reuseAllowed(run, state) }),

@@ -42,6 +42,7 @@ import type { SchemaConfig } from "../schema/index.js";
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { timeStage } from "../utils/stage-timing.js";
+import { forceRebuild } from "./rebuild-sources.js";
 import type {
   ChangeBuckets,
   MergedConcept,
@@ -82,7 +83,7 @@ function applyChangeFilter(
 }
 
 /** Append affected-source changes (logging each addition) to the change list. */
-function augmentWithAffectedSources(changes: SourceChange[], affected: string[]): void {
+function augmentWithAffectedSources(changes: SourceChange[], affected: readonly string[]): void {
   for (const file of affected) {
     output.status("~", output.info(`${file} [affected by shared concept]`));
     changes.push({ file, status: "changed" });
@@ -103,13 +104,17 @@ function augmentWithAffectedSources(changes: SourceChange[], affected: string[])
  * recorded digest at all — and comparing against that absent value would make
  * clearing a modifier look like no change, because "none selected" is exactly
  * what an absent digest means.
+ *
+ * A source whose rebuild was explicitly requested (`forced`) is never demoted:
+ * the request is exactly to run it again whatever a candidate already covers.
  */
-async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[]): Promise<void> {
+async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[], forced: ReadonlySet<string>): Promise<void> {
   const pending = await access.pendingSourceStates();
   if (pending.size === 0) return;
   const requested = promptModifiersDigest();
   for (const change of changes) {
     if (change.status !== "new" && change.status !== "changed") continue;
+    if (forced.has(change.file)) continue;
     const entry = pending.get(change.file);
     if (!entry || entry.modifiers !== requested) continue;
     const currentHash = await access.hashSource(change.file);
@@ -128,6 +133,8 @@ export interface CompilePreparation {
   /** What this run acts on. */
   changes: SourceChange[];
   reusableSources: ReadonlySet<string>;
+  /** Unchanged sources scheduled because they share a concept with a compiled or deleted one (appended to `changes`). */
+  affected: readonly string[];
   reconciliationSlugs: ReadonlySet<string>;
   buckets: ChangeBuckets;
 }
@@ -152,16 +159,18 @@ export async function prepareCompile(
   reportSchemaStatus(schema);
   const state = await loadState();
   const detected = await timeStage("compile.detect-changes", () => access.detectChanges(state));
-  const changes = promoteForPromptModifiers(
+  const forced = new Set(options.rebuildSources ?? []);
+  const changes = forceRebuild(promoteForPromptModifiers(
     applyChangeFilter(detected, options.changeFilter),
     state,
-  );
-  await markUnchangedPendingSources(access, changes);
+  ), forced);
+  await markUnchangedPendingSources(access, changes, forced);
   const reusableSources = reusableSourceFiles(state, changes, detected, Boolean(options.review));
-  augmentWithAffectedSources(changes, findAffectedSources(state, changes, detected));
+  const affected = findAffectedSources(state, changes, detected);
+  augmentWithAffectedSources(changes, affected);
   const reconciliationSlugs = findReconciliationSlugs(state, changes);
   return {
-    schema, reviewPolicy, state, detected, changes, reusableSources, reconciliationSlugs,
+    schema, reviewPolicy, state, detected, changes, reusableSources, affected, reconciliationSlugs,
     buckets: bucketChanges(changes),
   };
 }

@@ -8,33 +8,23 @@
  * asserted on the segmented compile state.
  */
 
-import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it, vi } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { createWiki } from "../../src/index.js";
 import { readState } from "../../src/utils/state.js";
-import { compileUnderTestProvider, failAdvanceInto, freshRoot, modelCallCount, segment, stubDeterministicProvider, useTestProvider, writeSources, sourceNaming } from "./helpers.js";
-import { afterEach, beforeEach } from "../config/storage-profile-hooks.js";
-
-const TIMEOUT_MS = 900_000;
-const OFF = { embeddings: false } as const;
-const SOURCE_TEXT = sourceNaming("S", "Alpha", "Beta");
-const PAGE_TEXT = "---\ntitle: Alpha\nsummary: authored\nsources: [s.md]\n---\nWritten by hand.\n";
-const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+import { compileUnderTestProvider, failAdvanceInto, modelCallCount, segment, stubDeterministicProvider, sourceNaming } from "./helpers.js";
+import { OFF, PAGE_TEXT, SOURCE_TEXT, TIMEOUT_MS, attestAuthored, registerAuthoredHooks, sha, writeAuthoredProject } from "./authored-fixture.js";
 
 let root = "";
-beforeEach(() => useTestProvider());
-afterEach(async () => { vi.restoreAllMocks(); if (root) await rm(root, { recursive: true, force: true }); });
+registerAuthoredHooks(() => root);
 
 /** A plain project holding s.md (Alpha, Beta) and the authored alpha page, not yet attested. */
 async function authoredProject(extra: Record<string, string> = {}): Promise<void> {
-  root = await freshRoot("authored");
-  await writeSources(root, { "s.md": SOURCE_TEXT, ...extra });
-  await writeFile(path.join(root, "wiki", "concepts", "alpha.md"), PAGE_TEXT);
+  root = await writeAuthoredProject("authored", extra);
 }
 
-const attest = () => createWiki({ root }).attestPageSources({ page: "alpha", pageHash: sha(PAGE_TEXT), sources: [{ file: "s.md", hash: sha(SOURCE_TEXT) }] });
+const attest = () => attestAuthored(root);
 
 /** After the compile: authored bytes and attestation kept, Beta compiled and owned, nothing pending. */
 async function expectAuthoredPreserved(stillPending: string[] = []): Promise<void> {

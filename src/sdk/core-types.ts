@@ -17,6 +17,7 @@ export type * from "./catalog-facade.js";
 
 import type { CompileResult, IngestResult, QueryResult } from "../utils/types.js";
 import type { ReportPageV1 } from "../compiler/batch/report.js";
+import type { CompileDryRunPlanV1 } from "../compiler/dry-run-plan.js";
 import type { IngestTextInput } from "../commands/ingest.js";
 import type { LintSummary } from "../linter/types.js";
 import type { TieredLintReportV1 } from "../linter/tiers.js";
@@ -285,7 +286,26 @@ export interface SdkCompileOptions {
   batchSize?: number;
   /** Segmented projects only: supersede the active batch run and start over from the current inputs. */
   restart?: boolean;
+  /**
+   * Explicit per-source concept budget, an integer from 1 to 20. The
+   * extraction prompt and tool schema state it, and an extraction answer over
+   * it fails before page generation instead of being trimmed. Omitted keeps
+   * the default request; changing or clearing it recompiles affected pages.
+   * Equivalent to [`compile --max-concepts`](/cli/compile).
+   */
+  maxConceptsPerSource?: number;
+  /**
+   * Extract these sources again (source-relative ids, e.g. `notes/a.md`) even
+   * when unchanged, never from their old extraction. ADDITIVE, not a filter:
+   * every other new, changed or deleted source is still compiled. Refused
+   * (unknown, escaping, linked, excluded or unreadable ids) before the
+   * provider check and before any effect.
+   */
+  rebuildSources?: readonly string[];
 }
+
+/** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
+export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency">;
 
 /** Options for `getContextPack`. Maps onto the subset of BuildContextPackOptions needed externally. */
 export interface ContextPackOptions {
@@ -362,6 +382,15 @@ export interface WikiCore {
    * with the returned `cursor`.
    */
   compileReport(runId: string, options?: { cursor?: string }): Promise<ReportPageV1>;
+  /**
+   * The next compile's plan (selected sources, affected owners, ownership
+   * pages, estimates and their basis, verdict) with NO model call, NO provider
+   * credential and no page, state, candidate or run-store write. Needs no
+   * credentials. A segmented project's plan registers only the standard
+   * transient indexed-reader lease, held until this process exits. Passing
+   * `batchSize` or `restart` refuses.
+   */
+  compileDryRun(options?: SdkCompileDryRunOptions): Promise<CompileDryRunPlanV1>;
   /**
    * Pick and hydrate the most relevant pages for a question. Requires LLM credentials.
    *

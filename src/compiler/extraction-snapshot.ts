@@ -13,7 +13,7 @@ import { requireOnUse } from "../utils/require-on-use.js";
 import { extractionProviderIdentity } from "../utils/extraction-provider.js";
 import type { ExtractedConcept, SourceState, SourceChange, WikiState } from "../utils/types.js";
 import type { ExtractionResult } from "./deps.js";
-import { buildExtractionPrompt, CONCEPT_EXTRACTION_TOOL, PROMPT_VERSION } from "./prompts.js";
+import { activeConceptExtractionTool, buildExtractionPrompt, PROMPT_VERSION } from "./prompts.js";
 import { plainConceptTitle } from "./concept-title.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
@@ -55,7 +55,7 @@ export function extractionFingerprint(): string {
   const host = compilerModelScope()?.models.extraction;
   return extractionSourceHash(JSON.stringify([
     PROMPT_VERSION, ...(host ? [host.provider, host.model] : extractionProviderIdentity()),
-    buildExtractionPrompt("", ""), CONCEPT_EXTRACTION_TOOL,
+    buildExtractionPrompt("", ""), activeConceptExtractionTool(),
   ]));
 }
 

@@ -28,6 +28,9 @@ import { withQuiet } from "../utils/output.js";
 import { ingestSource, ingestTextSource } from "../commands/ingest.js";
 import { compileAndReport } from "../compiler/index.js";
 import { readReport } from "../compiler/batch/report.js";
+import { assertConceptBudget } from "../compiler/concept-policy.js";
+import { compileDryRun } from "../compiler/compile-dry-run.js";
+import { checkedRebuildSources } from "../compiler/rebuild-sources.js";
 import { assertCompileOptionsRoutable } from "../compiler/batch/route.js";
 import { generateAnswer, assertQuerySaveOptions } from "../commands/query.js";
 import { lint, lintByTier } from "../linter/index.js";
@@ -102,8 +105,8 @@ export async function initWikiCore(options: InitWikiOptions): Promise<WikiCore> 
   return createWikiCoreAtRoot(root, options);
 }
 
-/** The compile members of the core at `root`: the compile itself and the read-only page of a batch run's report. */
-function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport"> {
+/** The compile members of the core at `root`: the compile itself, its keyless dry run, and the read-only page of a batch run's report. */
+function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport" | "compileDryRun"> {
   return {
     compile: (opts: SdkCompileOptions = {}) =>
       runQuiet(async () => {
@@ -111,10 +114,14 @@ function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport
         await assertScaleReady(root);
         // An option this project's compile body does not support refuses before the provider check too.
         await assertCompileOptionsRoutable(root, opts);
+        // An invalid budget or rebuild selection refuses before the provider check too (the compile re-checks them).
+        assertConceptBudget(opts.maxConceptsPerSource);
+        await checkedRebuildSources(root, opts.rebuildSources);
         ensureCompileProviderAvailable(opts.embeddings !== false);
         return compileAndReport(root, opts);
       }),
     compileReport: (runId, opts = {}) => runQuiet(() => readReport(root, runId, opts.cursor)),
+    compileDryRun: (opts = {}) => runQuiet(() => compileDryRun(root, opts)),
   };
 }
 

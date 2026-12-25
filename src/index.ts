@@ -53,7 +53,7 @@ export type { RecordIntentV1 } from "@atomicstrata/llmwiki-core";
 export type { PreparedEffectRefV1 } from "@atomicstrata/llmwiki-core";
 export type { SdkOperationOptions, WikiOperationSurface, RecordPreparationResultV1 } from "@atomicstrata/llmwiki-core";
 export type { Wiki } from "./sdk/types.js";
-export type { CreateWikiOptions, SdkCompileOptions, ContextPackOptions } from "@atomicstrata/llmwiki-core";
+export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, ContextPackOptions } from "@atomicstrata/llmwiki-core";
 
 // Result/input types for the Wiki facade methods, re-exported so typed
 // consumers don't have to deep-import from internal module paths.
@@ -243,3 +243,4 @@ export { openFederation } from "@atomicstrata/llmwiki-core";
 export type { FederationSessionV2, OpenFederationOptions, FederatedResultsV2, OverviewProposeRequestV2, QueuePageV2, QualityResultV2, GroupEntryV2, GroupResultV2 } from "@atomicstrata/llmwiki-core";
 export type { CustodyHandleV2, DetachedStepV2, DetachedStatusV2, GenerationRecordV2, BacklogPlanV2 } from "@atomicstrata/llmwiki-core";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "@atomicstrata/llmwiki-core";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "@atomicstrata/llmwiki-core";
