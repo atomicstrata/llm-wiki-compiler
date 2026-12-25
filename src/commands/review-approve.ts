@@ -68,6 +68,8 @@ import { isConnectorCandidate } from "../connectors/origin.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import type { ReviewCandidate } from "../utils/types.js";
+import { stillLiveDisputes } from "../review/conflicts.js";
+import { safeText } from "../review/conflicts-format.js";
 import { runReviewUnderLock, readCandidateUnderLock } from "./review-helpers.js";
 import { checkCandidatePublication, checkAnswerPlan, isValidatedAnswer } from "./review-publication.js";
 import { finalizeReviewApprovals } from "./review-finalize.js";
@@ -99,6 +101,8 @@ export interface ReviewApproveSteps {
   finalize(root: string, candidates: ReviewCandidate[]): Promise<void>;
   /** Validate custody now and return cleanup for that exact record. */
   prepareDeletion(root: string, id: string, candidate: ReviewCandidate): Promise<() => Promise<unknown>>;
+  /** Read-only report after approval; reports its own trouble and never throws or sets the exit code. Local: {@link reportStillDisputed}. */
+  reportDisputes(root: string, candidate: ReviewCandidate): Promise<void>;
 }
 
 /** Local disk operations for single-candidate approval; not exported by a package index. */
@@ -112,6 +116,7 @@ const localReviewApproveSteps: ReviewApproveSteps = Object.freeze({
   applyPlanned: (root: string, planned: PagePlannedMutation[]) => applyApprovedMutationsLocked(root, planned),
   finalize: (root: string, candidates: ReviewCandidate[]) => finalizeReviewApprovals(root, candidates),
   prepareDeletion: (root: string, id: string, candidate: ReviewCandidate) => prepareCandidateDeletion(root, id, candidate),
+  reportDisputes: (root: string, candidate: ReviewCandidate) => reportStillDisputed(root, candidate),
 });
 
 /** Approve a pending candidate by promoting its body into wiki/concepts/. */
@@ -178,6 +183,25 @@ export async function approveUnderLockWith(
   await steps.finalize(root, [candidate]);
   await clearCandidate();
   output.status("✓", output.dim(`Candidate ${id} cleared.`));
+  await steps.reportDisputes(root, candidate);
+}
+
+/**
+ * Name each live page this proposal disputed that approval left in place, after the
+ * approval is complete. It is advice only: approval neither changes nor demotes those
+ * pages, and nothing here can fail an approval that succeeded or change its exit code.
+ */
+async function reportStillDisputed(root: string, candidate: ReviewCandidate): Promise<void> {
+  try {
+    for (const page of await stillLiveDisputes(root, candidate)) {
+      const slug = safeText(page.slug);
+      output.status("!", output.warn(page.unreadableReason
+        ? `Could not check whether ${slug} is still live and disputed: ${safeText(page.unreadableReason)}`
+        : page.orphaned ? `Still on disk but orphaned: ${slug}` : `Still live and disputed: ${slug}`));
+    }
+  } catch (error) {
+    output.status("!", output.warn(`Could not check for still-disputed pages: ${safeText(error instanceof Error ? error.message : "unknown error")}`));
+  }
 }
 
 /** Refuse an unavailable or ambiguous review store before the first live effect. */
