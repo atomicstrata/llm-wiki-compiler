@@ -106,6 +106,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "straitly",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -152,6 +153,8 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // Straitly's default is a low-cost model with the tool calls compile needs.
+  straitly: "deepseek/deepseek-v4-1-flash-1017",
 };
 
 /** Default Ollama API base URL. */
@@ -183,6 +186,9 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
+
+/** Straitly OpenAI-compatible API base URL. */
+export const STRAITLY_BASE_URL = "https://api.straitly.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

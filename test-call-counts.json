@@ -1077,6 +1077,7 @@
     "test/provider-openai.test.ts": {"fs":0,"spawn":0},
     "test/provider-orcarouter.test.ts": {"fs":0,"spawn":0},
     "test/provider-runcrate.test.ts": {"fs":0,"spawn":0},
+    "test/provider-straitly.test.ts": {"fs":0,"spawn":0},
     "test/provider-timeout.test.ts": {"fs":0,"spawn":0},
     "test/provider-usage-publication.test.ts": {"fs":26,"spawn":0},
     "test/provider-usage-retrieval.test.ts": {"fs":416,"spawn":0},

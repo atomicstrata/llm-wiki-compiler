@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
+  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
+  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
+  overrides it. Straitly embeddings are not wired up in llmwiki; disable
+  embedding refreshes or choose a separate embedding provider.
+
 ### Query and links
 
 - Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
