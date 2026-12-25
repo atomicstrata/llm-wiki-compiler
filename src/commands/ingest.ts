@@ -21,14 +21,15 @@
  */
 
 import path from "path";
-import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { buildFrontmatter } from "../utils/markdown.js";
 import { saveSourceUnderProjectGate } from "../operation-bundles/registered-project-lock.js";
 import { originalFile, originalsFolder, type OriginalFile } from "../sources/originals.js";
 import { appendLog } from "../utils/activity-log.js";
-import { MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IMAGE_EXTENSIONS, TRANSCRIPT_EXTENSIONS, resolveMaxSourceChars } from "../utils/constants.js";
+import { readCappedNoFollowBuffer } from "../utils/confined-read.js";
+import { MAX_ORIGINAL_BYTES, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IMAGE_EXTENSIONS, TRANSCRIPT_EXTENSIONS, resolveMaxSourceChars } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import ingestWeb, { type WebRetrievalRecord } from "../ingest/web.js";
@@ -43,6 +44,8 @@ import { assertScaleReady } from "../scale/gate.js";
 function isUrl(source: string): boolean {
   return source.startsWith("http://") || source.startsWith("https://");
 }
+
+const BYTES_PER_MIB = 1024 * 1024;
 
 /** Number of bytes to peek at when sniffing .txt content for transcript signals. */
 const TXT_SNIFF_BYTES = 2048;
@@ -370,6 +373,15 @@ export interface IngestOptions {
   keepOriginal?: boolean;
 }
 
+/** Read a file to keep. @throws When it is missing, not a regular file, or over {@link MAX_ORIGINAL_BYTES}. */
+async function readBoundedFile(source: string): Promise<Buffer> {
+  // Resolved first, because the file may be given through a link.
+  const read = await readCappedNoFollowBuffer(await realpath(source), MAX_ORIGINAL_BYTES);
+  // The length is checked again because the file may have grown while it was read.
+  if (read.kind === "ok" && read.body.length <= MAX_ORIGINAL_BYTES) return read.body;
+  throw new Error(`Cannot keep "${source}": it must be a readable regular file of at most ${MAX_ORIGINAL_BYTES / BYTES_PER_MIB} MiB.`);
+}
+
 /**
  * Run `convert` on the bytes that will be kept: a private temporary copy, so a
  * file that changes meanwhile cannot leave the text and the kept copy different.
@@ -377,7 +389,7 @@ export interface IngestOptions {
  */
 async function convertingKeptBytes<T>(source: string, convert: (file: string, original: OriginalFile) => Promise<T>): Promise<T> {
   if (isUrl(source)) throw new Error("--keep-original works only with a local file, not a web address.");
-  const original = originalFile(await readFile(source), source);
+  const original = originalFile(await readBoundedFile(source), source);
   const folder = await mkdtemp(path.join(tmpdir(), "llmwiki-original-"));
   try {
     // The same file name, because readers take the type and title from it.

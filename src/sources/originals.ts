@@ -10,6 +10,9 @@
  *   an old reference can never open newer content.
  * - Copies are grouped by source, so earlier versions stay beside the current
  *   one, and removing the source removes exactly what was kept for it.
+ * - A record beside the copies says which files ingest made (see
+ *   `originals-record.ts`). Any other file there is the user's and stays.
+ * - Copies are readable only by their owner: the original may have been private.
  *
  * Callers that write or remove hold the project lock.
  */
@@ -23,9 +26,11 @@ import { listConfinedDirBounded, type ConfinedDirEntry } from "../utils/confined
 import { openConfinedLeaf, readConfinedLeafBuffer } from "../utils/confined-read.js";
 import { ORIGINALS_DIR } from "../utils/constants.js";
 import { streamConfinedDigest } from "../utils/stream-digest.js";
+import { leafPresent } from "../storage/disk-guarded-leaves.js";
+import { addKeptName, KEPT_RECORD, PRIVATE_FILE_MODE, readKeptNames, removeKeptRecord } from "./originals-record.js";
 import { assertSafeSourceId } from "./source-record.js";
 
-/** The names this module writes. Only a file whose contents also match its name counts as a copy. */
+/** The names this module writes. */
 const COPY_NAME = /^[0-9a-f]{64}(?:\.[a-z0-9]{1,16})?$/;
 
 /** One file to keep: its bytes and the name they are kept under. */
@@ -49,15 +54,17 @@ export function originalsFolder(id: string): string {
 }
 
 /**
- * Keep one copy for a source. Never replaces a file: a copy already there must
- * hold the same bytes.
- * @throws When the folder leaves the project, or a copy there does not match its name.
+ * Keep one copy for a source. Never replaces a file: one already there must
+ * hold the same bytes, and is not recorded as made by ingest unless it was.
+ * @throws When the folder leaves the project, or a file there does not match its name.
  */
 export async function keepOriginal(root: string, id: string, original: OriginalFile): Promise<void> {
   const folder = path.join(root, originalsFolder(id));
   const leaf = path.join(folder, original.name);
+  const names = await readKeptNames(root, folder);
+  if (!names.includes(original.name) && !(await leafPresent(folder, original.name))) await addKeptName(root, folder, names, original.name);
   try {
-    await atomicWriteNoReplace(leaf, original.bytes, { confineRoot: root, exactParent: true });
+    await atomicWriteNoReplace(leaf, original.bytes, { confineRoot: root, exactParent: true, mode: PRIVATE_FILE_MODE });
   } catch (error) {
     if (!(error instanceof AtomicWriteCollisionError)) throw error;
     const read = await readConfinedLeafBuffer(root, leaf, folder, original.bytes.length);
@@ -70,16 +77,17 @@ export async function keepOriginal(root: string, id: string, original: OriginalF
 interface KeptCopy { readonly name: string; isUnchanged(now: BigIntStats): boolean }
 
 /**
- * Whether a file is still the opened one: same file, size and modification time.
+ * Whether a file is still the opened one: same file, size and times. The change
+ * time is included because a program can put the modification time back.
  * The number of links is ignored, because a backup tool may hard-link a copy.
  */
 function unchangedSince(checked: BigIntStats): (now: BigIntStats) => boolean {
-  return (now) => now.dev === checked.dev && now.ino === checked.ino && now.size === checked.size && now.mtimeNs === checked.mtimeNs;
+  return (now) => (["dev", "ino", "size", "mtimeNs", "ctimeNs"] as const).every((field) => now[field] === checked[field]);
 }
 
 /** What a source's folder holds. */
 export interface OriginalsCount {
-  /** Copies this module made: files whose contents match their name. */
+  /** Copies ingest made whose contents still match their name. */
   readonly copies: number;
   /** Any other files there. They are never removed. */
   readonly others: number;
@@ -107,15 +115,17 @@ async function filesBeside(root: string, id: string): Promise<ConfinedDirEntry[]
   // No cap: a folder too full to list could never be removed.
   const listing = state === "confined" ? await listConfinedDirBounded(root, relative, Number.MAX_SAFE_INTEGER) : undefined;
   if (listing?.kind !== "ok") throw new Error(`Cannot read the original files in ${relative}. Check that it is a regular folder inside the project.`);
-  return listing.entries.filter(({ kind }) => kind !== "directory");
+  return listing.entries.filter(({ name, kind }) => kind !== "directory" && name !== KEPT_RECORD);
 }
 
 /** Every copy kept for a source, and how many other files share its folder. */
 async function readFolder(root: string, id: string): Promise<{ kept: KeptCopy[]; others: number }> {
   const files = await filesBeside(root, id);
+  const folder = path.join(root, originalsFolder(id));
+  const made = new Set(files.length > 0 ? await readKeptNames(root, folder) : []);
   const kept: KeptCopy[] = [];
   for (const { name, kind } of files) {
-    const copy = kind === "file" && COPY_NAME.test(name) ? await checkedCopy(root, path.join(root, originalsFolder(id)), name) : null;
+    const copy = kind === "file" && COPY_NAME.test(name) && made.has(name) ? await checkedCopy(root, folder, name) : null;
     if (copy) kept.push(copy);
   }
   return { kept, others: files.length - kept.length };
@@ -128,20 +138,21 @@ export async function countOriginals(root: string, id: string): Promise<Original
 }
 
 /**
- * Remove every copy kept for a source, then its folder if that leaves it empty.
- * Only the very files whose contents were checked are removed.
+ * Remove every copy ingest made for a source, then the record of them, then the
+ * folder if that leaves it empty. Only the very files that were checked go.
  * @throws When a copy could not be removed; it is safe to run again.
  */
 export async function removeOriginals(root: string, id: string, beforeRemoveForTest?: () => Promise<void>): Promise<void> {
   const { kept, others } = await readFolder(root, id);
-  if (kept.length === 0) return;
-  await beforeRemoveForTest?.();
   const folder = path.join(root, originalsFolder(id));
+  if (!(await leafPresent(folder, KEPT_RECORD))) return;
+  await beforeRemoveForTest?.();
   for (const { name, isUnchanged } of kept) {
     const outcome = await unlinkConfinedLeafMatching(root, path.join(folder, name), folder, isUnchanged);
     if (outcome === "changed") throw new Error(`${originalsFolder(id)}/${name} changed while it was being removed, so it was left in place. Try again.`);
   }
   await fsyncConfinedDirectory(root, folder);
+  await removeKeptRecord(root, folder);
   const left = await listConfinedDirBounded(root, originalsFolder(id), others + 1);
   if (left.kind === "ok" && left.entries.length === 0) await rmdirConfinedDurable(root, folder, path.dirname(folder));
 }

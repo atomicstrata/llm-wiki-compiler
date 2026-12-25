@@ -7,15 +7,18 @@
  */
 
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { link, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ingestSource } from "../src/commands/ingest.js";
 import { rmCommandWith, type RmSteps } from "../src/commands/rm.js";
+import { KEPT_RECORD } from "../src/sources/originals-record.js";
 import { countOriginals, keepOriginal, originalFile, removeOriginals } from "../src/sources/originals.js";
 import { applyRemovalLocked, planRemoval } from "../src/sources/removal.js";
 import { deleteSource } from "../src/sources/store.js";
+import { MAX_ORIGINAL_BYTES } from "../src/utils/constants.js";
 import { parseFrontmatter } from "../src/utils/markdown.js";
 import * as output from "../src/utils/output.js";
 import { managedTempRoots } from "./fixtures/managed-temp-roots.js";
@@ -35,15 +38,46 @@ async function keptProject(): Promise<{ root: string; file: string; kept: string
   return { root, file, kept: path.join(root, "originals", "survey.md") };
 }
 
+/** The kept files without the record of which files ingest made. */
+const copiesIn = async (folder: string): Promise<string[]> => (await readdir(folder)).filter((name) => name !== KEPT_RECORD).sort();
+
 const recorded = async (root: string): Promise<unknown> =>
   parseFrontmatter(await readFile(path.join(root, "sources/survey.md"), "utf-8")).meta.original;
 
 describe("ingest with the original kept", () => {
   it("keeps the exact bytes and names them in the saved source", async () => {
     const { root, kept } = await keptProject();
-    expect(await readdir(kept)).toEqual([nameOf(FIRST)]);
+    expect(await copiesIn(kept)).toEqual([nameOf(FIRST)]);
     expect(await readFile(path.join(kept, nameOf(FIRST)), "utf-8")).toBe(FIRST);
     expect(await recorded(root)).toBe(nameOf(FIRST));
+  });
+
+  it.skipIf(process.platform === "win32")("keeps a private file private", async () => {
+    const [root, outside] = [await roots.create("originals"), await roots.create("originals-in")];
+    const file = path.join(outside, "survey.md");
+    await writeFile(file, FIRST, { mode: 0o600 });
+    const umask = process.umask(0o022);
+    try {
+      await ingestSource(root, file, [], { keepOriginal: true });
+    } finally {
+      process.umask(umask);
+    }
+    const folder = path.join(root, "originals/survey.md");
+    for (const name of await readdir(folder)) expect((await stat(path.join(folder, name))).mode & 0o777).toBe(0o600);
+  });
+
+  it("refuses a file over the size limit", async () => {
+    const [root, outside] = [await roots.create("originals"), await roots.create("originals-in")];
+    const file = path.join(outside, "large.md");
+    await writeFile(file, "");
+    await truncate(file, MAX_ORIGINAL_BYTES + 1);
+    await expect(ingestSource(root, file, [], { keepOriginal: true })).rejects.toThrow("100 MiB");
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a named pipe instead of waiting on it", async () => {
+    const [root, outside] = [await roots.create("originals"), await roots.create("originals-in")];
+    execFileSync("mkfifo", [path.join(outside, "pipe.md")]);
+    await expect(ingestSource(root, path.join(outside, "pipe.md"), [], { keepOriginal: true })).rejects.toThrow("regular file");
   });
 
   it("keeps nothing unless asked", async () => {
@@ -58,7 +92,7 @@ describe("ingest with the original kept", () => {
     const { root, file, kept } = await keptProject();
     await writeFile(file, SECOND);
     await ingestSource(root, file, [], { keepOriginal: true });
-    expect((await readdir(kept)).sort()).toEqual([nameOf(FIRST), nameOf(SECOND)].sort());
+    expect(await copiesIn(kept)).toEqual([nameOf(FIRST), nameOf(SECOND)].sort());
     expect(await recorded(root)).toBe(nameOf(SECOND));
   });
 
@@ -115,15 +149,32 @@ describe("ingest with the original kept", () => {
 });
 
 describe("removing a source with kept originals", () => {
-  it("leaves a file it did not make, whatever its name, and an empty folder", async () => {
-    const root = await roots.create("originals");
-    const foreign = `${"0".repeat(64)}.pdf`;
-    await mkdir(path.join(root, "originals/a.md"), { recursive: true });
-    await mkdir(path.join(root, "originals/b.md"));
-    await writeFile(path.join(root, "originals/a.md", foreign), "mine");
-    expect([await deleteSource(root, "a.md"), await deleteSource(root, "b.md")]).toEqual([false, false]);
-    expect(await readdir(path.join(root, "originals/a.md"))).toEqual([foreign]);
-    expect((await readdir(path.join(root, "originals"))).sort()).toEqual(["a.md", "b.md"]);
+  it("leaves files it did not make, even one named by its own digest", async () => {
+    const { root, kept } = await keptProject();
+    await writeFile(path.join(kept, nameOf(SECOND)), SECOND);
+    const absent = path.join(root, "originals/absent.md");
+    await mkdir(absent);
+    await writeFile(path.join(absent, nameOf(SECOND)), SECOND);
+    expect(await countOriginals(root, "survey.md")).toEqual({ copies: 1, others: 1 });
+    expect([await deleteSource(root, "survey.md"), await deleteSource(root, "absent.md")]).toEqual([true, false]);
+    expect([await readdir(kept), await readdir(absent)]).toEqual([[nameOf(SECOND)], [nameOf(SECOND)]]);
+  });
+
+  it("does not take over a matching file that was there before", async () => {
+    const { root, file, kept } = await keptProject();
+    await writeFile(path.join(kept, nameOf(SECOND)), SECOND);
+    await writeFile(file, SECOND);
+    await ingestSource(root, file, [], { keepOriginal: true });
+    await deleteSource(root, "survey.md");
+    expect(await readdir(kept)).toEqual([nameOf(SECOND)]);
+  });
+
+  it("refuses to remove anything when its record is damaged", async () => {
+    const { root, kept } = await keptProject();
+    await writeFile(path.join(kept, KEPT_RECORD), "{");
+    await expect(deleteSource(root, "survey.md")).rejects.toThrow(KEPT_RECORD);
+    expect(await copiesIn(kept)).toEqual([nameOf(FIRST)]);
+    expect(await readdir(path.join(root, "sources"))).toEqual(["survey.md"]);
   });
 
   it("removes a copy that a backup tool has hard-linked elsewhere", async () => {
@@ -138,10 +189,11 @@ describe("removing a source with kept originals", () => {
   it("leaves a copy that is edited after it was checked", async () => {
     const { root, kept } = await keptProject();
     const copy = path.join(kept, nameOf(FIRST));
-    const { atime, mtimeMs } = await stat(copy);
+    const time = new Date("2026-01-01T00:00:00Z");
+    await utimes(copy, time, time);
     const edited = "x".repeat(FIRST.length);
-    // Same size, and a time only a fraction of a millisecond later.
-    const edit = async (): Promise<void> => { await writeFile(copy, edited); await utimes(copy, atime, (mtimeMs + 0.5) / 1000); };
+    // Same size, with the old modification time put back.
+    const edit = async (): Promise<void> => { await writeFile(copy, edited); await utimes(copy, time, time); };
     await expect(removeOriginals(await realpath(root), "survey.md", edit)).rejects.toThrow("changed");
     expect(await readFile(copy, "utf-8")).toBe(edited);
   });
