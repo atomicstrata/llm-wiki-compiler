@@ -108,3 +108,19 @@ export async function editSource(project: ConflictProject, key: SourceKey, text:
   await writeFile(path.join(project.ctx.dir, "sources", project.files[key]), text);
 }
 
+
+/** Script for the live write-up that the notebook proposal will dispute. */
+export const WRONG_SCRIPT: ScriptedConcept = { concept: REVIEW_TITLE, claimText: WRONG_CLAIM };
+/** Script for the notebook concept that disputes it. */
+export const RIGHT_SCRIPT: ScriptedConcept = { concept: NOTEBOOK_TITLE, claimText: RIGHT_CLAIM };
+
+/** Publish the review write-up, then compile the notebook as a pending proposal naming it, with `extra` applied; returns its id. */
+export async function stageNotebookAgainstLiveReview(project: ConflictProject, extra: Partial<ScriptedConcept> = {}): Promise<string> {
+  project.scripts = { review: WRONG_SCRIPT, notebook: { ...RIGHT_SCRIPT, contradictedBy: [REVIEW_SLUG], ...extra } };
+  await project.ingest("review");
+  await project.compile();
+  await project.approveAll();
+  await project.ingest("notebook");
+  await project.compile();
+  return project.pendingId(NOTEBOOK_SLUG);
+}

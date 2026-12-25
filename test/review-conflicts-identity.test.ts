@@ -9,23 +9,12 @@ import path from "node:path";
 import { writeCandidate } from "../src/compiler/candidates.js";
 import { stillLiveDisputes } from "../src/review/conflicts.js";
 import { makeNonRegularLeaf } from "./fixtures/fifo.js";
-import { NOTEBOOK_SLUG, NOTEBOOK_TITLE, REVIEW_SLUG, REVIEW_TITLE, RIGHT_CLAIM, WRONG_CLAIM, useConflictProject } from "./fixtures/conflict-review.js";
+import { stageNotebookAgainstLiveReview, NOTEBOOK_SLUG, REVIEW_SLUG, useConflictProject } from "./fixtures/conflict-review.js";
 
 const project = useConflictProject();
-const wrong = { concept: REVIEW_TITLE, claimText: WRONG_CLAIM };
-const right = { concept: NOTEBOOK_TITLE, claimText: RIGHT_CLAIM };
 const NAMES_X = "---\ntitle: T\ncontradictedBy:\n  - slug: x\n---\n\nClaim.\n";
 
-/** Publish the review write-up, then stage the notebook proposal naming it. */
-async function stageNotebookNamingLiveReview(): Promise<string> {
-  project.scripts = { review: wrong, notebook: { ...right, contradictedBy: [REVIEW_SLUG] } };
-  await project.ingest("review");
-  await project.compile();
-  await project.approveAll();
-  await project.ingest("notebook");
-  await project.compile();
-  return project.pendingId(NOTEBOOK_SLUG);
-}
+const stageNotebookNamingLiveReview = () => stageNotebookAgainstLiveReview(project);
 
 describe("a named slug means a concept page", () => {
   it("does not resolve a queries page of that name", async () => {

@@ -11,22 +11,12 @@ import { writeCandidate } from "../src/compiler/candidates.js";
 import { safeText } from "../src/review/conflicts-format.js";
 import { truncateText } from "../src/review/conflicts.js";
 import reviewListCommand from "../src/commands/review-list.js";
-import { NOTEBOOK_SLUG, NOTEBOOK_TITLE, REVIEW_SLUG, REVIEW_TITLE, RIGHT_CLAIM, WRONG_CLAIM, editSource, useConflictProject } from "./fixtures/conflict-review.js";
+import { stageNotebookAgainstLiveReview as stage, RIGHT_SCRIPT, WRONG_SCRIPT, NOTEBOOK_SLUG, REVIEW_SLUG, REVIEW_TITLE, RIGHT_CLAIM, WRONG_CLAIM, editSource, useConflictProject } from "./fixtures/conflict-review.js";
 
 const project = useConflictProject();
-const wrong = { concept: REVIEW_TITLE, claimText: WRONG_CLAIM };
-const right = { concept: NOTEBOOK_TITLE, claimText: RIGHT_CLAIM };
-
-/** Publish the review write-up, then compile the notebook as a pending proposal with `extra` applied. */
-async function stageNotebookAgainstLiveReview(extra: Record<string, unknown> = {}) {
-  project.scripts = { review: wrong, notebook: { ...right, contradictedBy: [REVIEW_SLUG], ...extra } };
-  await project.ingest("review");
-  await project.compile();
-  await project.approveAll();
-  await project.ingest("notebook");
-  await project.compile();
-  return project.pendingId(NOTEBOOK_SLUG);
-}
+const wrong = WRONG_SCRIPT;
+const right = RIGHT_SCRIPT;
+const stageNotebookAgainstLiveReview = (extra: Record<string, unknown> = {}) => stage(project, extra);
 
 /** As above, then make the live page unreadable: a link that escapes its page directory exists but is refused. */
 async function stageWithUnreadableLivePage(): Promise<string> {
