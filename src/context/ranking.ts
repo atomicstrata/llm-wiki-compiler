@@ -26,6 +26,7 @@
 import { searchPages } from "../viewer/search.js";
 import type { ViewerPage, ViewerSnapshot } from "../viewer/types.js";
 import type { SemanticChunkHit } from "./retrieval.js";
+import { findPartialMatches } from "./partial-match.js";
 import { flattenCitations } from "./provenance.js";
 import type { ContextPrimary, PrimaryReason } from "./types.js";
 
@@ -41,6 +42,12 @@ const WEIGHT_SEMANTIC_CHUNK = 0.5;
 const WEIGHT_SEMANTIC_CHUNK_BONUS = 0.05;
 /** Max additional chunks (beyond the first) that contribute the per-chunk bonus. */
 const MAX_SEMANTIC_BONUS_CHUNKS = 3;
+
+/**
+ * Ceiling of a partial-match score. Kept below WEIGHT_BODY_MATCH so a page
+ * found only by the fallback can never outrank or tie a strict hit.
+ */
+const WEIGHT_PARTIAL_MAX = 0.25;
 
 /** Cap so combined scores stay inside the normalized [0, 1] range. */
 const MAX_NORMALIZED_SCORE = 1;
@@ -66,6 +73,13 @@ interface RankingRow {
   chunks: PrimaryChunk[];
 }
 
+/** A ranking result plus whether every page in it came from the partial-match fallback. */
+export interface RankedPages {
+  primary: ContextPrimary[];
+  /** True only when strict, exact and semantic signals found nothing and partial matching supplied the pages. */
+  partial: boolean;
+}
+
 /**
  * Rank candidate pages for `prompt` against `snapshot`, returning up to
  * `topN` populated {@link ContextPrimary} entries.
@@ -81,12 +95,43 @@ export function rankPages(
   topN: number,
   semanticHits: SemanticChunkHit[] = [],
 ): ContextPrimary[] {
+  return rankPagesDetailed(snapshot, prompt, topN, semanticHits).primary;
+}
+
+/**
+ * {@link rankPages} that also reports whether the pages came from the
+ * partial-match fallback. The fallback runs only when strict search, exact
+ * slug/title and semantic chunks (embeddings on) together found no page, so a
+ * pack that any other signal filled is unchanged and a semantic result is
+ * never padded with weaker partial hits.
+ */
+export function rankPagesDetailed(
+  snapshot: ViewerSnapshot,
+  prompt: string,
+  topN: number,
+  semanticHits: SemanticChunkHit[] = [],
+): RankedPages {
   const rows = new Map<string, RankingRow>();
   applyLexicalSignals(rows, snapshot, prompt);
   applyExactSignals(rows, snapshot, prompt);
   applySemanticSignals(rows, snapshot, semanticHits);
+  const partial = rows.size === 0 && applyPartialSignals(rows, snapshot, prompt);
   const sorted = Array.from(rows.values()).sort(compareRows);
-  return sorted.slice(0, Math.max(0, topN)).map(rowToPrimary);
+  return { primary: sorted.slice(0, Math.max(0, topN)).map(rowToPrimary), partial };
+}
+
+/** Fill `rows` from partial matches; true when at least one page qualified. */
+function applyPartialSignals(
+  rows: Map<string, RankingRow>,
+  snapshot: ViewerSnapshot,
+  prompt: string,
+): boolean {
+  for (const match of findPartialMatches(snapshot, prompt)) {
+    const row = ensureRow(rows, match.page);
+    row.snippet = match.snippet;
+    addReason(row, match.inTitle ? "title-match" : "body-match", WEIGHT_PARTIAL_MAX * match.coverage);
+  }
+  return rows.size > 0;
 }
 
 /** Push every `searchPages()` hit into the ranking map. */
