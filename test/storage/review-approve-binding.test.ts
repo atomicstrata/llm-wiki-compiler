@@ -194,6 +194,7 @@ function memorySteps(held: Held, drained: string[][] = []): ReviewApproveSteps {
     applyPlanned: (root, planned) => applyApprovedMutationsLockedFrom(ports, root, planned),
     finalize: (root, approved) => finalizeReviewApprovalsWith(tail, root, approved),
     prepareDeletion: async (_root, id) => async () => held.files.delete(record(id)), // FAKE: custody-aware deletion
+    reportDisputes: async () => {}, // FAKE: advisory report; these candidates name no conflicts
   };
 }
 
@@ -242,6 +243,7 @@ describe("approval's authority order and tail failure over recorded collaborator
     applyPlanned: async () => { log.push("apply"); },
     finalize: async () => { log.push("finalize"); },
     prepareDeletion: async () => async () => { log.push("delete"); },
+    reportDisputes: async () => {},
     ...overrides,
   });
   /** One approval: the calls made, the exit code, and the outcome. */
