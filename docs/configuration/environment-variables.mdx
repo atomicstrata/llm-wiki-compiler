@@ -88,6 +88,8 @@ Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - 
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate base URL for embeddings requests. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for embeddings requests. When unset, embeddings reuse `OPENAI_API_KEY` - set this whenever the embeddings endpoint belongs to someone else |
 
+The OpenAI SDK also reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS` and `OPENAI_ADMIN_KEY` from the environment. These apply only to the `openai` provider, including its separate embeddings endpoint. llmwiki never sends them to another provider, such as a hosted gateway or Ollama.
+
 ## Dedicated concept extraction
 
 Concept extraction can use its own OpenAI-compatible endpoint while a different provider writes pages and answers queries. This is opt-in: with none of these variables set, extraction uses the provider selected by `LLMWIKI_PROVIDER` exactly as before.

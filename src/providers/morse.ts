@@ -6,11 +6,11 @@
  * are not wired up for this provider in llmwiki, so `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { MORSE_BASE_URL } from "../utils/constants.js";
 
 /** Morse-backed LLM provider using the OpenAI-compatible endpoint. */
-export class MorseProvider extends OpenAIProvider {
+export class MorseProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: MORSE_BASE_URL, apiKey });
   }
