@@ -540,6 +540,7 @@
           "p-limit": "^6.0.0",
           "pdf-parse": "^2.4.5",
           "sanitize-html": "^2.17.6",
+          "saxes": "^6.0.0",
           "turndown": "^7.2.0",
           "youtube-transcript": "^1.3.1",
           "zod": "^4.4.3"
@@ -564,6 +565,7 @@
           "p-limit": "^6.0.0",
           "pdf-parse": "^2.4.5",
           "sanitize-html": "^2.17.6",
+          "saxes": "^6.0.0",
           "turndown": "^7.2.0",
           "youtube-transcript": "^1.3.1",
           "zod": "^4.4.3"
@@ -579,7 +581,22 @@
         }
       }
     },
-    "approvedAdditions": []
+    "approvedAdditions": [
+      {
+        "package": "llm-wiki-compiler",
+        "field": "dependencies",
+        "name": "saxes",
+        "range": "^6.0.0",
+        "reason": "reads the XML inside local spreadsheets for ingest; already installed through jsdom, so it adds no new package to an install (approved by the owner)"
+      },
+      {
+        "package": "@atomicstrata/llmwiki-core",
+        "field": "dependencies",
+        "name": "saxes",
+        "range": "^6.0.0",
+        "reason": "reads the XML inside local spreadsheets for ingest; already installed through jsdom, so it adds no new package to an install (approved by the owner)"
+      }
+    ]
   },
   "artifact": {
     "note": "What a staged public tarball may contain beyond its built code. Approved package exports and bin maps are the public baseline's, read from baseline.json. The viewer port bundles exactly @atomicstrata/themes 0.3.0 (the exact devDependency pin) under dist/viewer/assets/atomicstrata-themes/ in place of the baseline's vendored fonts and themes; this bundle is approved for that exact version only, and any other version or later non-MIT/OFL asset is not covered. The package's code and styles are MIT and its font files are SIL OFL 1.1; the viewer's existing D3 is separately ISC and sits outside the theme prefix.",
