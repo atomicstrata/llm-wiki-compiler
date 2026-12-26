@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Providers
+
+- `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` now apply only to the `openai` provider. Before, `atlara`, `atlascloud`, `copilot`, `hopscotch`, `minimax`, `morse`, `nodecode`, `orcarouter`, `runcrate` and `ollama` inherited these settings from the OpenAI client, so the organization, project and custom headers could reach those services, and an `Authorization` line in `OPENAI_CUSTOM_HEADERS` replaced the provider's own key. `OPENAI_ADMIN_KEY` is now also turned off for them as a precaution; chat and embedding requests did not send it. If you relied on `OPENAI_CUSTOM_HEADERS` to add headers for one of these providers, such as for a proxy in front of Ollama, those headers are no longer sent. A key or endpoint made only of whitespace is now refused when the provider is created.
+
 ### Review
 
 - `review show` now prints a "Conflicts with other knowledge" section when a proposal's `contradictedBy` names other pages. It names the disputed live concept page, or the concept page the approval would replace, and shows the exact cited source text on both sides. The proposal's own spans say whether their source still matches the hash recorded with the proposal; a live page's spans are never called verified. It makes no model call and changes no page, and it does not say which claim is correct. It shows only conflicts the proposal declares, in either ingest order. Only the section's own values are escaped for the terminal; the rest of the command prints as before. A cited source that is a named pipe no longer hangs `eval --candidates` or this view. `review list` marks proposals that name a conflict, and `review approve` prints `Still live and disputed: <slug>` for disputed concept pages that remain live (`Still on disk but orphaned` for an orphaned page). Connector and imported bodies are not interpreted. `review show` and `review list` also say when a proposal's page changed since it was staged, or was edited since an earlier proposal.
