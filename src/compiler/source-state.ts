@@ -20,6 +20,7 @@ import { slugify } from "../utils/markdown.js";
 import type { ExtractionResult } from "./deps.js";
 import type { MergedConcept } from "./types.js";
 import type { SourceState } from "../utils/types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /**
  * Compute a per-source state snapshot keyed by source filename.
@@ -38,7 +39,7 @@ import type { SourceState } from "../utils/types.js";
  */
 export function buildExtractionSourceStates(extractions: ExtractionResult[]): Record<string, SourceState> {
   const snapshot: Record<string, SourceState> = {};
-  const compiledAt = new Date().toISOString();
+  const compiledAt = recordTime();
 
   for (const result of extractions) {
     if (result.concepts.length === 0) continue;

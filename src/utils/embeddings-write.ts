@@ -23,6 +23,7 @@ import type {
 } from "./embeddings-store.js";
 import type { CollectedPage } from "./embeddings-collect.js";
 import type { PageId } from "./page-id.js";
+import { recordTime } from "./record-time.js";
 
 /** A flat chunk work item carrying its parent page identity + position. */
 interface ChunkWork {
@@ -76,7 +77,7 @@ export async function embedTargets(
   targets: CollectedPage[], batchSize: number, expectedDim: number | undefined, recorder?: EmbeddingAttemptRecorder,
 ): Promise<{ pageEntries: PageEmbeddingV3[]; chunkEntries: ChunkEmbeddingV3[]; report: ReembedReport }> {
   const { provider, requestCount } = makeCountingProvider(getEmbeddingProvider());
-  const pass = { provider, batchSize, expectedDim, now: new Date().toISOString(), recorder };
+  const pass = { provider, batchSize, expectedDim, now: recordTime(), recorder };
   const pageEntries = await embedPageLevel(pass, targets);
   const chunkEntries = await embedChunkLevel(pass, targets);
   return { pageEntries, chunkEntries, report: { pagesEmbedded: pageEntries.length, chunksEmbedded: chunkEntries.length, requests: requestCount() } };

@@ -4,6 +4,7 @@
  */
 import path from "node:path";
 import { generateAnswer } from "../commands/query.js";
+import { isQueryPageLimitWarning } from "../commands/query-page-limit.js";
 import { compileAndReport } from "../compiler/index.js";
 import { indexedActive } from "../indexed/routing.js";
 import { assertScaleReady } from "../scale/gate.js";
@@ -41,6 +42,7 @@ function validEmbeddingIdentity(embedding: CompilerOperationModels["embedding"],
 async function runCompile(scope: CompilerModelScope, root: string, request: CompileRequest): Promise<CompileResult> {
   const result = await compileAndReport(root, {
     embeddings: true, systemPolicy: request.systemPolicy, concurrency: request.concurrency,
+    compiledAt: request.compiledAt,
   });
   scope.check();
   if (result.mode === "batch" || result.errors.length || result.candidates?.length
@@ -59,7 +61,8 @@ async function runQuery(scope: CompilerModelScope, root: string, request: QueryR
     embeddingFailure: "throw", pageScope: request.pageScope, debug: request.debug,
   });
   scope.check();
-  if (result.warnings?.length) throw new CompilerOperationError("retrieval_context_incomplete");
+  // A page-limit warning reports the configured limit, not incomplete retrieval.
+  if (result.warnings?.some((warning) => !isQueryPageLimitWarning(warning.code))) throw new CompilerOperationError("retrieval_context_incomplete");
   return result;
 }
 

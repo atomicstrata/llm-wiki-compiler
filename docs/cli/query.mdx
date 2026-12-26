@@ -24,10 +24,35 @@ llmwiki query "What is multi-head attention and how does it differ from self-att
 
 | Flag | Description |
 |------|-------------|
+| `--pages <n>` | Read at most `n` wiki pages for the answer, from 1 to 50. Wins over `LLMWIKI_QUERY_PAGE_LIMIT`; the default is 5. See [page limit](#page-limit). |
 | `--save` | Request publication in `wiki/queries/` after fresh citation validation. On success, refresh the index and embeddings (unless embedding refresh is disabled). |
 | `--review` | With `--save`, stage a validated-answer review candidate instead of publishing. Requires `--save`; an invalid pair fails before provider checks or requests. |
 | `--lang <code>` | Generate the answer in the specified language (e.g. `zh-CN`, `ja`, `Japanese`). Wins over `LLMWIKI_OUTPUT_LANG`. |
 | `--debug` | Print a retrieval detail snapshot after the answer, showing which pages and chunks were selected, their scores, and whether BM25 reranking changed the order. |
+
+## Page limit
+
+A query grounds its answer on at most 5 pages. Raise that for questions that need many documents, such as totals across a whole set, or lower it to spend less:
+
+```bash
+llmwiki query "What did we spend across all projects?" --pages 12
+```
+
+Set `LLMWIKI_QUERY_PAGE_LIMIT` to change it for every query; `--pages` wins over the setting. Both take an integer from 1 to 50, and any other value is an error.
+
+**More pages cost more.** Every page is sent to the model in full as input, so each extra one can raise the price of a question and brings the prompt closer to the model's context limit, where the request can fail. A query warns when the limit is above 5.
+
+Raising the limit also widens the search for candidates, so that there are enough pages to fill it:
+
+| Route | Up to a limit of 5 | At a higher limit |
+| --- | --- | --- |
+| Chunk-level retrieval (the usual case once embeddings exist) | 30 excerpts retrieved, the best 12 kept | 6 retrieved and 2 kept for each page of the limit, never fewer than 30 and 12, plus one excerpt from each further page needed to reach the limit |
+| Page-level embeddings, no chunks | the model picks from 15 pages | the model picks from 3 pages for each page of the limit, never fewer than 15 |
+| No embeddings | the model picks from all live pages | the same |
+
+The limit is still a ceiling, not a target. You can get fewer pages when the wiki has fewer, when the model picks fewer, or when a few long pages make up all the retrieved excerpts. More excerpts and candidates are also sent to the model, which adds to the cost. When the model picks more pages than the limit, the extra ones are not read and a warning says how many it picked.
+
+The limit does not apply to `search` or the MCP `search_pages` tool. The MCP `query_wiki` tool uses the setting.
 
 ## Answer citations
 

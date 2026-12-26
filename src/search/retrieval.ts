@@ -263,7 +263,8 @@ function renderCandidate(candidate: SurfaceCandidate): string {
  * @param question - The query the model selects pages for.
  * @param surface - Retrieval surface whose flag gates typed candidates.
  * @param profile - Active loaded profile (entity types + directories).
- * @returns Resolved pageId-keyed refs plus the model's reasoning.
+ * @returns Resolved pageId-keyed refs plus the model's reasoning. Not limited:
+ *   a query applies its page limit to them.
  */
 export function selectFallbackRefs(
   root: string,
@@ -282,6 +283,7 @@ export async function selectFallbackRefsFrom(
   surface: "search" | "context",
   profile: LoadedProfile,
   pageScope?: readonly string[],
+  queryPageLimit?: number,
 ): Promise<{ refs: SelectedPageRef[]; reasoning: string }> {
   const namespaces = ["concepts", "queries", ...Object.keys(profile.profile.entities)];
   const dirs = buildNamespaceDirs(profile.profile);
@@ -292,7 +294,7 @@ export async function selectFallbackRefsFrom(
     return { refs: [], reasoning: "No eligible pages." };
   }
   const rendered = candidates.map(renderCandidate).join("\n");
-  const { pages, reasoning } = await selectPages(question, rendered);
+  const { pages, reasoning } = await selectPages(question, rendered, queryPageLimit);
   const byPageId = new Map(candidates.map((c) => [c.pageId, c]));
   const refs = pages
     .map((token) => byPageId.get(token))

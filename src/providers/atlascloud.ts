@@ -5,7 +5,7 @@
  * not wired until a compatible embedding model is verified for llmwiki.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import {
   ATLASCLOUD_API_KEY_ENV_VARS,
   ATLASCLOUD_BASE_URL,
@@ -31,7 +31,7 @@ export function resolveAtlasCloudBaseURLFromEnv(): string {
 }
 
 /** Atlas Cloud-backed LLM provider using the OpenAI-compatible endpoint. */
-export class AtlasCloudProvider extends OpenAIProvider {
+export class AtlasCloudProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string, baseURL = ATLASCLOUD_BASE_URL) {
     super(model, { baseURL, apiKey });
   }
