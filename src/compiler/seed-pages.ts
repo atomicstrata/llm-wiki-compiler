@@ -41,6 +41,7 @@ import * as output from "../utils/output.js";
 import { CONCEPTS_DIR } from "../utils/constants.js";
 import type { WikiFrontmatter } from "../utils/types.js";
 import type { PageGenerationResult } from "./types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /** The three steps a seed pass composes. Only `complete` reaches a provider; none is storage. */
 export interface SeedPageSteps {
@@ -186,7 +187,7 @@ async function generateSingleSeedPage(
     messages: [{ role: "user", content: `Write the ${seed.kind} page titled "${seed.title}".` }],
   });
 
-  const now = new Date().toISOString();
+  const now = recordTime();
   const existing = await steps.readPage(
     root, CONCEPTS_DIR, slug, false /* first compile — absence is normal */,
   );

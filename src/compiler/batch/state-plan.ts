@@ -45,6 +45,7 @@ import { pageDigest, parseInheritedKey } from "./inherit.js";
 import { readPageBounded } from "./pages.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
+import { recordTime } from "../../utils/record-time.js";
 
 /** Whether this run wrote `slug`'s page. */
 async function written(run: BatchRun, slug: string): Promise<boolean> {
@@ -71,7 +72,7 @@ async function nextEntry(run: BatchRun, state: StateSnapshot, extraction: Extrac
     allWritten = allWritten && isWritten;
     if (isWritten || (await retained(run, slug))) live.push(slug);
   }
-  const entry: SourceState = { hash: extraction.hash, concepts: live, compiledAt: new Date().toISOString() };
+  const entry: SourceState = { hash: extraction.hash, concepts: live, compiledAt: recordTime() };
   if (!allWritten || slugs.length === 0) return entry;
   return { ...entry, extraction: { ...snapshotExtraction("", extraction.concepts), sourceHash: extraction.hash } };
 }

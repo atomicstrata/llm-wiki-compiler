@@ -5,7 +5,7 @@
  * duplicate-key body must be refused with a typed framing violation before the
  * bytes can reach the message grammar.
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   MAX_PROTOCOL_FRAME_BYTES, MAX_PROTOCOL_STREAM_FRAMES,
 } from "../../src/capability-providers/constants.js";
@@ -47,6 +47,38 @@ describe("provider wire framing", () => {
     const rest = decoder.push(frame.subarray(6));
     expect(rest).toHaveLength(1);
     expect(rest[0].value).toEqual({ message: "split" });
+  });
+
+  it("decodes the same frames however the stream is split", () => {
+    const values = [{ n: 1 }, { text: "zażółć 😀".repeat(400) }, { n: 2 }, { list: Array.from({ length: 300 }, (_, index) => index) }];
+    const stream = Buffer.concat(values.map(encodeFrame));
+    for (const size of [1, 2, 3, 5, 7, 64, 1000, 4099, stream.length]) {
+      const decoder = createFrameDecoder();
+      const decoded: unknown[] = [];
+      for (let offset = 0; offset < stream.length; offset += size) {
+        const chunk = Buffer.from(stream.subarray(offset, offset + size));
+        decoded.push(...decoder.push(chunk).map((frame) => frame.value));
+        chunk.fill(0); // the decoder keeps its own copy
+      }
+      expect(decoded).toEqual(values);
+      expect(decoder.hasPendingBytes()).toBe(false);
+    }
+  });
+
+  it("copies a frame split into small chunks a bounded number of times", () => {
+    const frame = encodeFrame({ blob: "x".repeat(500_000) });
+    const decoder = createFrameDecoder();
+    const copy = spyOn(Buffer.prototype, "copy");
+    let copied = 0;
+    let decoded = 0;
+    try {
+      for (let offset = 0; offset < frame.length; offset += 1000) decoded += decoder.push(frame.subarray(offset, offset + 1000)).length;
+      copied = copy.mock.results.reduce((sum, result) => sum + Number(result.value), 0);
+    } finally {
+      copy.mockRestore();
+    }
+    expect(decoded).toBe(1);
+    expect(copied).toBeLessThan(frame.length * 4);
   });
 
   it("decodes several frames from one chunk in order", () => {

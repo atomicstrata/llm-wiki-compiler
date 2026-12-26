@@ -1,0 +1,15 @@
+/**
+ * @file src/sdk/features.ts
+ * @description What this version of the package supports, for a host that must
+ * know before it relies on an option. JavaScript ignores an option a version
+ * does not know, so without this a caller could believe an older version had
+ * honored one. A name is added when its option ships and is never reused.
+ */
+
+/** Options this version honors, by name. An older version has no such name, or no `SDK_FEATURES` at all. */
+export const SDK_FEATURES = Object.freeze({
+  /** `ingestedAt` on `ingest` and `ingestText`. */
+  ingestedAt: true,
+  /** `compiledAt` on `compile` and on a `runCompilerOperation` compile. */
+  compiledAt: true,
+} as const);
