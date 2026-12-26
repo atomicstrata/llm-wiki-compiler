@@ -1,0 +1,5 @@
+{"type":"api-request-route","sessionId":"synthetic-session"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2024-01-15T09:59:59.000Z","sessionId":"synthetic-session"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"2024-01-15T09:59:59.500Z","sessionId":"synthetic-session"}
+{"type":"user","message":{"role":"user","content":"How does Raft elect a leader?"},"timestamp":"2024-01-15T10:00:00.000Z"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"By majority vote."}]},"timestamp":"2024-01-15T10:00:05.000Z"}

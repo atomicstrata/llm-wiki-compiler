@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Ingest
 
+- `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file".
 - Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
 - Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier, then compile, because line numbers change.
 - Add `wiki.getSourceOriginal(id)` to the SDK: read the original file kept for a source, checked against its SHA-256.

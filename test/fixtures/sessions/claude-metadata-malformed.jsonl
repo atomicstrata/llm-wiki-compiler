@@ -1,0 +1,3 @@
+{"type":"summary","summary":"Raft leader election"}
+not valid json {{{
+{"type":"user","message":{"role":"user","content":"How does Raft elect a leader?"}}
