@@ -17,6 +17,7 @@
  */
 
 import path from "node:path";
+import type { CandidateFileEntry } from "../compiler/candidate-read.js";
 import { attestedSlugs } from "../freshness/authored.js";
 import type { SeedPage } from "../schema/index.js";
 import type { ReviewCandidate, WikiState } from "../utils/types.js";
@@ -189,24 +190,26 @@ export function proposalTargets(sourceFile: string, reached: PagesReached, pages
   return new Set([...own, ...[...reached.shared, ...reached.seeds].filter((slug) => there.has(slug))]);
 }
 
+/** The pending proposals a removal deletes, as the files they were read from, and the file ids of those it names. */
+export interface ProposalsReached { readonly goes: CandidateFileEntry[]; readonly stays: string[] }
+
 /**
- * The pending proposals that go with `sourceFile`, by id, and those that name
- * it and stay. A compiled proposal for a page that goes, goes with it: the
+ * The pending proposals that go with `sourceFile`, and those that name it and
+ * stay. A compiled proposal for a page that goes, goes with it: the
  * page no longer matches what the proposal recorded, so every later compile
- * would hold the rewritten page for review. An id two records claim is left
- * alone, because deleting by id could take the wrong one. An imported draft
+ * would hold the rewritten page for review. A record whose id is not its file's
+ * name is left alone, as every other command refuses to change it. An imported draft
  * always stays, as it may be a person's own work, and is named; the next
  * compile puts the page it writes in its place and holds that for review.
  */
-export function proposalsReached(sourceFile: string, candidates: readonly ReviewCandidate[], gone: ReadonlySet<string>): { goes: string[]; stays: string[] } {
-  const ids = candidates.map(({ id }) => id);
+export function proposalsReached(sourceFile: string, entries: readonly CandidateFileEntry[], gone: ReadonlySet<string>): ProposalsReached {
   const forGonePage = (candidate: ReviewCandidate): boolean => gone.has(candidate.slug) && isForConceptPage(candidate);
-  const goes = candidates.filter((candidate) => {
+  const goes = entries.filter(({ fileId, candidate }) => {
     const { id, sources, reviewMode } = candidate;
     const onlyFromIt = sources.length > 0 && sources.every((name) => name === sourceFile);
-    return reviewMode !== "imported" && (onlyFromIt || forGonePage(candidate)) && ids.filter((other) => other === id).length === 1;
+    return reviewMode !== "imported" && (onlyFromIt || forGonePage(candidate)) && fileId === id;
   });
-  const stays = candidates.filter((candidate) => !goes.includes(candidate)
-    && (forGonePage(candidate) || candidate.sources.includes(sourceFile) || stillNames(candidate.body, sourceFile, gone)));
-  return { goes: goes.map(({ id }) => id), stays: stays.map(({ id }) => id) };
+  const stays = entries.filter((entry) => !goes.includes(entry)
+    && (forGonePage(entry.candidate) || entry.candidate.sources.includes(sourceFile) || stillNames(entry.candidate.body, sourceFile, gone)));
+  return { goes, stays: stays.map(({ fileId }) => fileId) };
 }

@@ -105,9 +105,23 @@ describe("which proposals removeSource takes", () => {
       await writeCandidate(root, { title: "Both", slug: "both", summary: "s", body, sources: ["beta.md", "gamma.md"] })];
     await writeFile(path.join(root, ".llmwiki/candidates", `${only.id}.json`), JSON.stringify({ ...only, id: both.id }));
     const result = await wiki.removeSource("gamma.md");
-    expect(result).toMatchObject({ proposalsRemoved: [], stillNaming: { proposals: [both.id, both.id] } });
+    result?.stillNaming.proposals.sort();
+    expect(result).toMatchObject({ proposalsRemoved: [], stillNaming: { proposals: [both.id, only.id].sort() } });
     expect(await listCandidates(root)).toHaveLength(2);
   });
+});
+
+it.each([
+  ["no file", undefined],
+  ["a file that is no proposal", "not json"],
+])("keeps a proposal whose id names %s, and names it by its own file", async (_label, other) => {
+  const only = await writeCandidate(root, { title: "Only", slug: "only", summary: "s", body: "Text.", sources: ["gamma.md"] });
+  const folder = path.join(root, ".llmwiki/candidates");
+  await writeFile(path.join(folder, `${only.id}.json`), JSON.stringify({ ...only, id: "elsewhere-1a2b3c4d" }));
+  if (other !== undefined) await writeFile(path.join(folder, "elsewhere-1a2b3c4d.json"), other);
+  const before = await readdir(folder);
+  expect(await wiki.removeSource("gamma.md")).toMatchObject({ proposalsRemoved: [], stillNaming: { proposals: [only.id] } });
+  expect(await readdir(folder)).toEqual(before);
 });
 
 describe("what removeSource checks and cleans on disk", () => {

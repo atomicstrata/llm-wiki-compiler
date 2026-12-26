@@ -20,8 +20,8 @@
 import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { assertCandidateNamespacesHealthyFrom, diskCandidateCustodyReads } from "../compiler/candidate-custody.js";
-import { deleteCandidate } from "../compiler/candidates.js";
-import { listCandidates } from "../compiler/candidate-read.js";
+import { deleteCandidateEntries } from "../compiler/candidates.js";
+import { listCandidateFileEntries } from "../compiler/candidate-read.js";
 import { generateIndex } from "../compiler/indexgen.js";
 import { generateMOC } from "../compiler/obsidian.js";
 import { indexedActive } from "../indexed/routing.js";
@@ -38,7 +38,7 @@ import { applyFrozenSlugs, isRetiredAuthored, removeSourceFrom, writeState } fro
 import type { WikiState } from "../utils/types.js";
 import { deleteWikiPagesLocked } from "../wiki/delete-page.js";
 import { countOriginals, hasKeptRecord } from "./originals.js";
-import { listsMissingPage, pagesReached, pagesStillNaming, proposalsReached, proposalTargets, unaccountedPages, type PagesReached, type ReachPage } from "./removal-reach.js";
+import { listsMissingPage, pagesReached, pagesStillNaming, proposalsReached, proposalTargets, unaccountedPages, type PagesReached, type ProposalsReached, type ReachPage } from "./removal-reach.js";
 import { localSourceRemovalSteps, readStateFailClosed } from "./removal.js";
 import { listSelectedSourceFiles } from "./scan.js";
 import { assertSafeSourceId } from "./source-record.js";
@@ -69,7 +69,7 @@ interface RemovalWork {
   readonly id: string;
   readonly state: WikiState;
   readonly reached: PagesReached;
-  readonly proposals: { goes: string[]; stays: string[] };
+  readonly proposals: ProposalsReached;
   readonly stillNaming: string[];
   readonly removeVectors: RemovePageVectors;
 }
@@ -80,7 +80,7 @@ interface RemovalWork {
  *
  * @param root - Absolute project root.
  * @param id - The source's id, such as `note.md`.
- * @returns What was removed and what still names the source, or null when there is no such source and nothing compiled from it or kept for it is left.
+ * @returns What was removed and what still names the source, or null when there is no such source and nothing compiled from it or kept for it is left. Null does not say that nothing names the source: such drafts and pages are listed only with a removal.
  * @throws Before any change: for an unsafe id, an indexed (`local-indexed`) project, or project records that cannot be read.
  */
 export async function removeSource(root: string, id: string): Promise<RemoveSourceResult | null> {
@@ -131,12 +131,12 @@ async function planWork(root: string, id: string): Promise<RemovalWork | null> {
   if (present ? !(await isStoredName(root, id)) : !(await sourceFileMissing(root, id))) return null;
 
   await assertRecordsReadable(root, id);
-  const [pages, candidates, schema, sources, removeVectors] = await Promise.all([
-    readPages(root), listCandidates(root, { strictIo: true }), loadSchema(root), listSelectedSourceFiles(root), openPageVectorRemoval(root),
+  const [pages, entries, schema, sources, removeVectors] = await Promise.all([
+    readPages(root), listCandidateFileEntries(root, true, { strictIo: true }), loadSchema(root), listSelectedSourceFiles(root), openPageVectorRemoval(root),
   ]);
-  const reached = pagesReached(id, { pages, candidates, state, sources, seeds: schema.seedPages });
+  const reached = pagesReached(id, { pages, candidates: entries.map(({ candidate }) => candidate), state, sources, seeds: schema.seedPages });
   const gone = new Set(allPages(reached));
-  const proposals = proposalsReached(id, candidates, proposalTargets(id, reached, pages));
+  const proposals = proposalsReached(id, entries, proposalTargets(id, reached, pages));
   if (!present && gone.size === 0 && proposals.goes.length === 0 && !(await leftBehind(root, id, state))) {
     // A removal and then a compile may both have stopped just before the index.
     if (listsMissingPage(await safeReadFile(path.join(root, INDEX_FILE)), pages)) await writeIndexes(root);
@@ -191,7 +191,7 @@ async function claimPages(root: string, { state, reached }: RemovalWork): Promis
 async function carryOut(root: string, work: RemovalWork): Promise<RemoveSourceResult> {
   const { id, state, reached, proposals } = work;
   await claimPages(root, work);
-  for (const proposal of proposals.goes) await deleteCandidate(root, proposal);
+  await deleteCandidateEntries(root, proposals.goes);
   await work.removeVectors(new Set(allPages(reached).map(pageId)));
   const sourceDeleted = await deleteSource(root, id);
   const { skipped } = await deleteWikiPagesLocked(root, allPages(reached));
@@ -202,7 +202,7 @@ async function carryOut(root: string, work: RemovalWork): Promise<RemoveSourceRe
   const kept = new Set(skipped.map(({ slug }) => slug));
   const deleted = (slugs: string[]): string[] => slugs.filter((slug) => !kept.has(slug)).map(pageId);
   return {
-    id, sourceDeleted, pagesRemoved: deleted(reached.removed), pagesToRebuild: deleted([...reached.shared, ...reached.seeds]), proposalsRemoved: proposals.goes,
+    id, sourceDeleted, pagesRemoved: deleted(reached.removed), pagesToRebuild: deleted([...reached.shared, ...reached.seeds]), proposalsRemoved: proposals.goes.map(({ fileId }) => fileId),
     stillNaming: { pages: [...work.stillNaming, ...[...kept].map(pageId)], proposals: proposals.stays },
   };
 }
