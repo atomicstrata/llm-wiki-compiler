@@ -663,6 +663,34 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+
+  <Tab title="Kunavo">
+
+The `kunavo` provider sends chat and tool calls to the [Kunavo](https://kunavo.com/) gateway at `https://api.kunavo.com/v1/chat/completions`.
+Calls use a [prepaid balance](https://kunavo.com/docs/billing). Prompts and source excerpts go to Kunavo and the upstream model provider.
+[Kunavo's privacy policy](https://kunavo.com/legal/privacy) describes retention of prompts and outputs for up to 180 days for troubleshooting and support. Upstream policies also apply.
+
+**Setup**
+
+Supply `KUNAVO_API_KEY` through your shell or secret manager. Run this inside an initialized wiki with sources you are permitted to share.
+
+```bash
+export LLMWIKI_PROVIDER=kunavo
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+The default is `claude-haiku-4-5`. To change it, set `LLMWIKI_MODEL` to a bare chat model ID such as `claude-sonnet-4-6`.
+Choose a model that supports required tool calls for concept extraction.
+A missing or blank Kunavo key stops the request. The client uses its own key and fixed endpoint even if OpenAI credentials are set.
+Review any explicit `LLMWIKI_OPENAI_EXTRA_BODY` fields before switching gateways.
+If you collect usage receipts, the shared adapter records `openai` in the `provider` field. Keep the selected gateway with the run metadata when applying prices.
+
+The setup above writes compiled content to `wiki/` and skips embedding refreshes without deleting existing vectors.
+To enable refreshes, unset `LLMWIKI_EMBEDDINGS` and set `LLMWIKI_EMBEDDING_PROVIDER` to a configured backend such as `ollama`.
+The Kunavo adapter rejects embedding calls, so leaving refreshes on without a separate provider fails the compile preflight.
+
+  </Tab>
 </Tabs>
 
 ## Dedicated extraction endpoint

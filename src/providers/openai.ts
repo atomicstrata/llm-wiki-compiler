@@ -6,6 +6,7 @@
  */
 
 import type OpenAI from "openai";
+import type { ClientOptions } from "openai";
 import { requireOnUse } from "../utils/require-on-use.js";
 import { normalizeUsage, recordUsage, usageEnabled } from "./usage.js";
 import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
@@ -31,6 +32,8 @@ function loadOpenAI(): typeof OpenAI {
 interface OpenAIProviderOptions {
   baseURL?: string;
   apiKey?: string;
+  /** Optional SDK defaults for a chat gateway with independent authentication. */
+  chatDefaults?: Pick<ClientOptions, "adminAPIKey" | "organization" | "project" | "webhookSecret" | "defaultHeaders" | "fetchOptions">;
   /**
    * `json_schema` sends the one tool's schema as a strict `response_format` for
    * endpoints that cannot call functions, and validates the reply locally.
@@ -189,6 +192,7 @@ export class OpenAIProvider implements LLMProvider {
     const resolvedKey = options.apiKey ?? process.env.OPENAI_API_KEY ?? PLACEHOLDER_API_KEY;
     const timeout = options.timeoutMs ?? resolveOpenAITimeoutMs() ?? OPENAI_DEFAULT_TIMEOUT_MS;
     this.client = new (loadOpenAI())({
+      ...options.chatDefaults,
       apiKey: resolvedKey,
       baseURL: options.baseURL ?? null,
       timeout,

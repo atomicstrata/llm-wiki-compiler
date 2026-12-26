@@ -107,6 +107,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("HOPSCOTCH_API_KEY");
   });
 
+  it("requires the Kunavo key even when OpenAI credentials exist", () => {
+    process.env.LLMWIKI_PROVIDER = "kunavo";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    process.env.OPENAI_API_KEY = "unrelated-key";
+    process.env.KUNAVO_API_KEY = "  ";
+    expect(assertUnavailableError(catchGuardError(), "kunavo").missing).toEqual(["KUNAVO_API_KEY"]);
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;
