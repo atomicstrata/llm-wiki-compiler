@@ -63,7 +63,7 @@ export interface StoppableProgram {
    * @returns Whether it and what it started were seen to end. When false, it may still be writing.
    */
   stop(): Promise<boolean>;
-  /** Force it to end without waiting. @returns Whether it had ended, or the system accepted to end it. */
+  /** Force it to end without waiting. @returns Whether it had already ended. After a forced end that is not known yet. */
   kill(): boolean;
 }
 
@@ -109,6 +109,10 @@ export function stoppable(child: ChildProcess, { graceMs = GRACE_MS, forcedMs = 
   };
   return {
     stop: () => stopping ??= stopNow(),
-    kill: () => hasEnded() || killTreeNow(child),
+    kill: () => {
+      if (hasEnded()) return true;
+      killTreeNow(child);
+      return false;
+    },
   };
 }

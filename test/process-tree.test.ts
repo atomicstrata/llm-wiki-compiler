@@ -32,6 +32,15 @@ describe("stopping a program", () => {
     expect(kill()).toBe(true);
   });
 
+  it("says that a forced program has ended only once that was seen", async () => {
+    const child = await program(`console.log("up"); setInterval(() => {}, 1000);`);
+    const { kill } = stoppable(child);
+    const closed = once(child, "close");
+    expect(kill()).toBe(false);
+    await closed;
+    expect(kill()).toBe(true);
+  });
+
   it("says that the end is not certain when it is not seen in time", async () => {
     const child = await program(`console.log("up"); setInterval(() => {}, 1000);`);
     // The same program, but its end is never reported.

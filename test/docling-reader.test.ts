@@ -4,10 +4,11 @@
  * stand-in for the `docling` program on PATH that records how it was called.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ingestSource } from "../src/commands/ingest.js";
+import * as processTree from "../src/utils/process-tree.js";
 import { exec, CLI, CLI_RUNTIME_FLAGS } from "./fixtures/run-cli.js";
 import { doclingDocument } from "./fixtures/docling-document.js";
 import { managedTempRoots } from "./fixtures/managed-temp-roots.js";
@@ -111,6 +112,19 @@ describe.skipIf(process.platform === "win32")("ingest --pdf-reader docling", () 
     const helperId = Number(await readFile(path.join(bin, "helper"), "utf8"));
     expect(() => process.kill(helperId, 0)).toThrow("ESRCH");
     await expect(readdir((await readFile(path.join(bin, "folder"), "utf8")).trim())).rejects.toThrow("ENOENT");
+  });
+
+  it.each([
+    ["does not use a result that something Docling started may still change", 0, "may still be running, so its result was not used"],
+    ["still gives Docling's own failure when its end is not certain", 1, "exit code 1"],
+  ])("%s", async (_name, exitCode, message) => {
+    await standIn(`cp '${bin}/result.json' "$2"\nexit ${exitCode}`);
+    const unsure = spyOn(processTree, "stoppable").mockReturnValue({ stop: async () => false, kill: () => false });
+    try { await expect(ingest()).rejects.toThrow(message); } finally { unsure.mockRestore(); }
+    await expect(readdir(path.join(root, "sources"))).rejects.toThrow("ENOENT");
+    const folder = (await readFile(path.join(bin, "folder"), "utf8")).trim();
+    expect(await readdir(folder)).toContain("input.pdf");
+    await rm(folder, { recursive: true });
   });
 
   it("refuses a result too large to read", async () => {

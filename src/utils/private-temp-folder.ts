@@ -65,7 +65,7 @@ function onSignal(signal: NodeJS.Signals): void {
   void ending.then(() => { ending = undefined; });
 }
 
-/** Someone else's handler may exit while a program is still being stopped. */
+/** Someone else's handler may exit while a program is still being stopped. Its end cannot be waited for here, so its folder is kept. */
 function onExit(): void {
   for (const folder of [...open]) close(folder, folder.program?.kill() ?? true);
 }

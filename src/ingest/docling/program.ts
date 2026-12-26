@@ -52,10 +52,12 @@ async function runDocling(folder: string, hold: (program: StoppableProgram) => v
         else reject(new Error(`Docling could not read this PDF (${code === null ? `stopped by ${signal}` : `exit code ${code}`}): ${messages.trim()}`));
       });
     });
-  } finally {
-    // Something it started may still be there after Docling itself has ended.
+  } catch (error) {
     await program.stop();
+    throw error;
   }
+  // Something it started may still be there after Docling itself has ended, and could change the result.
+  if (!await program.stop()) throw new Error("Something Docling started may still be running, so its result was not used.");
 }
 
 /**

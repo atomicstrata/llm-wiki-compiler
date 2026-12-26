@@ -14,21 +14,25 @@ import { withPrivateTempFolder } from "../src/utils/private-temp-folder.js";
 import { withQuiet } from "../src/utils/output.js";
 
 const MODULE = path.resolve(import.meta.dirname, "../src/utils/private-temp-folder.ts");
+const PROCESS_TREE = path.resolve(import.meta.dirname, "../src/utils/process-tree.ts");
 const roots = managedTempRoots();
 afterEach(() => roots.cleanup());
 
 /** Puts a file in `folder` that cannot be removed until its own folder is unlocked. */
 const LOCKED = `mkdirSync(folder + "/kept"); writeFileSync(folder + "/kept/copy", ""); chmodSync(folder + "/kept", 0o500);`;
 
-/** Interrupt a process holding two nested folders, after `before` has run in it and `inside` in the inner one, whose program reports whether it `hasEnded`. */
-async function interruptNested(before: string, inside = "", hasEnded = true): Promise<{ output: string; signal?: string; left: string[] }> {
+/** A program in the inner folder that says whether it has ended. */
+const programThat = (hasEnded: boolean): string => `{ stop: async () => { console.log("stopped"); return ${hasEnded}; }, kill: () => ${hasEnded} }`;
+
+/** Interrupt a process holding two nested folders, after `before` has run in it and `inside` in the inner one, where `program` runs. */
+async function interruptNested(before: string, inside = "", program = programThat(true)): Promise<{ output: string; signal?: string; left: string[] }> {
   const temporary = await roots.create("private-temp");
   const script = path.join(await roots.create("private-temp-script"), "run.ts");
   await writeFile(script, `import { withPrivateTempFolder } from ${JSON.stringify(MODULE)};
 ${before}
 await withPrivateTempFolder("llmwiki-outer-", () => withPrivateTempFolder("llmwiki-inner-", (folder, hold) => {
   ${inside}
-  hold({ stop: async () => { console.log("stopped"); return ${hasEnded}; }, kill: () => ${hasEnded} });
+  hold(${program});
   setInterval(() => {}, 1000);
   process.kill(process.pid, "SIGINT");
   return new Promise(() => {});
@@ -58,10 +62,24 @@ describe.skipIf(process.platform === "win32")("withPrivateTempFolder when interr
   });
 
   it.each([["ends as interrupted", "", "SIGINT"], ["exits in its own handler", `process.once("SIGINT", () => process.exit(0));`, undefined]])("keeps and names the folder of a program that may still run when llmwiki %s", async (_name, before, ending) => {
-    const { output, signal, left } = await interruptNested(before, "", false);
+    const { output, signal, left } = await interruptNested(before, "", programThat(false));
     expect(signal).toBe(ending);
     expect(left).toEqual([expect.stringMatching(/^llmwiki-inner-/)]);
     expect(output).toContain("may still be running");
+    expect(output).toContain(left[0]!);
+  });
+
+  it("keeps the folder when llmwiki exits at once, because a real program was told to end but not seen to", async () => {
+    // It ignores the request to end, so that it is certainly still there when llmwiki exits.
+    const before = `import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { stoppable } from ${JSON.stringify(PROCESS_TREE)};
+const stubborn = 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000);';
+const child = spawn(process.execPath, ["-e", stubborn], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+await once(child.stdout, "data");
+process.once("SIGINT", () => process.exit(0));`;
+    const { output, left } = await interruptNested(before, "", "stoppable(child)");
+    expect(left).toEqual([expect.stringMatching(/^llmwiki-inner-/)]);
     expect(output).toContain(left[0]!);
   });
 
