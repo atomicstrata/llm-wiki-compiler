@@ -47,7 +47,7 @@ async function placesWithClaim(root: string): Promise<string[]> {
   const entries = await readdir(path.join(root, "wiki"), { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
   const texts = await Promise.all([...files.map((file) => readFile(file, "utf8")), readState(root).then((state) => JSON.stringify(state))]);
-  return [...files.map((file) => path.relative(root, file)), "state"].filter((_, at) => texts[at]!.includes(SENTINEL));
+  return [...files.map((file) => path.relative(root, file).split(path.sep).join("/")), "state"].filter((_, at) => texts[at]!.includes(SENTINEL));
 }
 
 /** Everything a question that selects Beta's own page sends to the model. */
