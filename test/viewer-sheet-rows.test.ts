@@ -27,8 +27,8 @@ const SHEETS = [
 async function savedLines(name = "budget.xlsx", sheets = SHEETS): Promise<string[]> {
   const root = await roots.create("sheet-rows");
   await writeFile(path.join(root, name), workbookBytes({ sheets }));
-  await ingestSource(root, path.join(root, name));
-  return (await readFile(path.join(root, "sources", `${path.parse(name).name}.md`), "utf-8")).split("\n");
+  const { filename } = await ingestSource(root, path.join(root, name));
+  return (await readFile(path.join(root, "sources", filename), "utf-8")).split("\n");
 }
 
 /** Cite from the line containing `from` to the one containing `to`. */
