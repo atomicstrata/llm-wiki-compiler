@@ -3,6 +3,7 @@
  * All shared interfaces live here to keep the module boundary clean.
  */
 
+import type { OnCompileProgress } from "./compile-progress.js";
 import type { PageKind } from "../schema/types.js";
 import type { HeldReason, PolicyHeldReasonCode, ReviewMode } from "../review/policy.js";
 import type { EntityId } from "../profile/types.js";
@@ -292,6 +293,8 @@ export interface CompileOptions {
    * embeddings, instead of the current time, as `Date.toISOString()` writes it.
    */
   compiledAt?: string;
+  /** Told how far the run has got (see utils/compile-progress.ts). A segmented batch compile reports nothing. */
+  onProgress?: OnCompileProgress;
 }
 
 /**

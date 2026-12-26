@@ -14,4 +14,6 @@ export const SDK_FEATURES = Object.freeze({
   compiledAt: true,
   /** `removeSource`. */
   removeSource: true,
+  /** `onProgress` on `compile` and on a `runCompilerOperation` compile. */
+  onProgress: true,
 } as const);

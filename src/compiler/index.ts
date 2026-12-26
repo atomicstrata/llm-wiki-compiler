@@ -73,6 +73,7 @@ import type {
   SourceChange,
   SourceState,
 } from "../utils/types.js";
+import { assertProgressCallback, withCompileProgress } from "../utils/compile-progress.js";
 import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { reconcileCatalogIfIndexed } from "../catalog/routes.js";
@@ -174,12 +175,13 @@ export async function compileAndReport(
 async function compileChecked(root: string, options: CompileOptions & BatchRunOptions): Promise<CompileResult> {
   // An invalid concept budget refuses before any lock, page, state or run effect.
   assertConceptBudget(options.maxConceptsPerSource);
+  assertProgressCallback(options.onProgress);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
   const rebuildSources = await checkedRebuildSources(root, options.rebuildSources);
   const checked = rebuildSources === undefined ? options : { ...options, rebuildSources };
   // A project whose segmented compile state is the authority compiles through the bounded batch body.
   if (await routesToBatch(root, checked)) return compileBatch(root, checked);
-  return runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked));
+  return withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked)));
 }
 
 /**

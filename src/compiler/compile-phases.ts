@@ -15,6 +15,7 @@
  * review-mode compile, not a second pipeline written for another backend.
  */
 
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
 import type { CompileAccess, PendingSourceState } from "./compile-access.js";
 import {
@@ -231,10 +232,15 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and
   // before any live commit.
+  expectWork("writing-pages", merged.length);
   const outcomes: GeneratedOutcome[] = await runLimitedUntilFailure(
     pLimit(input.concurrency),
     merged,
-    async (entry) => ({ entry, result: await generateMergedPage(access, entry, schema, options, sourceStates, policy) }),
+    async (entry) => {
+      const result = await generateMergedPage(access, entry, schema, options, sourceStates, policy);
+      workDone("writing-pages");
+      return { entry, result };
+    },
   );
   const errors: string[] = [];
   const candidates: string[] = [];

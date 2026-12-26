@@ -35,6 +35,7 @@ export {
 
 export { createWiki } from "./sdk/wiki.js";
 export { SDK_FEATURES } from "@atomicstrata/llmwiki-core";
+export type { CompileProgress, CompileStep } from "@atomicstrata/llmwiki-core";
 export { CompilerOperationError, runCompilerOperation } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export type {
   CompilerChatCall, CompilerChatPurpose, CompilerEmbeddingCall, CompilerModelIdentity,

@@ -23,6 +23,7 @@
  */
 
 import { removeSource } from "../sources/remove-source.js";
+import { assertProgressCallback, inHostContext } from "../utils/compile-progress.js";
 import path from "node:path";
 import { locationIsNonDirectorySync } from "../storage/disk-locations.js";
 import { withQuiet } from "../utils/output.js";
@@ -112,7 +113,7 @@ function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport
   return {
     compile: (given: SdkCompileOptions = {}) => {
       // Read once, before anything is awaited: the caller may change its object meanwhile.
-      const opts = { ...given };
+      const opts = inHostContext(given);
       return runQuiet(async () => {
         // A project blocked by its expected scale refuses before the provider check; the lock rechecks.
         await assertScaleReady(root);
@@ -121,6 +122,7 @@ function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport
         // An invalid budget or rebuild selection refuses before the provider check too (the compile re-checks them).
         assertConceptBudget(opts.maxConceptsPerSource);
         assertRecordTime("compiledAt", opts.compiledAt);
+        assertProgressCallback(opts.onProgress);
         await checkedRebuildSources(root, opts.rebuildSources);
         ensureCompileProviderAvailable(opts.embeddings !== false);
         return compileAndReport(root, opts);

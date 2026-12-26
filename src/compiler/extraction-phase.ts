@@ -30,6 +30,7 @@ import {
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { SOURCES_DIR } from "../utils/constants.js";
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
 import { attestedSlugs } from "../freshness/authored.js";
 import { slugify } from "../utils/markdown.js";
@@ -59,7 +60,12 @@ async function extractSourcesLimited(
   limit: ReturnType<typeof pLimit>,
   reuse: ExtractionReuse,
 ): Promise<ExtractionResult[]> {
-  return runLimitedUntilFailure(limit, files, (file) => extractForSource(access, file, reuse));
+  expectWork("reading-sources", files.length);
+  return runLimitedUntilFailure(limit, files, async (file) => {
+    const result = await extractForSource(access, file, reuse);
+    workDone("reading-sources");
+    return result;
+  });
 }
 
 /**

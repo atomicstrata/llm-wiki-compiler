@@ -7,6 +7,7 @@
  * types are imported directly from their owning modules so consumers
  * who need deeper access can follow the same import path.
  */
+import type { OnCompileProgress } from "../utils/compile-progress.js";
 import type { PackProviderInvocationV1 } from "../operations-packs/runtime/runner-input.js";
 import type { SdkOperationOptions, WikiOperationSurface } from "./operations-facade.js";
 import type { WikiScaleSurface } from "./scale-facade.js";
@@ -311,10 +312,16 @@ export interface SdkCompileOptions {
    * answers. Any other form rejects before any effect. `log.md` keeps the real time.
    */
   compiledAt?: string;
+  /**
+   * Called with the current step and its counts as the compile proceeds. A
+   * step's `finished` and `total` never go down. It is not awaited, and an
+   * error in it is ignored. Not called for a segmented batch compile.
+   */
+  onProgress?: OnCompileProgress;
 }
 
 /** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
-export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency">;
+export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency" | "onProgress">;
 
 /** Options for `getContextPack`. Maps onto the subset of BuildContextPackOptions needed externally. */
 export interface ContextPackOptions {
