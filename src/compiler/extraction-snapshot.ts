@@ -82,6 +82,32 @@ export function reusableInRebuild(entry: SourceState | undefined): boolean {
   return parsed.success && parsed.data.concepts.every((concept) => !concept.contradictedBy?.length);
 }
 
+/** Whether a run removes or rebuilds pages: a source was deleted, or pages wait for a retry. */
+export function rebuildsPages(state: WikiState, detected: SourceChange[]): boolean {
+  return Boolean(state.frozenSlugs?.length) || detected.some((change) => change.status === "deleted");
+}
+
+/**
+ * Saved concepts without the text the model wrote for them. Extraction sees the
+ * wiki index, so that text may repeat what a source removed since then said.
+ * What stays is which concepts the source has and how sure it was, plus the
+ * tags whose words are in the source itself. The page gets its summary from its
+ * own new body.
+ */
+export function withoutSavedText(concepts: ExtractedConcept[], sourceContent: string): ExtractedConcept[] {
+  const words = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const source = words(sourceContent);
+  return concepts.map(({ tags, ...concept }) => {
+    const own = tags?.filter((tag) => source.includes(words(tag)));
+    return { ...concept, summary: "", ...(own?.length ? { tags: own } : {}) };
+  });
+}
+
+/** A source's entry whose saved extraction holds `concepts` instead, so the text left out cannot return in a later compile. */
+export function withSavedConcepts(entry: SourceState, concepts: ExtractedConcept[]): SourceState {
+  return entry.extraction ? { ...entry, extraction: { ...entry.extraction, concepts } } : entry;
+}
+
 /**
  * The unchanged sources whose saved extraction this run may use. Reviewed runs
  * and sources the run was asked to extract again use none; a run that removes
@@ -92,10 +118,10 @@ export function reusableSourceFiles(
 ): Set<string> {
   if (review) return new Set();
   const requested = new Set(scoped.filter((change) => change.status !== "unchanged").map((change) => change.file));
-  const rebuildsPages = Boolean(state.frozenSlugs?.length) || detected.some((change) => change.status === "deleted");
+  const rebuilds = rebuildsPages(state, detected);
   return new Set(detected
     .filter((change) => change.status === "unchanged" && !requested.has(change.file))
-    .filter((change) => !rebuildsPages || reusableInRebuild(state.sources[change.file]))
+    .filter((change) => !rebuilds || reusableInRebuild(state.sources[change.file]))
     .map((change) => change.file));
 }
 

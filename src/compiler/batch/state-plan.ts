@@ -33,7 +33,7 @@
 import { CONCEPTS_DIR } from "../../utils/constants.js";
 import { slugify } from "../../utils/markdown.js";
 import type { SourceState } from "../../utils/types.js";
-import { snapshotExtraction } from "../extraction-snapshot.js";
+import { snapshotExtraction, withSavedConcepts } from "../extraction-snapshot.js";
 import { localOrphanPassSteps, orphanPage } from "../orphan.js";
 import { contributionsPrefix, parseContributionKey, seqKey } from "./contracts.js";
 import type { ExtractionRowV1 } from "./extract.js";
@@ -77,10 +77,17 @@ async function nextEntry(run: BatchRun, state: StateSnapshot, extraction: Extrac
   return { ...entry, extraction: { ...snapshotExtraction("", extraction.concepts), sourceHash: extraction.hash } };
 }
 
-/** The next entries of every fresh extraction, after the cursor. */
+/** The next entry of a reused extraction that lost its saved text: the committed entry, holding what is left. */
+async function planCleanedEntry(run: BatchRun, state: StateSnapshot, extraction: ExtractionRowV1): Promise<void> {
+  const saved = await state.source(extraction.file);
+  if (saved) await run.put(`ns:${extraction.file}`, { kind: "set", entry: withSavedConcepts(saved, extraction.concepts) } satisfies NextSourceV1);
+}
+
+/** The next entries of every fresh extraction, and of every reused one that lost its saved text, after the cursor. */
 async function planEntries(run: BatchRun, state: StateSnapshot): Promise<void> {
   for await (const row of run.scan("x:", seqKey("x:", (run.meta.cursor.after as number) + 1))) {
     const extraction = row.v as ExtractionRowV1;
+    if (extraction.cleaned) await planCleanedEntry(run, state, extraction);
     if (extraction.reused || isFailedExtraction(extraction)) continue;
     await run.put(`ns:${extraction.file}`, { kind: "set", entry: await nextEntry(run, state, extraction) } satisfies NextSourceV1);
     run.counters.sourcesAdvanced += 1;

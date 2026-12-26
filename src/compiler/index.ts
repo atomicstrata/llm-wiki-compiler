@@ -56,7 +56,7 @@ import { verbose } from "../utils/output.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runExtractionPhases } from "./extraction-phase.js";
-import { extractionSourceHash, withExtractionSnapshot } from "./extraction-snapshot.js";
+import { extractionSourceHash, withExtractionSnapshot, withSavedConcepts } from "./extraction-snapshot.js";
 import {
   finalizeUnchangedCompile, seedThenFinalize, type UnchangedCompilePreparation,
 } from "./compile-finalize.js";
@@ -283,6 +283,7 @@ async function persistExtractionStates(
   for (const result of extractions) {
     // Reused contributors keep their complete committed ownership, including
     // concepts outside this run's page set and shared pages held for review.
+    if (result.cleaned) draft.setSource(result.sourceFile, withSavedConcepts(draft.read().sources[result.sourceFile], result.concepts));
     if (result.reused || result.failed) continue;
     const liveSlugs = new Set(liveSlugsForSource.get(result.sourceFile) ?? []);
     // A slug held for another attempt is still OWNED by the source that

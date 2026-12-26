@@ -29,6 +29,8 @@ export interface ExtractionResult {
   authoredOnly?: true;
   /** Committed metadata reused for an unchanged contributor, not new work. */
   reused?: true;
+  /** `reused`, by a run that rebuilds pages: `concepts` holds none of the saved free text (see `withoutSavedText`), and the saved copy is replaced with it. */
+  cleaned?: true;
   /** Prior assignments also need regeneration if fresh extraction drops them. */
   previousConcepts?: string[];
 }

@@ -52,6 +52,8 @@ export interface ExtractionRowV1 {
   readonly file: string;
   readonly concepts: ExtractedConcept[];
   readonly reused?: true;
+  /** Reused without the saved free text, which the saved copy loses too. */
+  readonly cleaned?: true;
   /** Succeeded, but every concept names an attested authored page (see `isFailedExtraction`). */
   readonly authoredOnly?: true;
   readonly previousConcepts?: string[];
@@ -87,7 +89,7 @@ async function mayReuse(context: ExtractContext, file: string, entry: SourceStat
 async function extractOne(context: ExtractContext, file: string): Promise<ExtractionResult> {
   const entry = await context.state.source(file);
   const reusable = await mayReuse(context, file, entry);
-  const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []) });
+  const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []), rebuildsPages: context.rebuildsPages });
   return withoutAttestedConcepts(context.run, result);
 }
 
@@ -125,7 +127,7 @@ async function listedSourceOf(run: BatchRun, file: string): Promise<HashedListed
 function extractionRow(result: ExtractionResult, listed: HashedListedSource, round: number): ExtractionRowV1 {
   return {
     file: result.sourceFile, concepts: result.concepts, hash: listed.hash, bytes: listed.bytes, round,
-    ...(result.reused ? { reused: true as const } : {}), ...(result.authoredOnly ? { authoredOnly: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
+    ...(result.reused ? { reused: true as const } : {}), ...(result.cleaned ? { cleaned: true as const } : {}), ...(result.authoredOnly ? { authoredOnly: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
   };
 }
 

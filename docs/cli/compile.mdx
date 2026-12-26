@@ -270,6 +270,9 @@ metadata falls back to extraction; older projects acquire it as sources compile.
 Pages rebuilt after a source is deleted, and pages waiting for a retry, use the saved
 extractions of their remaining sources too. A saved extraction that records a
 contradiction is not reused in such a compile, and `--review` always extracts afresh.
+A saved extraction may repeat what a removed source said, so such a compile takes only
+the concepts from it: a page rebuilt from saved extractions uses its own opening sentence
+as its summary, and only tags whose words are in the source are kept.
 Held or rejected concept assignments are not stored as reusable metadata. To
 force fresh extraction for a source, remove its entry from `.llmwiki/state.json`
 before compiling; deleting only its `extraction` field disables reuse the next

@@ -158,6 +158,12 @@ async function collectReviewDiagnostics(
   return { schemaViolations, provenanceViolations };
 }
 
+/** The summary a generated page carries. */
+function pageSummary(fullPage: string): string {
+  const { summary } = parseFrontmatter(fullPage).meta;
+  return typeof summary === "string" ? summary : "";
+}
+
 /** Build review-policy signals from final page frontmatter and diagnostics. */
 function buildPolicySignals(fullPage: string, diagnostics: ReviewDiagnostics) {
   const { meta } = parseFrontmatter(fullPage);
@@ -183,7 +189,7 @@ async function persistReviewCandidate(
   const candidate: ReviewCandidate = await access.emitCandidate({
     title: entry.concept.concept,
     slug: entry.slug,
-    summary: entry.concept.summary,
+    summary: pageSummary(fullPage),
     sources: entry.sourceFiles,
     body: fullPage,
     sourceStates: pickStatesForSources(sourceStates, entry.sourceFiles),

@@ -286,6 +286,18 @@ export function indexEntryLine(page: PageSummary): string {
   return `- **[[${page.slug}|${page.title}]]** — ${stripWikilinks(page.summary)}`;
 }
 
+/**
+ * The concept and saved-query lines of an index without their summaries (see
+ * {@link indexEntryLine}). A summary can span several lines, so every other line
+ * is left out. No line of a summary looks like these: summaries hold no wikilinks.
+ */
+export function withoutSummaries(index: string): string {
+  return index.split("\n")
+    .filter((line) => line.startsWith("- **[["))
+    .map((line) => line.replace(/^(- \*\*\[\[.*?\]\]\*\*) — .*$/, "$1"))
+    .join("\n");
+}
+
 /** The index footer for `total` rendered pages (the trailing empty line included). */
 export function indexFooterLines(total: number): string[] {
   return ["", `_${total} pages | Generated ${recordTime()}_`, ""];
