@@ -10,6 +10,7 @@
  * results feed the page-generation phase in the orchestration spine.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
@@ -32,7 +33,8 @@ import { SOURCES_DIR } from "../utils/constants.js";
 import pLimit from "p-limit";
 import { attestedSlugs } from "../freshness/authored.js";
 import { slugify } from "../utils/markdown.js";
-import { reusableExtraction } from "./extraction-snapshot.js";
+import { rebuildsPages, reusableExtraction, withoutSavedText } from "./extraction-snapshot.js";
+import { withoutSummaries } from "./indexgen.js";
 import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import type {
   ExtractedConcept,
@@ -76,6 +78,8 @@ export interface ChangeSets {
 interface ExtractionReuse {
   state: WikiState;
   eligible: ReadonlySet<string>;
+  /** Whether this run removes or rebuilds pages, so no text learned from a removed source may be carried on. */
+  rebuildsPages: boolean;
 }
 
 /**
@@ -94,7 +98,7 @@ export async function runExtractionPhases(
   reusableSources: ReadonlySet<string> = new Set(),
 ): Promise<ExtractionResult[]> {
   const limit = pLimit(concurrency);
-  const reuse = { state, eligible: reusableSources };
+  const reuse = { state, eligible: reusableSources, rebuildsPages: rebuildsPages(state, changeSets.detected) };
   const extractions = await extractSourcesLimited(access, toCompile.map((c) => c.file), limit, reuse);
 
   while (true) {
@@ -146,13 +150,17 @@ export async function extractForSource(
     ? reusableExtraction(reuse.state.sources[sourceFile], sourceContent) : undefined;
   if (cached) {
     output.status("~", output.dim(`Reusing extraction: ${sourceFile}`));
-    return { sourceFile, sourcePath, sourceContent, concepts: cached, reused: true };
+    const concepts = reuse.rebuildsPages ? withoutSavedText(cached, sourceContent) : cached;
+    // Nothing left to lose means an earlier run already cleaned the source's pages and committed that.
+    const cleaned = !isDeepStrictEqual(concepts, cached);
+    return { sourceFile, sourcePath, sourceContent, concepts, reused: true, ...(cleaned ? { cleaned } : {}) };
   }
   output.status("*", output.info(`Extracting: ${sourceFile}`));
   const lines = sourceContent.split("\n").length;
   const chars = sourceContent.length;
   verbose(`source ${sourceFile}: ${lines} lines, ${chars} chars`);
-  const existingIndex = await access.readExtractionIndex();
+  const index = await access.readExtractionIndex();
+  const existingIndex = reuse.rebuildsPages ? withoutSummaries(index) : index;
   const previousConcepts = reuse.state.sources[sourceFile]?.concepts ?? [];
   const concepts = await extractConcepts(sourceContent, existingIndex, previousConcepts);
 

@@ -18,6 +18,7 @@ import { buildPagePrompt } from "./prompts.js";
 import { addObsidianMeta } from "./obsidian.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
 import { normalizeCitationsInBody } from "./citation-normalize.js";
+import { openingSentence } from "./page-summary.js";
 import { pagesFromLinkTargets } from "./link-targets.js";
 import { canonicalizeWikilinksByFilename } from "../wiki/canonicalize-wikilinks.js";
 import { sha256Text } from "../connectors/hash.js";
@@ -96,7 +97,7 @@ export async function renderMergedPage(
     entry.rebuild === true,
   ), entry);
 
-  const frontmatter = buildMergedFrontmatter(entry, existingPage, schema);
+  const frontmatter = buildMergedFrontmatter(entry, existingPage, schema, pageBody);
   reportContradictionWarnings(entry.concept.concept, entry.concept);
   return { content: `${frontmatter}\n\n${pageBody}\n`, target };
 }
@@ -138,12 +139,14 @@ function canonicalizeGeneratedLinks(body: string, entry: RenderableConcept): str
 
 /**
  * Construct the frontmatter block for a merged concept, preserving createdAt
- * and stamping the `kind` field from the schema's default kind.
+ * and stamping the `kind` field from the schema's default kind. A
+ * rebuilt page whose concept has no summary takes its own opening sentence.
  */
 function buildMergedFrontmatter(
   entry: RenderableConcept,
   existingPage: string,
   schema: SchemaConfig,
+  pageBody: string,
 ): string {
   const now = recordTime();
   const existing = existingPage ? parseFrontmatter(existingPage) : null;
@@ -152,7 +155,7 @@ function buildMergedFrontmatter(
     : now;
   const frontmatterFields: Record<string, unknown> = {
     title: entry.concept.concept,
-    summary: entry.concept.summary,
+    summary: entry.concept.summary || (entry.rebuild ? openingSentence(pageBody) : ""),
     sources: entry.sourceFiles,
     kind: schema.defaultKind,
     createdAt,

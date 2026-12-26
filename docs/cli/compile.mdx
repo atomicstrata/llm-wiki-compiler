@@ -267,7 +267,16 @@ configured prompt budget.
 Reuse requires matching source bytes, extraction prompt and tool schema, instructions, language,
 provider and model, and llmwiki's prompt version, plus matching published concept ownership. Missing or invalid
 metadata falls back to extraction; older projects acquire it as sources compile.
-Deletion reconciliation, pending retries and `--review` use fresh extraction.
+Pages rebuilt after a source is deleted, and pages waiting for a retry, use the saved
+extractions of their remaining sources too. A saved extraction that records a
+contradiction is not reused in such a compile, and `--review` always extracts afresh.
+A saved extraction may repeat what a removed source said, so such a compile takes only
+the concepts from it: a page rebuilt from saved extractions uses its own opening sentence
+as its summary, and only tags whose words are in the source are kept. The other pages
+of those sources get a new summary and tags in the same way, without a model call, and
+go through your review policy like any written page. If one is refused or held,
+the next compile writes it again from its sources. Page text and titles are not
+checked: a title chosen while the removed source was in the wiki stays as it is.
 Held or rejected concept assignments are not stored as reusable metadata. To
 force fresh extraction for a source, remove its entry from `.llmwiki/state.json`
 before compiling; deleting only its `extraction` field disables reuse the next

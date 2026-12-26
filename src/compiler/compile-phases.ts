@@ -218,7 +218,7 @@ const noLiveWrites: CommitLiveWrites = async () => ({ writtenPages: [], batchErr
 export async function generatePagesPhase(input: PageGenerationInput): Promise<PageGenerationResult> {
   const { access, extractions, schema, options, policy } = input;
   const concepts = mergeExtractions(extractions, input.frozenSlugs, input.reconciliationSlugs);
-  const linkTargets = await buildLinkTargets(access, concepts);
+  const linkTargets = await buildLinkTargets(access, concepts.filter((entry) => !entry.refresh));
   const merged = concepts.map((entry) => ({ ...entry, linkTargets }));
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
@@ -246,7 +246,7 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
       review[result.candidate.mode].push(result.candidate.ref);
     }
   }
-  const pages = outcomes.map(({ entry }) => entry);
+  const pages = outcomes.filter(({ result }) => !result.unchanged).map(({ entry }) => entry);
   // Apply every live page as ONE journalled executor batch under the held lock,
   // then derive writtenPages from what ACTUALLY committed (skipped pages folded
   // into errors), so finalizeWiki never resolves/embeds an uncommitted page.
