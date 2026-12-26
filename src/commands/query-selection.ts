@@ -23,7 +23,6 @@ import { isShardedView } from "../vectors/store.js";
 import * as output from "../utils/output.js";
 import { UsageAccountingError } from "../providers/usage.js";
 import {
-  QUERY_PAGE_LIMIT,
   CHUNK_TOP_K,
   CHUNK_RERANK_KEEP,
   EMBEDDING_TOP_K,
@@ -48,7 +47,19 @@ import {
 } from "../search/retrieval.js";
 import type { PageId } from "../utils/page-id.js";
 import { selectPages } from "./page-selection.js";
-import type { ChunkCitation, RetrievalDebug } from "../utils/types.js";
+import {
+  applyQueryPageLimit,
+  limitModelPicks,
+  queryPageLimitCostWarnings,
+  resolveQueryPageLimit,
+} from "./query-page-limit.js";
+import type { ChunkCitation, QueryWarning, RetrievalDebug } from "../utils/types.js";
+
+/** {@link RetrievalOptions} plus the settings only a query has. */
+export interface QuerySelectionOptions extends RetrievalOptions {
+  /** Most pages to ground the answer on; omitted = the configured limit. */
+  pageLimit?: number;
+}
 
 /** Refuse stale vector evidence before selection or answer can spend another effect. */
 function refuseStaleWhenStrict(stalePageIds: readonly PageId[]): void {
@@ -81,8 +92,8 @@ export interface SelectedPages {
   chunks: ChunkCitation[];
   /** Debug snapshot of the retrieval pipeline (only populated in debug mode). */
   debug?: RetrievalDebug;
-  /** Embedding-load degrade + journal-health warnings (S6); surfaced in the QueryResult. */
-  warnings: SearchWarning[];
+  /** Embedding-load degrade, journal-health (S6) and page-limit warnings; surfaced in the QueryResult. */
+  warnings: QueryWarning[];
 }
 
 /**
@@ -120,7 +131,7 @@ export async function selectRelevantPages(
   question: string,
   debug: boolean,
   pageScope?: readonly string[],
-  options: RetrievalOptions = {},
+  options: QuerySelectionOptions = {},
 ): Promise<SelectedPages> {
   const profile = await loadProfile(root);
   const embeddings = narrowToScope(await loadEmbeddingsForSearch(root), pageScope);
@@ -143,7 +154,7 @@ export async function selectRelevantPagesFrom(
   question: string,
   debug: boolean,
   pageScope?: readonly string[],
-  options: RetrievalOptions = {},
+  options: QuerySelectionOptions = {},
 ): Promise<SelectedPages> {
   const embeddings = narrowToScope(inputs.embeddings, pageScope);
   return selectScopedPages(pages, { ...inputs, embeddings }, question, debug, pageScope, options);
@@ -159,8 +170,10 @@ async function selectScopedPages(
   question: string,
   debug: boolean,
   pageScope: readonly string[] | undefined,
-  options: RetrievalOptions,
+  options: QuerySelectionOptions,
 ): Promise<SelectedPages> {
+  // Resolved before any provider request, so an unusable setting costs nothing.
+  const limit = resolveQueryPageLimit(options.pageLimit);
   const { profile, embeddings: outcome, journalWarning } = inputs;
   // A pending/unavailable compile journal applies to the whole answer regardless
   // of which retrieval branch wins, so fold it into the base warnings ONCE. An
@@ -174,25 +187,29 @@ async function selectScopedPages(
   const stalePageIds: PageId[] = [];
   const enrich = (sel: SelectedPages): SelectedPages => ({
     ...sel,
-    warnings: withStaleWarning([...base, ...degradeWarnings], stalePageIds),
+    warnings: [
+      ...withStaleWarning([...base, ...degradeWarnings], stalePageIds),
+      ...queryPageLimitCostWarnings(limit),
+      ...sel.warnings,
+    ],
   });
 
   if (outcome.store) {
-    const chunkSelection = await trySelectViaChunks(pages, outcome.store, question, debug, profile, stalePageIds);
+    const chunkSelection = await trySelectViaChunks(pages, outcome.store, question, { debug, limit }, profile, stalePageIds);
     refuseStaleWhenStrict(stalePageIds);
     if (chunkSelection) return enrich(chunkSelection);
     const candidates = await tryFindRelevantPages(pages, outcome.store, question, profile, options);
     stalePageIds.push(...candidates.stalePageIds);
     refuseStaleWhenStrict(stalePageIds);
     if (candidates.warning) degradeWarnings.push(candidates.warning);
-    if (candidates.hits.length > 0) return enrich(await selectFromCandidates(question, candidates.hits));
+    if (candidates.hits.length > 0) return enrich(await selectFromCandidates(question, candidates.hits, limit));
   }
 
   if (compilerModelScope()?.kind === "query") {
     return enrich({ refs: [], reasoning: "No embedding hits.", chunks: [], warnings: [] });
   }
-  const { refs, reasoning } = await selectFallbackRefsFrom(pages, question, "search", profile, pageScope);
-  return enrich({ refs: refs.slice(0, QUERY_PAGE_LIMIT), reasoning, chunks: [], warnings: [] });
+  const { refs, reasoning } = await selectFallbackRefsFrom(pages, question, "search", profile, pageScope, limit);
+  return enrich({ ...limitModelPicks(refs, limit), reasoning, chunks: [] });
 }
 
 /** Page-level candidate hits plus the warning recorded when embedding failed. */
@@ -239,16 +256,16 @@ async function tryFindRelevantPages(
 async function selectFromCandidates(
   question: string,
   hits: Array<{ pageId: PageId; slug: string; title: string; summary: string }>,
+  limit: number,
 ): Promise<SelectedPages> {
   const filteredIndex = buildFilteredIndex(hits);
-  const { pages: rawTokens, reasoning } = await selectPages(question, filteredIndex);
+  const { pages: rawTokens, reasoning } = await selectPages(question, filteredIndex, limit);
   const byPageId = new Map(hits.map((h) => [h.pageId, h]));
-  const refs = rawTokens
+  const known = rawTokens
     .map((token) => byPageId.get(token as PageId))
     .filter((hit): hit is (typeof hits)[number] => hit !== undefined)
-    .slice(0, QUERY_PAGE_LIMIT)
     .map((hit) => ({ pageId: hit.pageId, slug: hit.slug, title: hit.title, kind: "page" as const }));
-  return { refs, reasoning, chunks: [], warnings: [] };
+  return { ...limitModelPicks(known, limit), reasoning, chunks: [] };
 }
 
 /**
@@ -261,7 +278,7 @@ async function trySelectViaChunks(
   pages: LivePageReads,
   store: NonNullable<Awaited<ReturnType<typeof loadEmbeddingsForSearch>>["store"]>,
   question: string,
-  debug: boolean,
+  { debug, limit }: { debug: boolean; limit: number },
   profile: Awaited<ReturnType<typeof loadProfile>>,
   stalePageIds: PageId[],
 ): Promise<SelectedPages | null> {
@@ -276,7 +293,9 @@ async function trySelectViaChunks(
   const kept = reranked.slice(0, CHUNK_RERANK_KEEP);
   const reorderingHappened = wasReordered(ranked.chunks, kept.map((k) => k.candidate.chunk));
   const chunkCitations = toChunkCitations(kept);
-  const refs = collapseToRefs(kept, QUERY_PAGE_LIMIT);
+  // Retrieval ranked these, not the model, so a page past the limit is not a
+  // dropped pick and raises no warning.
+  const refs = applyQueryPageLimit(collapseToRefs(kept), limit);
   const reasoning = buildChunkReasoning(chunkCitations, refs);
 
   return {
@@ -323,14 +342,13 @@ function toChunkCitations(ranked: RankedChunk[]): ChunkCitation[] {
  * keyed by qualified `pageId` (NOT bare slug) so a typed `papers/foo` chunk and
  * a concept `foo` chunk stay distinct. First-seen order is preserved.
  */
-function collapseToRefs(ranked: RankedChunk[], limit: number): SelectedPageRef[] {
+function collapseToRefs(ranked: RankedChunk[]): SelectedPageRef[] {
   const refs: SelectedPageRef[] = [];
   const seen = new Set<PageId>();
   for (const { candidate } of ranked) {
     if (seen.has(candidate.pageId)) continue;
     seen.add(candidate.pageId);
     refs.push({ pageId: candidate.pageId, slug: candidate.chunk.slug, title: candidate.chunk.title, kind: "chunk" });
-    if (refs.length >= limit) break;
   }
   return refs;
 }

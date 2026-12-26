@@ -433,6 +433,8 @@ export interface WikiCore {
    */
   query(question: string, options?: {
     save?: boolean; review?: boolean; debug?: boolean; pageScope?: readonly string[];
+    /** Most pages to ground on, 1 to 50; omitted = `LLMWIKI_QUERY_PAGE_LIMIT`, else 5. */
+    pageLimit?: number;
     /** On an embedding error, `fallback` (default) degrades with an `embedding-degraded` warning; `throw` rejects. */
     embeddingFailure?: "throw" | "fallback";
     /** Accepted for compatibility: `pageIds` and `refs` always name only pages shown to the model. */

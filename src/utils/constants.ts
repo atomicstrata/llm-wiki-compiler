@@ -66,8 +66,17 @@ export const DEFAULT_PROMPT_BUDGET_CHARS = 200_000;
 /** Env var that overrides DEFAULT_PROMPT_BUDGET_CHARS at runtime. */
 export const PROMPT_BUDGET_ENV_VAR = "LLMWIKI_PROMPT_BUDGET_CHARS";
 
-/** Number of most relevant wiki pages to load for query context. */
+/** Default number of most relevant wiki pages to load for query context. */
 export const QUERY_PAGE_LIMIT = 5;
+
+/**
+ * Highest page limit a query accepts: ten times the default. Pages are read in
+ * full, so a larger value is far likelier a typo than a prompt the model can take.
+ */
+export const QUERY_PAGE_LIMIT_MAX = 50;
+
+/** Env var: override the query page limit (integer from 1 to QUERY_PAGE_LIMIT_MAX). */
+export const QUERY_PAGE_LIMIT_ENV_VAR = "LLMWIKI_QUERY_PAGE_LIMIT";
 
 /** Default maximum concurrent LLM calls during compile (extraction + page generation). */
 export const COMPILE_CONCURRENCY = 5;

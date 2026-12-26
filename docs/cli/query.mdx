@@ -24,10 +24,27 @@ llmwiki query "What is multi-head attention and how does it differ from self-att
 
 | Flag | Description |
 |------|-------------|
+| `--pages <n>` | Read at most `n` wiki pages for the answer, from 1 to 50. Wins over `LLMWIKI_QUERY_PAGE_LIMIT`; the default is 5. See [page limit](#page-limit). |
 | `--save` | Request publication in `wiki/queries/` after fresh citation validation. On success, refresh the index and embeddings (unless embedding refresh is disabled). |
 | `--review` | With `--save`, stage a validated-answer review candidate instead of publishing. Requires `--save`; an invalid pair fails before provider checks or requests. |
 | `--lang <code>` | Generate the answer in the specified language (e.g. `zh-CN`, `ja`, `Japanese`). Wins over `LLMWIKI_OUTPUT_LANG`. |
 | `--debug` | Print a retrieval detail snapshot after the answer, showing which pages and chunks were selected, their scores, and whether BM25 reranking changed the order. |
+
+## Page limit
+
+A query grounds its answer on at most 5 pages. Raise that for questions that need many documents, such as totals across a whole set, or lower it to spend less:
+
+```bash
+llmwiki query "What did we spend across all projects?" --pages 12
+```
+
+Set `LLMWIKI_QUERY_PAGE_LIMIT` to change it for every query; `--pages` wins over the setting. Both take an integer from 1 to 50, and any other value is an error.
+
+**More pages cost more.** Every page is sent to the model in full as input, so each extra one can raise the price of a question and brings the prompt closer to the model's context limit, where the request can fail. A query warns when the limit is above 5.
+
+The limit is a ceiling, not a target. With chunk-level retrieval (the usual case once embeddings exist), pages come from the 12 best-ranked excerpts, so no more than 12 are read however high the limit is. With page-level embeddings and no chunks, the model picks from 15 candidates. Without embeddings it picks from all live pages. When the model picks more pages than the limit, the extra ones are not read and a warning says how many it picked.
+
+The limit does not apply to `search` or the MCP `search_pages` tool. The MCP `query_wiki` tool uses the setting.
 
 ## Answer citations
 
