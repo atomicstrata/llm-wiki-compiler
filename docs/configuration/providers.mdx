@@ -252,7 +252,7 @@ export LLMWIKI_EMBEDDINGS=off   # or route embeddings with LLMWIKI_EMBEDDING_PRO
 llmwiki compile
 ```
 
-The server loads no embedding model by default, so this example turns embedding refreshes off and `llmwiki query` uses lexical ranking. Official Rapid-MLX builds send anonymous usage metadata by default; start it with `rapid-mlx --no-telemetry serve qwen3.5-4b-4bit --port 8000` to turn that off for the run.
+Rapid-MLX states that its server loads no embedding model by default, so this example turns embedding refreshes off. Without an embedding index, `llmwiki query` asks the model to select pages. Rapid-MLX also states that its official builds send anonymous usage metadata by default; start it with `rapid-mlx --no-telemetry serve qwen3.5-4b-4bit --port 8000` to turn that off for the run.
 
 **AssetFeed embeddings**
 
