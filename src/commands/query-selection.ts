@@ -192,7 +192,7 @@ async function selectScopedPages(
     return enrich({ refs: [], reasoning: "No embedding hits.", chunks: [], warnings: [] });
   }
   const { refs, reasoning } = await selectFallbackRefsFrom(pages, question, "search", profile, pageScope);
-  return enrich({ refs, reasoning, chunks: [], warnings: [] });
+  return enrich({ refs: refs.slice(0, QUERY_PAGE_LIMIT), reasoning, chunks: [], warnings: [] });
 }
 
 /** Page-level candidate hits plus the warning recorded when embedding failed. */
@@ -246,6 +246,7 @@ async function selectFromCandidates(
   const refs = rawTokens
     .map((token) => byPageId.get(token as PageId))
     .filter((hit): hit is (typeof hits)[number] => hit !== undefined)
+    .slice(0, QUERY_PAGE_LIMIT)
     .map((hit) => ({ pageId: hit.pageId, slug: hit.slug, title: hit.title, kind: "page" as const }));
   return { refs, reasoning, chunks: [], warnings: [] };
 }
