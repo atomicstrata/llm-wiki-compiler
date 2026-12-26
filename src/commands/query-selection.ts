@@ -22,11 +22,6 @@ import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-mode
 import { isShardedView } from "../vectors/store.js";
 import * as output from "../utils/output.js";
 import { UsageAccountingError } from "../providers/usage.js";
-import {
-  CHUNK_TOP_K,
-  CHUNK_RERANK_KEEP,
-  EMBEDDING_TOP_K,
-} from "../utils/constants.js";
 import type { ChunkEmbeddingEntry } from "../utils/embeddings.js";
 import {
   loadEmbeddingsForSearch,
@@ -49,8 +44,10 @@ import type { PageId } from "../utils/page-id.js";
 import { selectPages } from "./page-selection.js";
 import {
   applyQueryPageLimit,
+  keepQueryChunks,
   limitModelPicks,
   queryPageLimitCostWarnings,
+  queryPoolSizes,
   resolveQueryPageLimit,
 } from "./query-page-limit.js";
 import type { ChunkCitation, QueryWarning, RetrievalDebug } from "../utils/types.js";
@@ -198,7 +195,7 @@ async function selectScopedPages(
     const chunkSelection = await trySelectViaChunks(pages, outcome.store, question, { debug, limit }, profile, stalePageIds);
     refuseStaleWhenStrict(stalePageIds);
     if (chunkSelection) return enrich(chunkSelection);
-    const candidates = await tryFindRelevantPages(pages, outcome.store, question, profile, options);
+    const candidates = await tryFindRelevantPages(pages, outcome.store, question, profile, { ...options, pageLimit: limit });
     stalePageIds.push(...candidates.stalePageIds);
     refuseStaleWhenStrict(stalePageIds);
     if (candidates.warning) degradeWarnings.push(candidates.warning);
@@ -228,10 +225,11 @@ async function tryFindRelevantPages(
   store: NonNullable<Awaited<ReturnType<typeof loadEmbeddingsForSearch>>["store"]>,
   question: string,
   profile: Awaited<ReturnType<typeof loadProfile>>,
-  options: RetrievalOptions,
+  options: RetrievalOptions & { pageLimit: number },
 ): Promise<PageLookup> {
+  const { pageCandidates } = queryPoolSizes(options.pageLimit);
   try {
-    return await findRelevantPagesV3From(pages, store, "search", question, EMBEDDING_TOP_K, profile);
+    return await findRelevantPagesV3From(pages, store, "search", question, pageCandidates, profile);
   } catch (err) {
     if (err instanceof UsageAccountingError || options.embeddingFailure === "throw") throw err;
     const message = err instanceof Error ? err.message : String(err);
@@ -282,7 +280,7 @@ async function trySelectViaChunks(
   profile: Awaited<ReturnType<typeof loadProfile>>,
   stalePageIds: PageId[],
 ): Promise<SelectedPages | null> {
-  const ranked = await tryFindRelevantChunks(pages, store, question, profile);
+  const ranked = await tryFindRelevantChunks(pages, store, question, profile, queryPoolSizes(limit).chunkCandidates);
   stalePageIds.push(...ranked.stalePageIds);
   if (ranked.chunks.length === 0) return null;
 
@@ -290,7 +288,7 @@ async function trySelectViaChunks(
     question,
     ranked.chunks.map(({ chunk, pageId, score }) => ({ text: chunk.text, baseScore: score, chunk, pageId })),
   );
-  const kept = reranked.slice(0, CHUNK_RERANK_KEEP);
+  const kept = keepQueryChunks(reranked, limit);
   const reorderingHappened = wasReordered(ranked.chunks, kept.map((k) => k.candidate.chunk));
   const chunkCitations = toChunkCitations(kept);
   // Retrieval ranked these, not the model, so a page past the limit is not a
@@ -398,9 +396,10 @@ async function tryFindRelevantChunks(
   store: NonNullable<Awaited<ReturnType<typeof loadEmbeddingsForSearch>>["store"]>,
   question: string,
   profile: Awaited<ReturnType<typeof loadProfile>>,
+  candidates: number,
 ): Promise<ChunkLookup> {
   try {
-    const { hits, stalePageIds } = await findRelevantChunksV3From(pages, store, "search", question, CHUNK_TOP_K, profile);
+    const { hits, stalePageIds } = await findRelevantChunksV3From(pages, store, "search", question, candidates, profile);
     return { chunks: hits.map((hit) => ({ chunk: toChunkEntry(hit), pageId: hit.pageId, score: hit.score })), stalePageIds };
   } catch (err) {
     if (err instanceof UsageAccountingError || compilerModelScope()?.kind === "query") throw err;

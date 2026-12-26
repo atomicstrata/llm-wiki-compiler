@@ -571,6 +571,22 @@ export const CHUNK_TOP_K = 30;
 /** Number of chunk candidates to keep after reranking. */
 export const CHUNK_RERANK_KEEP = 12;
 
+/*
+ * How `query` grows the three pools above for a raised page limit: each is the
+ * larger of its size above and this many entries per page of the limit. None of
+ * the multiples exceeds the pool's size divided by the default limit (6, 2.4
+ * and 3), so up to that limit the pools are exactly the sizes above.
+ */
+
+/** Chunk candidates per page: several of one page's chunks can rank together. */
+export const QUERY_CHUNK_CANDIDATES_PER_PAGE = 6;
+
+/** Reranked chunks kept per page: every kept chunk is sent as an excerpt, so this stays low. */
+export const QUERY_CHUNK_KEEP_PER_PAGE = 2;
+
+/** Page candidates per page read, so the model still has a choice to make. */
+export const QUERY_PAGE_CANDIDATES_PER_PAGE = 3;
+
 /** Target chunk size in characters; chunks try to land near this length. */
 export const CHUNK_TARGET_CHARS = 800;
 
