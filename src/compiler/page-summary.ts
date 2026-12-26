@@ -16,8 +16,11 @@ const NOT_PROSE = /^\s*(?:#|[-*+]\s|\d+[.)]\s|>|\||<|```|~~~|---|\*\*\*)/;
 /** Fenced code, whose lines could otherwise read as prose. */
 const FENCED_CODE = /^\s*(```|~~~)[\s\S]*?^\s*\1[^\n]*$/gm;
 
-/** The first sentence: up to closing punctuation that ends the text or is followed by a space, or a full-width stop. */
-const FIRST_SENTENCE = /^.*?(?:[.!?](?=\s|$)|[。！？])/u;
+/** Where a sentence may end: closing punctuation before a space and anything but a small letter, or a full-width stop. */
+const SENTENCE_END = /[.!?](?=\s+[^\s\p{Ll}]|$)|[。！？]/gu;
+
+/** Text that ends in initials ("U.S.", "e.g.") or a common abbreviation, whose full stop does not end a sentence. */
+const ENDS_ABBREVIATED = /(?:^|[\s(])(?:(?:\p{L}\.)+|(?:dr|mr|mrs|ms|prof|st|no|vs|approx|inc|ltd|corp|fig)\.)$/iu;
 
 /** Text without citation markers, link brackets and emphasis marks. */
 function plainText(markdown: string): string {
@@ -38,12 +41,21 @@ function capped(text: string): string {
   return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length)}…`;
 }
 
+/** The first sentence of `text`, or all of it when none ends. */
+function firstSentence(text: string): string {
+  for (const { index, 0: mark } of text.matchAll(SENTENCE_END)) {
+    const sentence = text.slice(0, index + mark.length);
+    if (!ENDS_ABBREVIATED.test(sentence)) return sentence;
+  }
+  return text;
+}
+
 /** The first sentence of the first prose paragraph of a page body, as plain text; empty when it has no prose. */
 export function openingSentence(body: string): string {
   const paragraphs = body.replace(FENCED_CODE, "").split(/\n\s*\n/);
   for (const paragraph of paragraphs) {
     const text = plainText(paragraph.split("\n").filter((line) => !NOT_PROSE.test(line)).join(" "));
-    if (text) return capped(FIRST_SENTENCE.exec(text)?.[0] ?? text);
+    if (text) return capped(firstSentence(text));
   }
   return "";
 }

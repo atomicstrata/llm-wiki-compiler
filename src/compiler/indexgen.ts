@@ -289,13 +289,11 @@ export function indexEntryLine(page: PageSummary): string {
 /**
  * The concept and saved-query lines of an index without their summaries (see
  * {@link indexEntryLine}). A summary can span several lines, so every other line
- * is left out. No line of a summary looks like these: summaries hold no wikilinks.
+ * is left out. No line of a summary starts like these, because what matches here
+ * is exactly what {@link stripWikilinks} removes from summaries.
  */
 export function withoutSummaries(index: string): string {
-  return index.split("\n")
-    .filter((line) => line.startsWith("- **[["))
-    .map((line) => line.replace(/^(- \*\*\[\[.*?\]\]\*\*) — .*$/, "$1"))
-    .join("\n");
+  return (index.match(/^- \*\*\[\[[^\]\n]+\]\]\*\*/gm) ?? []).join("\n");
 }
 
 /** The index footer for `total` rendered pages (the trailing empty line included). */

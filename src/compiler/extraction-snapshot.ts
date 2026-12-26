@@ -87,6 +87,22 @@ export function rebuildsPages(state: WikiState, detected: SourceChange[]): boole
   return Boolean(state.frozenSlugs?.length) || detected.some((change) => change.status === "deleted");
 }
 
+/** A character of a script written without spaces: there, each character counts as a word. */
+const UNSPACED = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
+
+/** A letter, accent or digit of any other script. */
+const LETTER = String.raw`(?!${UNSPACED})[\p{L}\p{M}\p{N}]`;
+
+/** A word with the signs that belong to its name (`C++`, `C#`, `C--`), or one other mark that is not a separator. */
+const WORD_OR_MARK = new RegExp(
+  String.raw`${UNSPACED}|(?:${LETTER})+(?:[+#♯]+|--(?!${LETTER}))?|[^\s_\p{L}\p{M}\p{N}-]`, "gu");
+
+/** Lower-case words and marks with one space around each, so that the tag `machine-learning` equals "Machine learning". */
+const spaced = (text: string): string => ` ${(text.normalize("NFKC").toLowerCase().match(WORD_OR_MARK) ?? []).join(" ")} `;
+
+/** Whether `source` (see {@link spaced}) has the whole of `tag`. */
+const holdsTag = (source: string, tag: string): boolean => /[\p{L}\p{N}]/u.test(tag) && source.includes(spaced(tag));
+
 /**
  * Saved concepts without the text the model wrote for them. Extraction sees the
  * wiki index, so that text may repeat what a source removed since then said.
@@ -95,10 +111,9 @@ export function rebuildsPages(state: WikiState, detected: SourceChange[]): boole
  * own new body.
  */
 export function withoutSavedText(concepts: ExtractedConcept[], sourceContent: string): ExtractedConcept[] {
-  const words = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-  const source = words(sourceContent);
+  const source = spaced(sourceContent);
   return concepts.map(({ tags, ...concept }) => {
-    const own = tags?.filter((tag) => source.includes(words(tag)));
+    const own = tags?.filter((tag) => holdsTag(source, tag));
     return { ...concept, summary: "", ...(own?.length ? { tags: own } : {}) };
   });
 }
