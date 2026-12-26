@@ -66,8 +66,17 @@ export const DEFAULT_PROMPT_BUDGET_CHARS = 200_000;
 /** Env var that overrides DEFAULT_PROMPT_BUDGET_CHARS at runtime. */
 export const PROMPT_BUDGET_ENV_VAR = "LLMWIKI_PROMPT_BUDGET_CHARS";
 
-/** Number of most relevant wiki pages to load for query context. */
+/** Default number of most relevant wiki pages to load for query context. */
 export const QUERY_PAGE_LIMIT = 5;
+
+/**
+ * Highest page limit a query accepts: ten times the default. Pages are read in
+ * full, so a larger value is far likelier a typo than a prompt the model can take.
+ */
+export const QUERY_PAGE_LIMIT_MAX = 50;
+
+/** Env var: override the query page limit (integer from 1 to QUERY_PAGE_LIMIT_MAX). */
+export const QUERY_PAGE_LIMIT_ENV_VAR = "LLMWIKI_QUERY_PAGE_LIMIT";
 
 /** Default maximum concurrent LLM calls during compile (extraction + page generation). */
 export const COMPILE_CONCURRENCY = 5;
@@ -561,6 +570,22 @@ export const CHUNK_TOP_K = 30;
 
 /** Number of chunk candidates to keep after reranking. */
 export const CHUNK_RERANK_KEEP = 12;
+
+/*
+ * How `query` grows the three pools above for a raised page limit: each is the
+ * larger of its size above and this many entries per page of the limit. None of
+ * the multiples exceeds the pool's size divided by the default limit (6, 2.4
+ * and 3), so up to that limit the pools are exactly the sizes above.
+ */
+
+/** Chunk candidates per page: several of one page's chunks can rank together. */
+export const QUERY_CHUNK_CANDIDATES_PER_PAGE = 6;
+
+/** Reranked chunks kept per page: every kept chunk is sent as an excerpt, so this stays low. */
+export const QUERY_CHUNK_KEEP_PER_PAGE = 2;
+
+/** Page candidates per page read, so the model still has a choice to make. */
+export const QUERY_PAGE_CANDIDATES_PER_PAGE = 3;
 
 /** Target chunk size in characters; chunks try to land near this length. */
 export const CHUNK_TARGET_CHARS = 800;

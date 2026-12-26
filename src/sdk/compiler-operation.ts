@@ -4,6 +4,7 @@
  */
 import path from "node:path";
 import { generateAnswer } from "../commands/query.js";
+import { isQueryPageLimitWarning } from "../commands/query-page-limit.js";
 import { compileAndReport } from "../compiler/index.js";
 import { indexedActive } from "../indexed/routing.js";
 import { assertScaleReady } from "../scale/gate.js";
@@ -60,7 +61,8 @@ async function runQuery(scope: CompilerModelScope, root: string, request: QueryR
     embeddingFailure: "throw", pageScope: request.pageScope, debug: request.debug,
   });
   scope.check();
-  if (result.warnings?.length) throw new CompilerOperationError("retrieval_context_incomplete");
+  // A page-limit warning reports the configured limit, not incomplete retrieval.
+  if (result.warnings?.some((warning) => !isQueryPageLimitWarning(warning.code))) throw new CompilerOperationError("retrieval_context_incomplete");
   return result;
 }
 
