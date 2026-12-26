@@ -643,7 +643,7 @@ The `hopscotch` provider sends chat and tool calls to [Hopscotch](https://docs.h
 
 **Setup**
 
-Hopscotch has no embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+The `hopscotch` provider handles chat only, so either turn embedding refreshes off as below or route embeddings through an embedding provider (see Embeddings).
 
 ```bash
 export LLMWIKI_PROVIDER=hopscotch
@@ -654,13 +654,18 @@ llmwiki compile
 
 **Embeddings**
 
-The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Hopscotch for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. Hopscotch also serves embeddings at `/v1/embeddings`, so you can keep it for both by pointing the `openai` embedding provider at it with a Hopscotch embedding model - see [Environment Variables](/configuration/environment-variables):
 
 ```bash
 export LLMWIKI_PROVIDER=hopscotch
+export HOPSCOTCH_API_KEY=<your-key>
 export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_BASE_URL=https://api.hopscotchlabs.ai/v1
 export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+export LLMWIKI_EMBEDDING_MODEL=cohere/embed-english-v3.0
 ```
+
+Any other embedding backend works the same way through `LLMWIKI_EMBEDDING_PROVIDER`.
 
   </Tab>
 </Tabs>
