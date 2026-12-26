@@ -21,6 +21,7 @@ requires SHA-256 hashes for `wiki/index.md` and the authoritative embedding
 file. It verifies the hashes before model calls and makes no project writes.
 Review and the segmented `local-indexed` layout are outside this operation
 surface. The host owns authorization, callback cancellation and any deadlines.
+A compile also accepts `compiledAt`; see [Repeatable attempts](#repeatable-attempts).
 
 Use the SDK when you are embedding llmwiki in your own tooling: a build script, a CI harness, a REST API, a test suite, or any context where you want structured results and clean composability. Use the CLI when you are working interactively from the terminal. Use the MCP server when you want AI agents to drive the pipeline - see [MCP Integration](/guides/mcp-agent-integration).
 
@@ -249,7 +250,7 @@ Replacement journals the previous manifest and binary files before writing or re
 
 ### Ingest
 
-<ParamField body="wiki.ingest({ source, allowedPrivateOrigins? })" type="Promise<IngestResult>">
+<ParamField body="wiki.ingest({ source, allowedPrivateOrigins?, ingestedAt? })" type="Promise<IngestResult>">
   Fetch a URL or read a local file path into `sources/`. Does not require LLM credentials.
 
   **Trusted input only.** Pass only URLs and paths you control. For untrusted or user-supplied content, use `ingestText` instead.
@@ -257,13 +258,13 @@ Replacement journals the previous manifest and binary files before writing or re
   Web pages and URL-served PDFs follow the [web ingest limits](/cli/ingest). Private destinations are refused by default, including on redirects. To permit a trusted intranet site for this call, set `allowedPrivateOrigins: ["https://docs.internal.example"]`. Supply exact origins from operator configuration, never from user or model input.
 </ParamField>
 
-<ParamField body="wiki.ingestText({ title, text })" type="Promise<IngestResult>">
+<ParamField body="wiki.ingestText({ title, text, source?, ingestedAt? })" type="Promise<IngestResult>">
   Ingest raw text directly as a source document. Does not require LLM credentials, and performs no network fetch or file read - making it the safe path for untrusted content.
 
   Note: ingested content is later sent to the LLM during `compile`, so adversarially crafted text is still a prompt-injection vector at that stage.
 </ParamField>
 
-Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fields.
+Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fields. Both accept `ingestedAt`, the time to record instead of the current time; see [Repeatable attempts](#repeatable-attempts).
 
 ### Compile
 
@@ -279,12 +280,38 @@ Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fie
     Changing it **regenerates the pages compiled under the previous policy**, the same way changing the output language does, so it costs a full compile of the affected pages. Each page records the policy's digest (never its text) in `promptModifiers`.
   - `options.maxConceptsPerSource` - an integer from 1 to 20: an explicit per-source concept budget stated in the extraction prompt and schema and enforced before page generation. Omitted keeps the default request. Equivalent to [`compile --max-concepts`](/cli/compile#concept-budget), including recompilation when it changes.
   - `options.rebuildSources` - source-relative ids to extract again even when unchanged. Additive, not a filter. Invalid ids refuse before the provider check. Equivalent to [`compile --rebuild-source`](/cli/compile#rebuilding-named-sources).
+  - `options.compiledAt` - the time to record in pages, the index, state and embeddings instead of the current time. See [Repeatable attempts](#repeatable-attempts).
   - `options.embeddings` - set to `false` to skip embedding generation and pending-embedding retries. Page generation, links, and the lexical index still run.
 
   Source content is sent to the configured LLM provider during compilation. Do not compile wikis containing confidential data unless the provider's data-handling policies are acceptable for that content.
 
   There is no progress callback in v1. On a large corpus, this call can run for several minutes with no intermediate feedback.
 </ParamField>
+
+#### Repeatable attempts
+
+A source file records when it was ingested, and pages and the index record when they were written. The model sees all three, so by default two attempts at the same work can send different requests. A host that saves model answers and reuses them after an interruption can set both times:
+
+```ts
+import { createWiki } from "llm-wiki-compiler";
+
+const wiki = createWiki({ root: "./my-wiki" });
+await wiki.ingestText({ title: "Notes", text, source: "notes", ingestedAt: "2026-01-31T09:30:00.000Z" });
+await wiki.compile({ compiledAt: "2026-01-31T09:31:00.000Z" });
+```
+
+- With the same times, a second attempt that starts from the same files sends the same requests, as long as the settings and the model's answers are the same.
+- The time must be written exactly as `Date.prototype.toISOString()` writes it. Any other form is refused before anything is written.
+- A source whose content has not changed keeps the time it already has, whatever time you pass.
+- An interrupted batch compile continues only with the same `compiledAt`. With another time, or none, it is refused with `compile_batch_inputs_changed`.
+- `log.md` always records the real time.
+- The recorded times are whatever the host passes. Do not treat them as proof of when something happened.
+- `SDK_FEATURES.ingestedAt` and `SDK_FEATURES.compiledAt` are `true` in versions that support these options. Versions without `SDK_FEATURES` ignore them. A host that must also run with such a version should import the whole module, because importing a missing name by itself fails:
+
+```ts
+const sdk: Partial<typeof import("llm-wiki-compiler")> = await import("llm-wiki-compiler");
+const canSetTime = sdk.SDK_FEATURES?.compiledAt === true;
+```
 
 #### Batch compile
 
@@ -389,6 +416,10 @@ Review candidates require fresh approval after all pending targets are published
 
 <ParamField body="wiki.getSource(id)" type="Promise<SourceRecord | null>">
   Read a single source record by its basename (e.g. `"note.md"` - the `filename` field from `IngestResult`). Always includes body. Returns `null` if the source does not exist. No credentials required.
+</ParamField>
+
+<ParamField body="wiki.getSourceOriginal(id)" type="Promise<SourceOriginal | null>">
+  Read the file a source was converted from, when it was ingested with [`--keep-original`](/cli/ingest#keep-the-original-file). Returns `{ name, bytes, source }`, where `name` is the SHA-256 of the bytes plus the file extension and `source` is the matching source record from the same read. Returns `null` if the source does not exist or no original was kept, and rejects if the kept copy is missing or has changed. No credentials required.
 </ParamField>
 
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">

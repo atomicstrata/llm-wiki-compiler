@@ -231,6 +231,27 @@ export OPENAI_EMBEDDINGS_BASE_URL=http://localhost:8081/v1
 llmwiki compile
 ```
 
+**Rapid-MLX on Apple Silicon**
+
+[Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) serves MLX models on a Mac through an OpenAI-compatible API. Install it with `pip install rapid-mlx` (Python 3.12+) and start a model in its own terminal; it runs in the foreground:
+
+```bash
+rapid-mlx serve qwen3.5-4b-4bit --port 8000
+```
+
+Then point llmwiki at it from another terminal:
+
+```bash
+export LLMWIKI_PROVIDER=openai
+export LLMWIKI_MODEL=qwen3.5-4b-4bit
+export OPENAI_API_KEY=sk-local
+export OPENAI_BASE_URL=http://localhost:8000/v1
+export LLMWIKI_EMBEDDINGS=off   # or route embeddings with LLMWIKI_EMBEDDING_PROVIDER
+llmwiki compile
+```
+
+The server loads no embedding model by default, so this example turns embedding refreshes off and `llmwiki query` uses lexical ranking. Official Rapid-MLX builds send anonymous usage metadata by default; start it with `rapid-mlx --no-telemetry serve qwen3.5-4b-4bit --port 8000` to turn that off for the run.
+
 **AssetFeed embeddings**
 
 [AssetFeed](https://assetfeed.com/models/embeddings) serves an OpenAI-format embeddings endpoint, so it works through the embeddings override. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). `assetfeed/assetfeed-embed-v1` returns 1024-dimension vectors by default.

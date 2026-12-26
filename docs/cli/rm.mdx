@@ -29,6 +29,7 @@ No LLM provider credentials are required. `rm` never calls the chat model, and i
 | Item | Result |
 |------|--------|
 | The file under `sources/` | Deleted |
+| Copies under `originals/` kept for it by [`ingest --keep-original`](/cli/ingest#keep-the-original-file) | Deleted |
 | Pages under `wiki/concepts/` derived only from that source | Deleted |
 | Pages under `wiki/concepts/` another live source also contributed to | Kept, and marked as having lost a contributor |
 | The source's entry in `.llmwiki/state.json` | Removed |

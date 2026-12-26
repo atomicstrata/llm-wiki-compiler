@@ -26,6 +26,7 @@ import * as output from "../utils/output.js";
 import type { PageSummary } from "../utils/types.js";
 import { loadNonDefaultProfile, collectEntityPagesWithMessages } from "../profile/block.js";
 import type { EntityPage, LoadedProfile } from "../profile/types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /**
  * Everything one index generation asks of the project, in the order
@@ -287,7 +288,7 @@ export function indexEntryLine(page: PageSummary): string {
 
 /** The index footer for `total` rendered pages (the trailing empty line included). */
 export function indexFooterLines(total: number): string[] {
-  return ["", `_${total} pages | Generated ${new Date().toISOString()}_`, ""];
+  return ["", `_${total} pages | Generated ${recordTime()}_`, ""];
 }
 
 /**

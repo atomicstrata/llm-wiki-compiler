@@ -34,6 +34,7 @@ export {
 } from "@atomicstrata/llmwiki-core";
 
 export { createWiki } from "./sdk/wiki.js";
+export { SDK_FEATURES } from "@atomicstrata/llmwiki-core";
 export { CompilerOperationError, runCompilerOperation } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export type {
   CompilerChatCall, CompilerChatPurpose, CompilerEmbeddingCall, CompilerModelIdentity,
@@ -66,7 +67,7 @@ export type { ContextPack } from "@atomicstrata/llmwiki-core";
 export type { EvalReport } from "@atomicstrata/llmwiki-core";
 export type { WikiStatus } from "@atomicstrata/llmwiki-core";
 export type { PageRecord } from "@atomicstrata/llmwiki-core";
-export type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "@atomicstrata/llmwiki-core";
+export type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "@atomicstrata/llmwiki-core";
 export { AttestationRefusedError } from "@atomicstrata/llmwiki-core";
 export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "@atomicstrata/llmwiki-core";
 // WriteStatus is part of IngestResult — re-exported so callers needn't deep-import utils/types.

@@ -25,12 +25,33 @@ Fetches `<url>` or reads `<file>` from disk, converts the content to Markdown, e
 | **Web page** | An `http://` or `https://` URL (not YouTube) whose response is HTML or other text or markup | Readable page text converted to Markdown, with relative links resolved against the final URL after redirects |
 | **PDF from a URL** | An `http://` or `https://` URL whose response is a PDF, by `application/pdf` media type or a `%PDF-` signature in the leading bytes, even when the server labels it differently | Text extracted by the same extractor as local PDFs |
 | **YouTube transcript** | YouTube URLs (`youtube.com`, `youtu.be`) | Auto-generated or manual transcript |
-| **PDF** | Local `.pdf` file | Text extracted from the PDF |
+| **PDF** | Local `.pdf` file | Text extracted from the PDF, with words split by a hyphen at a line end put back together. A hyphen that belongs to the word can occasionally be lost, so "prize-" / "winning" may become "prizewinning" |
+| **Spreadsheet** | Local `.xlsx` or `.xlsm` file | A table for each visible sheet (a list if its cells are widely scattered), with cell addresses, formatted values and formulas |
 | **Image** | Local `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`, `.tif`, `.svg` | LLM-described image content |
 | **Transcript** | Local `.vtt`, `.srt`, or `.txt` files that contain speaker-tag or timestamp patterns | Transcript formatted as Markdown |
-| **Markdown / text** | Any other local file (`.md`, `.txt`, `.rst`, …) | File content verbatim |
+| **Markdown / text** | Any other local `.md` or `.txt` file | File content verbatim |
 
 In an `.srt` file, a digit-only line is removed only as a cue number: at the start of a block, directly before a timestamp line. Other digit-only lines, such as a year or a score, stay in the transcript as caption text.
+
+### Spreadsheets
+
+A workbook is read on your machine, without Excel, a network call, macros or calculation. Each visible sheet becomes a Markdown table headed by its column letters, and each line starts with its row number, so a value can be traced to its cell. The saved source records `format: xlsx`, and [`llmwiki view`](/cli/view) names the sheet and rows of cited lines. A sheet with a few cells scattered over a large area becomes a list of addresses and values instead:
+
+```markdown
+## Sheet: Budget
+
+| Row | A | B | C |
+| --- | --- | --- | --- |
+| 1 | Item | Cost | Share |
+| 2 | Staff | $13,990 [13990.4] | 25.3% (=B2/B9) |
+```
+
+- **Values** appear as the cell formats them. If the format hides digits or the minus sign, the stored number follows in square brackets. A number stored with more than the 15 digits a spreadsheet shows keeps them all: a calculated 0.3 can read `0.3 [0.30000000000000004]`. Dates are always written as `YYYY-MM-DD` and times to the second, with the stored number after a time that holds a fraction of a second. A number format llmwiki does not apply, such as a fraction, shows the plain number and the format code.
+- **Formulas** follow the result last saved in the workbook, which may be out of date. A formula with no saved result shows `[no saved result]`, never a blank or a zero. Open and save the workbook in a spreadsheet app to store its results.
+- **Hidden sheets, rows and columns are left out**, as are charts, images and comments. The saved source and a warning name what was left out. Unhide anything you want included. A visible cell that uses hidden cells still shows its own result and formula, as it does in a spreadsheet app.
+- **Refused, with nothing saved:** password-protected workbooks, `.xls` files, workbooks whose visible sheets are damaged, and files over 100 MiB packed or unpacked, 50 million characters of cell text or 5 million cells in a sheet.
+
+A large workbook can pass the character limit described below. Raise `LLMWIKI_MAX_SOURCE_CHARS` or ingest a smaller workbook.
 
 ### Web ingest refusals and retrieval metadata
 
@@ -44,6 +65,41 @@ Web ingest refuses, and saves nothing for:
 A URL source's frontmatter keeps `source` as the URL you requested and adds a `retrieval` block with `finalUrl` (where redirects ended), `contentType` (the response media type, or `null` when absent) and `format` (`html` or `pdf`).
 
 Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies.
+
+### Keep tables in a PDF
+
+The built-in PDF reader saves a table's text line by line, without marking its rows and columns. That is often enough: in our test of 60 simple lookups, a model answered 54 correctly from the built-in text and 57 from Docling's, a difference that could be chance. Tables with many empty cells or several levels of headings are where the built-in text can mislead. For those, llmwiki can read the PDF with [Docling](https://github.com/docling-project/docling), a separate program you install yourself:
+
+```bash
+uv tool install docling
+llmwiki ingest report.pdf --pdf-reader docling
+```
+
+Tables are saved as Markdown tables, and the text keeps its page marks, so the viewer can still name the page of a citation. The saved source records `pdfReader: docling`.
+
+- **Cost:** Docling takes about 1.7 GB of disk space with its models and several GB of memory. It downloads the models the first time it runs, so that run is slower. After that, allow several seconds to start and about a second a page.
+- **Privacy:** Docling works on your machine, on a temporary copy of the PDF that is removed afterwards. After Ctrl-C, llmwiki first stops Docling, which can take a few seconds. If it cannot tell that Docling has ended, it keeps the folder with the copy and prints where it is. On Windows it cannot see a helper that Docling itself left running. If llmwiki itself is killed outright (`kill -9`), the copy stays in your temporary folder and Docling may finish on its own. llmwiki runs it with remote services off.
+- **Left out:** page headers and footers. A table on a scanned page is marked as having no text to read, because OCR is off. A PDF with no text at all is refused, as it is without the flag.
+- A value that covers several columns or rows is repeated in each of them.
+- The flag works only with a local PDF. `quickstart`, MCP and the SDK do not offer it. If Docling is missing or cannot read the whole file, nothing is saved. The same goes for output that does not say which page a table is on, or that is far larger than a real document.
+- Ingesting the same PDF again, with or without the flag, updates the same source. Compile again afterwards, because the line numbers that citations point to change.
+
+Checked with Docling 2.159 on macOS.
+
+### Keep the original file
+
+```bash
+llmwiki ingest report.pdf --keep-original
+```
+
+This keeps an exact copy of a local file in `originals/<source>/`, for example `originals/report.md/<sha256>.pdf`, so a reader can go back to what the text came from. The copy is never compiled. The saved source names it in its `original` frontmatter field, and [`llmwiki view`](/cli/view) links to it from the source's page.
+
+- The file name is the SHA-256 of the contents, so you can check a copy with `shasum -a 256`.
+- If the file changes and you ingest it again with the flag, both versions stay and `original` names the new one. Without the flag, the new source has no `original` field, and copies already kept stay.
+- [`llmwiki rm`](/cli/rm) and the SDK's `deleteSource` remove every copy ingest made for the source. `.llmwiki-kept.json` in the same folder records which files those are. Any other file there stays, as does a copy that was edited, and `rm` says so. A copy is recorded only after it is written, so if ingest is interrupted in between, `rm` treats that copy as one of the other files and keeps it. Deleting a file from `sources/` by hand removes no copies, and nothing here removes copies in backups or version control.
+- The copy is the whole file, including anything the conversion left out, such as the hidden sheets, rows and columns of a spreadsheet and any macros. Each copy ingest makes is readable only by your user account, whatever the original allowed. If the same file is already in that folder, ingest uses it as it is and does not change its permissions. Committing or sharing `originals/` is a separate choice, so check it first.
+- The file must be a regular file of at most 100 MiB.
+- The flag works only with local files, not web addresses. `quickstart`, MCP and the SDK do not offer it, but the SDK can read a kept original with [`wiki.getSourceOriginal(id)`](/guides/sdk).
 
 ### Flags
 
@@ -78,6 +134,9 @@ llmwiki ingest ./notes/architecture-decisions.md
 
 # Ingest a PDF
 llmwiki ingest ./papers/attention-is-all-you-need.pdf
+
+# Ingest a spreadsheet
+llmwiki ingest ./finance/q3-budget.xlsx
 
 # Ingest an image (LLM describes the content)
 llmwiki ingest ./diagrams/system-architecture.png

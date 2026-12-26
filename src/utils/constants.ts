@@ -210,6 +210,10 @@ export const EXPORT_DIR = "dist/exports";
 
 /** Directory names relative to the project root. */
 export const SOURCES_DIR = "sources";
+/** Exact copies of ingested files, kept on request and never compiled. */
+export const ORIGINALS_DIR = "originals";
+/** Largest file `ingest --keep-original` accepts: it is held in memory while it is copied. */
+export const MAX_ORIGINAL_BYTES = 100 * 1024 * 1024; // 100 MiB
 export const CONCEPTS_DIR = "wiki/concepts";
 export const QUERIES_DIR = "wiki/queries";
 

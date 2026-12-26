@@ -21,17 +21,22 @@
  */
 
 import path from "path";
-import { readFile } from "fs/promises";
+import { readFile, realpath, writeFile } from "fs/promises";
 import { createHash } from "node:crypto";
 import { buildFrontmatter } from "../utils/markdown.js";
 import { saveSourceUnderProjectGate } from "../operation-bundles/registered-project-lock.js";
+import { originalFile, originalsFolder, type OriginalFile } from "../sources/originals.js";
 import { appendLog } from "../utils/activity-log.js";
-import { MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IMAGE_EXTENSIONS, TRANSCRIPT_EXTENSIONS, resolveMaxSourceChars } from "../utils/constants.js";
+import { readCappedNoFollowBuffer } from "../utils/confined-read.js";
+import { MAX_ORIGINAL_BYTES, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IMAGE_EXTENSIONS, TRANSCRIPT_EXTENSIONS, resolveMaxSourceChars } from "../utils/constants.js";
 import * as output from "../utils/output.js";
+import { withPrivateTempFolder } from "../utils/private-temp-folder.js";
 import { verbose } from "../utils/output.js";
+import { assertRecordTime } from "../utils/record-time.js";
 import ingestWeb, { type WebRetrievalRecord } from "../ingest/web.js";
 import ingestFile from "../ingest/file.js";
-import ingestPdf from "../ingest/pdf.js";
+import type { IngestedSource } from "../ingest/shared.js";
+import ingestPdf, { type PdfReader } from "../ingest/pdf.js";
 import ingestImage from "../ingest/image.js";
 import ingestTranscript, { isYoutubeUrl } from "../ingest/transcript.js";
 import type { IngestResult, SourceType } from "../utils/types.js";
@@ -41,6 +46,8 @@ import { assertScaleReady } from "../scale/gate.js";
 function isUrl(source: string): boolean {
   return source.startsWith("http://") || source.startsWith("https://");
 }
+
+const BYTES_PER_MIB = 1024 * 1024;
 
 /** Number of bytes to peek at when sniffing .txt content for transcript signals. */
 const TXT_SNIFF_BYTES = 2048;
@@ -227,6 +234,9 @@ export async function detectSourceType(source: string): Promise<SourceType> {
   return "web";
 }
 
+/** How a source was read and what was kept of it, recorded in its frontmatter. */
+interface IngestRecord { ingestedAt?: string; original?: string; pdfReader?: PdfReader; format?: IngestedSource["format"] }
+
 /** Build the full markdown document with frontmatter. */
 export function buildDocument(
   title: string,
@@ -234,11 +244,12 @@ export function buildDocument(
   result: TruncateResult,
   sourceType?: SourceType,
   retrieval?: WebRetrievalRecord,
+  record: IngestRecord = {},
 ): string {
   const meta: Record<string, unknown> = {
     title,
     source,
-    ingestedAt: new Date().toISOString(),
+    ingestedAt: record.ingestedAt ?? new Date().toISOString(),
   };
   if (sourceType !== undefined) {
     meta.sourceType = sourceType;
@@ -250,24 +261,37 @@ export function buildDocument(
   if (retrieval !== undefined) {
     meta.retrieval = retrieval;
   }
+  if (record.format !== undefined) {
+    meta.format = record.format;
+  }
+  if (record.pdfReader !== undefined) {
+    meta.pdfReader = record.pdfReader;
+  }
+  if (record.original !== undefined) {
+    meta.original = record.original;
+  }
   const frontmatter = buildFrontmatter(meta);
 
   return `${frontmatter}\n\n${result.content}\n`;
 }
 
+/** Choices for reading one source. */
+interface ReadChoices { privateOrigins: readonly string[]; pdfReader?: PdfReader; ingestedAt?: string }
+
 /** Fetch content from the appropriate ingestion module based on source type. */
 async function fetchContent(
   source: string,
   sourceType: SourceType,
-  privateOrigins: readonly string[],
-): Promise<{ title: string; content: string; retrieval?: WebRetrievalRecord }> {
+  { privateOrigins, pdfReader }: ReadChoices,
+): Promise<IngestedSource & { retrieval?: WebRetrievalRecord }> {
+  if (pdfReader !== undefined && sourceType !== "pdf") throw new Error("--pdf-reader works only with a local PDF file.");
   switch (sourceType) {
     case "web": {
       const { title, content, meta } = await ingestWeb(source, privateOrigins);
       return { title, content, retrieval: meta.retrieval };
     }
     case "pdf":
-      return ingestPdf(source);
+      return ingestPdf(source, pdfReader);
     case "image":
       return ingestImage(source);
     case "transcript":
@@ -307,8 +331,8 @@ export interface IngestProjectSteps {
    * authoritative: the gated save rechecks under the project lock.
    */
   assertReady?(): Promise<void>;
-  /** Save the document under the project gate; resolves to where it landed and whether bytes changed. */
-  save(title: string, document: string, source: string): ReturnType<typeof saveSourceUnderProjectGate>;
+  /** Save the document, and keep `original` when given, under the project gate; resolves to where it landed and whether bytes changed. */
+  save(title: string, document: string, source: string, original?: OriginalFile): ReturnType<typeof saveSourceUnderProjectGate>;
   /** Journal one real write; never asked for an unchanged re-ingest. */
   journal(title: string, source: string, savedPath: string, charCount: number): Promise<void>;
 }
@@ -317,7 +341,7 @@ export interface IngestProjectSteps {
 function localIngestSteps(root: string): IngestProjectSteps {
   return {
     assertReady: () => assertScaleReady(root),
-    save: (title, document, source) => saveSourceUnderProjectGate(root, title, document, source),
+    save: (title, document, source, original) => saveSourceUnderProjectGate(root, title, document, source, original),
     journal: (title, source, savedPath, charCount) => journalIngest(root, title, source, savedPath, charCount),
   };
 }
@@ -329,6 +353,7 @@ interface PreparedIngest {
   document: string;
   extracted: TruncateResult;
   sourceType: SourceType;
+  original?: OriginalFile;
 }
 
 /**
@@ -339,7 +364,7 @@ async function saveThenJournal(
   steps: IngestProjectSteps, prepared: PreparedIngest, onSaved?: (savedPath: string) => void,
 ): Promise<IngestResult> {
   const { title, source, document, extracted, sourceType } = prepared;
-  const { path: savedPath, writeStatus } = await steps.save(title, document, source);
+  const { path: savedPath, writeStatus } = await steps.save(title, document, source, prepared.original);
   onSaved?.(savedPath);
 
   // Journal only real writes — a no-op re-ingest must not append a log line.
@@ -357,6 +382,40 @@ async function saveThenJournal(
   };
 }
 
+/** Choices for one ingest. */
+export interface IngestOptions {
+  /** Keep an exact copy of the local file under `originals/`. */
+  keepOriginal?: boolean;
+  /** Read a local PDF with this program, which the user installs, instead of the built-in reader. */
+  pdfReader?: PdfReader;
+  /** See {@link IngestTextInput.ingestedAt}. */
+  ingestedAt?: string;
+}
+
+/** Read a file to keep. @throws When it is missing, not a regular file, or over {@link MAX_ORIGINAL_BYTES}. */
+async function readBoundedFile(source: string): Promise<Buffer> {
+  // Resolved first, because the file may be given through a link.
+  const read = await readCappedNoFollowBuffer(await realpath(source), MAX_ORIGINAL_BYTES);
+  if (read.kind === "ok") return read.body;
+  throw new Error(`Cannot keep "${source}": it must be a readable regular file of at most ${MAX_ORIGINAL_BYTES / BYTES_PER_MIB} MiB.`);
+}
+
+/**
+ * Run `convert` on the bytes that will be kept: a private temporary copy, so a
+ * file that changes meanwhile cannot leave the text and the kept copy different.
+ * @throws For a web address, whose bytes are not kept.
+ */
+async function convertingKeptBytes<T>(source: string, convert: (file: string, original: OriginalFile) => Promise<T>): Promise<T> {
+  if (isUrl(source)) throw new Error("--keep-original works only with a local file, not a web address.");
+  const original = originalFile(await readBoundedFile(source), source);
+  return withPrivateTempFolder("llmwiki-original-", async (folder) => {
+    // The same file name, because readers take the type and title from it.
+    const file = path.join(folder, path.basename(source));
+    await writeFile(file, original.bytes, { mode: 0o600 });
+    return convert(file, original);
+  });
+}
+
 /** Format the root-relative source reference recorded in the Markdown journal. */
 export function journalSavedPath(savedPath: string, pathApi = path): string {
   return `${SOURCES_DIR}/${pathApi.basename(savedPath)}`;
@@ -369,31 +428,58 @@ export function journalSavedPath(savedPath: string, pathApi = path): string {
  *
  * @param source - A URL (http/https), YouTube URL, local file, PDF, or image path.
  * @param privateOrigins - Exact private origins trusted for this invocation only.
+ * @param options - See {@link IngestOptions}.
  * @returns Saved filename, character count, truncation flag, source URI, and detected source type.
  */
-export async function ingestSource(root: string, source: string, privateOrigins: readonly string[] = []): Promise<IngestResult> {
-  return ingestSourceWith(localIngestSteps(root), source, privateOrigins);
+export async function ingestSource(root: string, source: string, privateOrigins: readonly string[] = [], options: IngestOptions = {}): Promise<IngestResult> {
+  return ingestSourceWith(localIngestSteps(root), source, privateOrigins, options);
 }
 
 /** {@link ingestSource} over {@link IngestProjectSteps}: THE ONE BODY. Detect, fetch, limit, document, then save and journal. */
-export async function ingestSourceWith(steps: IngestProjectSteps, source: string, privateOrigins: readonly string[] = []): Promise<IngestResult> {
+export async function ingestSourceWith(
+  steps: IngestProjectSteps, source: string, privateOrigins: readonly string[] = [], options: IngestOptions = {},
+): Promise<IngestResult> {
+  // Read once, before anything is awaited: the caller may change its object meanwhile.
+  const { keepOriginal, pdfReader, ingestedAt } = options;
+  assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
-  const sourceType = await detectSourceType(source);
+  const choices = { privateOrigins, pdfReader, ingestedAt };
+  if (!keepOriginal) return convertAndSave(steps, source, source, choices);
+  return convertingKeptBytes(source, (file, original) => convertAndSave(steps, source, file, choices, original));
+}
+
+/** Convert `readFrom` and save it as `source`; the two differ only when the original is kept. */
+async function convertAndSave(
+  steps: IngestProjectSteps, source: string, readFrom: string, choices: ReadChoices, original?: OriginalFile,
+): Promise<IngestResult> {
+  const sourceType = await detectSourceType(readFrom);
   output.status("*", output.info(`Ingesting [${sourceType}]: ${source}`));
   verbose(`source type: ${sourceType}`);
 
-  const { title, content, retrieval } = await fetchContent(source, sourceType, privateOrigins);
+  const { title, content, retrieval, format } = await fetchContent(readFrom, sourceType, choices);
   verbose(`fetched: ${content.length} chars`);
 
   const result = enforceCharLimit(content);
   enforceMinContent(result.content);
-  const document = buildDocument(title, source, result, sourceType, retrieval);
-  return saveThenJournal(steps, { title, source, document, extracted: result, sourceType },
+  const document = buildDocument(title, source, result, sourceType, retrieval, {
+    ingestedAt: choices.ingestedAt, original: original?.name, pdfReader: choices.pdfReader, format,
+  });
+  return saveThenJournal(steps, { title, source, document, extracted: result, sourceType, original },
     (savedPath) => verbose(`saved: ${savedPath} (${result.content.length} chars extracted)`));
 }
 
 /** Input shape for raw-text ingestion. */
-export interface IngestTextInput { title: string; text: string; source?: string }
+export interface IngestTextInput {
+  title: string;
+  text: string;
+  source?: string;
+  /**
+   * The time to record as `ingestedAt` instead of the current time, in the form
+   * `Date.prototype.toISOString` writes; any other form is refused. A source
+   * whose content has not changed keeps the time it already has.
+   */
+  ingestedAt?: string;
+}
 
 /**
  * Ingest raw text directly into the wiki sources directory.
@@ -415,6 +501,9 @@ export async function ingestTextSource(root: string, input: IngestTextInput): Pr
 
 /** {@link ingestTextSource} over {@link IngestProjectSteps}: THE ONE BODY. Identity, limit, document, then save and journal. */
 export async function ingestTextSourceWith(steps: IngestProjectSteps, input: IngestTextInput): Promise<IngestResult> {
+  // Read once, before anything is awaited: the caller may change its object meanwhile.
+  const { ingestedAt } = input;
+  assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
   const digest = createHash("sha256")
     .update(`${input.title.length}\n`)
@@ -424,7 +513,7 @@ export async function ingestTextSourceWith(steps: IngestProjectSteps, input: Ing
   const source = input.source ?? `manual:${digest}`;
   const result = enforceCharLimit(input.text);
   enforceMinContent(result.content);
-  const document = buildDocument(input.title, source, result, "file");
+  const document = buildDocument(input.title, source, result, "file", undefined, { ingestedAt });
   return saveThenJournal(steps, { title: input.title, source, document, extracted: result, sourceType: "file" });
 }
 
@@ -432,14 +521,15 @@ export async function ingestTextSourceWith(steps: IngestProjectSteps, input: Ing
  * Ingest a source and save it to the sources/ directory.
  * @param source - A URL (http/https), YouTube URL, local file, PDF, or image path.
  */
-export default async function ingest(source: string, privateOrigins: readonly string[] = []): Promise<void> {
+export default async function ingest(source: string, privateOrigins: readonly string[] = [], options: IngestOptions = {}): Promise<void> {
   const cwd = process.cwd();
-  const result = await ingestSource(cwd, source, privateOrigins);
+  const result = await ingestSource(cwd, source, privateOrigins, options);
   const savedPath = path.join(cwd, SOURCES_DIR, result.filename);
 
   output.status(
     "+",
     output.success(`Saved ${output.bold(result.filename)} → ${output.source(savedPath)}`)
   );
+  if (options.keepOriginal) output.status("+", output.dim(`Kept the original in ${originalsFolder(result.filename)}/`));
   output.status("→", output.dim("Next: llmwiki compile"));
 }

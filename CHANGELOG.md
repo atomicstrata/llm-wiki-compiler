@@ -11,14 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `review show` now prints a "Conflicts with other knowledge" section when a proposal's `contradictedBy` names other pages. It names the disputed live concept page, or the concept page the approval would replace, and shows the exact cited source text on both sides. The proposal's own spans say whether their source still matches the hash recorded with the proposal; a live page's spans are never called verified. It makes no model call and changes no page, and it does not say which claim is correct. It shows only conflicts the proposal declares, in either ingest order. Only the section's own values are escaped for the terminal; the rest of the command prints as before. A cited source that is a named pipe no longer hangs `eval --candidates` or this view. `review list` marks proposals that name a conflict, and `review approve` prints `Still live and disputed: <slug>` for disputed concept pages that remain live (`Still on disk but orphaned` for an orphaned page). Connector and imported bodies are not interpreted. `review show` and `review list` also say when a proposal's page changed since it was staged, or was edited since an earlier proposal.
 
+- A compile that fails partway no longer loses pending proposals. A live compile used to remove a page's pending proposal while it was still generating pages, so a later failure, such as a model error, left neither the proposal nor its replacement. It now removes a proposal only after the page that replaces it is written.
+
 ### Query and links
 
 - `llmwiki context` and the MCP `get_context_pack` tool fall back to a looser match on the prompt's content terms when strict search, exact slug or title, and semantic retrieval find no page, instead of returning an empty pack. This matters mostly in projects without usable embeddings. The fallback drops common English function words and punctuation (only in this fallback, not in strict search), weights rarer terms higher, and returns pages holding at least two distinct terms (one if the prompt has only one). Such a pack carries a new `partial-match` warning code and scores below any strict match; with line-range citations and no `--include-sources` it also suggests `--include-sources` (MCP: `includeSources`). A question using words the wiki lacks can still return nothing, and an unrelated question can occasionally return a flagged page. Packs found by strict, exact or semantic signals are unchanged, and `--include-sources` stays opt-in. Warning codes can be added within `v1`: a strict parser of `warnings[].code` must accept `partial-match`.
 
 - Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
 
+### Ingest
+
+- Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
+- Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier, then compile, because line numbers change.
+- Add `wiki.getSourceOriginal(id)` to the SDK: read the original file kept for a source, checked against its SHA-256.
+- `llmwiki ingest` reads local spreadsheets (`.xlsx` and `.xlsm`), also through the SDK, `quickstart` and the MCP `ingest_source` tool. Each visible sheet becomes a table, or a list if its cells are widely scattered, with cell addresses, formatted values and formulas. It reads the file directly, with no model call, network access, macros or calculation: a formula shows the result last saved in the workbook, or says that none was saved. Hidden sheets, rows and columns, charts, images and comments are left out and named in the saved source and in a warning. `saxes`, already installed through `jsdom`, is now a direct dependency.
+- Add `llmwiki ingest --keep-original`: keep an exact copy of a local file under `originals/`, named by its SHA-256 and recorded in the saved source. Earlier versions stay when the file changes, and removing the source removes its copies.
+
 ### Compile
 
+- Let an SDK host set the times that are recorded, so that a second attempt from the same files sends the model the same requests: `ingestedAt` on `ingest` and `ingestText`, and `compiledAt` on `compile` and `runCompilerOperation`. A time in any other form than `Date.toISOString()` writes is refused. The new `SDK_FEATURES` export says whether a version supports an option. Without these options nothing changes.
 - Add `llmwiki compile --dry-run` and SDK `compileDryRun()`: the next compile's plan as JSON with no model call, no credentials and no page, state, candidate or run-store write.
 - Add `llmwiki compile --rebuild-source <ids...>` and SDK `rebuildSources`: extract named unchanged sources again without a stored snapshot. The request is additive and is bound to a batch run's identity.
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
@@ -34,6 +45,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Viewer
 
+- A source ingested with `--keep-original` now links to its original file. A PDF
+  opens at the cited page; other files are downloaded. Only a viewer bound to
+  this computer offers it.
+- Citation chips on concept, query and index pages are now links that open the
+  source text at the cited lines, as they already were on typed pages. Chips for
+  sources in subfolders are links too.
+- Opening the cited lines of a source that came from a PDF now also names the
+  page of the PDF they came from. It works for PDFs already ingested, unless
+  the text was cut off or its page lines were changed.
+- Opening the cited lines of a spreadsheet names the sheet and rows they came
+  from.
 - The viewer's four themes, their fonts and the theme selector now come from
   the `@atomicstrata/themes` package (pinned to 0.3.0, MIT-licensed), copied
   into the served assets at build time. Saved theme choices, the default theme
@@ -53,11 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Review proposals no longer overwrite a page edited after staging.** A proposal from `compile --review` (or held by review policy), from `import --okf`, or staged through the SDK or a connector now records the exact live page it was generated against, or that none existed. `review approve` and `review approve-batch` refuse, keeping the page and the proposal, when the page was edited, replaced, deleted or created afterwards. Approving a proposal whose page is unchanged works as before, and proposals staged by an earlier release record no page and are approved as before. Links the tool itself adds to a page do not make a pending proposal stale, and an approval interrupted after its page was written can be retried while the page is exactly what it wrote. `wiki.promoteStagedPage` in the SDK now checks the same recorded page. A plain `compile` that regenerates a page with a stale pending proposal holds the new page for review instead of writing it over the edit, and keeps holding it, through any later regeneration, until the proposal is approved or rejected. `compile --review` re-proposes a stale compile proposal; import, connector and SDK proposals are recovered by rejecting and re-staging (see the review docs). The project lock does not stop an editor, so the check and the write are not atomic.
+- A source saved while its extraction was running is no longer lost. `compile` and `compile --review` now record the hash of the text that was extracted, instead of using a later disk hash. The next compile therefore sees the edit as a change and recompiles it. Before, the new hash was recorded against content built from the old text, and the source was skipped as unchanged. A source deleted during extraction in a live compile now compiles from the text that was read, and the next compile treats it as deleted, instead of failing the run with a file-not-found error. A compile that stages proposals (`--review`, a review policy that holds pages, or a page held because of an unresolved edit) still stops with that error and stages no proposal for that source, because review does not persist source state and the next run could not see the deletion.
 
 ### Sources
 
 - Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page. Removing an attested source keeps the attestation: the page reads stale and its slug stays protected from later compiles.
-- `WikiCore` and `Wiki` gain two more members, `compileDryRun` and `attestPageSources`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the five members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
+- `WikiCore` and `Wiki` gain three more members, `compileDryRun`, `attestPageSources` and `getSourceOriginal`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the six members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
 
 ## [1.7.0] - 2026-12-22
 

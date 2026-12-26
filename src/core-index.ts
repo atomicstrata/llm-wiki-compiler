@@ -42,13 +42,14 @@ export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, Con
 export type { IngestResult, CompileResult, QueryResult } from "./utils/types.js";
 export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-types.js";
 export type { IngestTextInput } from "./commands/ingest.js";
+export { SDK_FEATURES } from "./sdk/features.js";
 export type { LintSummary } from "./linter/types.js";
 export type { TieredLintReportV1, LintTierV1 } from "./linter/tiers.js";
 export type { ContextPack } from "./context/types.js";
 export type { EvalReport } from "./eval/types.js";
 export type { WikiStatus } from "./status/collect.js";
 export type { PageRecord } from "./pages/read.js";
-export type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
+export type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
 export { AttestationRefusedError } from "./sources/attest.js";
 export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "./sources/attest.js";
 export type { WriteStatus } from "./utils/types.js";

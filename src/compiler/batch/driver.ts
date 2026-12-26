@@ -108,7 +108,7 @@ async function compileLocked(root: string, options: CompileOptions & BatchRunOpt
   if (recovery.status === "unsafe") throw new JournalUnsafeError("pre-compile journal recovery unsafe");
   return withRunSystemPolicy(options.systemPolicy, () => withConceptBudget(options.maxConceptsPerSource, async () => {
     const fixed = await preflightBatch(root, options);
-    const policy = await policyDigest(root, fixed.schema, fixed.reviewPolicy, options.systemPolicy, options.rebuildSources);
+    const policy = await policyDigest(root, fixed.schema, fixed.reviewPolicy, options);
     const run = await selectRun({ root, reads: fixed.reads, policy, batchSize: options.batchSize ?? DEFAULT_BATCH_SIZE, restart: options.restart === true });
     const context: BatchContext = { ...fixed, run };
     await runPhases(context);

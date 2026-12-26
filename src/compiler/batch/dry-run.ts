@@ -172,7 +172,7 @@ async function activeRunVerdict(root: string, policy: string): Promise<string | 
 async function verdictOf(root: string, options: CompileOptions): Promise<string> {
   try {
     const fixed = await preflightBatch(root, options);
-    return (await activeRunVerdict(root, await policyDigest(root, fixed.schema, fixed.reviewPolicy, options.systemPolicy, options.rebuildSources))) ?? "a new batch run would run this plan";
+    return (await activeRunVerdict(root, await policyDigest(root, fixed.schema, fixed.reviewPolicy, options))) ?? "a new batch run would run this plan";
   } catch (error) {
     if (error instanceof BatchCompileError) return `refuses before any effect: ${error.message}`;
     throw error;

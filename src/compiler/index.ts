@@ -56,7 +56,7 @@ import { verbose } from "../utils/output.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runExtractionPhases } from "./extraction-phase.js";
-import { withExtractionSnapshot } from "./extraction-snapshot.js";
+import { extractionSourceHash, withExtractionSnapshot } from "./extraction-snapshot.js";
 import {
   finalizeUnchangedCompile, seedThenFinalize, type UnchangedCompilePreparation,
 } from "./compile-finalize.js";
@@ -73,6 +73,7 @@ import type {
   SourceChange,
   SourceState,
 } from "../utils/types.js";
+import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { reconcileCatalogIfIndexed } from "../catalog/routes.js";
 import type { BatchRunOptions } from "./batch/contracts.js";
@@ -163,6 +164,14 @@ export async function compileAndReport(
   root: string,
   options: CompileOptions & BatchRunOptions = {},
 ): Promise<CompileResult> {
+  // Copied before the first wait, so the time that is recorded and the one a batch run is bound to are the same.
+  const called = { ...options };
+  // An invalid time refuses here, before any effect; one compile records one given time throughout.
+  return withCompileTime(called.compiledAt, () => compileChecked(root, called));
+}
+
+/** {@link compileAndReport} inside its recorded time. */
+async function compileChecked(root: string, options: CompileOptions & BatchRunOptions): Promise<CompileResult> {
   // An invalid concept budget refuses before any lock, page, state or run effect.
   assertConceptBudget(options.maxConceptsPerSource);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
@@ -263,7 +272,6 @@ async function commitLivePageWrites(
  * A source whose concepts are all held records hash + empty concepts list.
  */
 async function persistExtractionStates(
-  access: CompileAccess,
   draft: CompileStateDraft,
   extractions: ExtractionResult[],
   writtenPages: MergedConcept[],
@@ -287,7 +295,7 @@ async function persistExtractionStates(
       if (retained.has(slug)) liveSlugs.add(slug);
     }
     await persistSourceStateFiltered(
-      draft, await access.hashSource(result.sourceFile), result.sourceFile, result.concepts, liveSlugs,
+      draft, extractionSourceHash(result.sourceContent), result.sourceFile, result.concepts, liveSlugs,
     );
     draft.setSource(result.sourceFile, withExtractionSnapshot(
       draft.read().sources[result.sourceFile], result, liveSlugsForSource.get(result.sourceFile),
@@ -319,7 +327,7 @@ async function persistSourceStateFiltered(
   const entry: SourceState = {
     hash,
     concepts: concepts.map((c) => slugify(c.concept)).filter((s) => liveSlugs.has(s)),
-    compiledAt: new Date().toISOString(),
+    compiledAt: recordTime(),
   };
   draft.setSource(sourceFile, entry);
 }
@@ -431,7 +439,7 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   const retained = new Set(
     [...reconciliationSlugs, ...frozenSlugs].filter((slug) => !written.has(slug)),
   );
-  await persistExtractionStates(access, draft, extractions, generation.writtenPages, retained);
+  await persistExtractionStates(draft, extractions, generation.writtenPages, retained);
   const orphanCandidates = new Set([...reconciliationSlugs, ...frozenSlugs]);
   if (orphanCandidates.size > 0) {
     await steps.orphanFrozen(root, draft, orphanCandidates);
