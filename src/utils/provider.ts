@@ -32,6 +32,7 @@ import {
 } from "../providers/atlascloud.js";
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
+import { WorldRouterProvider } from "../providers/worldrouter.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
@@ -134,6 +135,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getRuncrateProvider();
     case "morse":
       return getMorseProvider();
+    case "worldrouter":
+      return getWorldRouterProvider();
     case "nodecode":
       return getNodecodeProvider();
     case "atlara":
@@ -199,7 +202,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -275,6 +278,17 @@ function getMorseProvider(): MorseProvider {
     );
   }
   return new MorseProvider(getModelForProvider("morse"), apiKey);
+}
+
+function getWorldRouterProvider(): WorldRouterProvider {
+  const apiKey = readOptionalEnv("WORLDROUTER_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "WorldRouter provider requires WORLDROUTER_API_KEY environment variable.\n" +
+      "  Set it with: export WORLDROUTER_API_KEY=your_key",
+    );
+  }
+  return new WorldRouterProvider(getModelForProvider("worldrouter"), apiKey);
 }
 
 /** Build the Nodecode chat client with the same nonblank-key rule as the guard. */
@@ -378,6 +392,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
   );
 }

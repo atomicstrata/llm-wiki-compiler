@@ -34,6 +34,7 @@ const { setEnv, restore } = createEnvSnapshot([
   "ANTHROPIC_API_KEY",
   "RUNCRATE_API_KEY",
   "MORSE_API_KEY",
+  "WORLDROUTER_API_KEY",
   "NODECODE_API_KEY",
   "ATLARA_API_KEY",
   "HOPSCOTCH_API_KEY",
@@ -109,6 +110,7 @@ describe("ensureProviderAvailable — the default path stays soft", () => {
 const CHAT_ONLY_GATEWAYS = [
   { provider: "runcrate", keyVar: "RUNCRATE_API_KEY" },
   { provider: "morse", keyVar: "MORSE_API_KEY" },
+  { provider: "worldrouter", keyVar: "WORLDROUTER_API_KEY" },
   { provider: "nodecode", keyVar: "NODECODE_API_KEY" },
   { provider: "atlara", keyVar: "ATLARA_API_KEY" },
   { provider: "hopscotch", keyVar: "HOPSCOTCH_API_KEY" },

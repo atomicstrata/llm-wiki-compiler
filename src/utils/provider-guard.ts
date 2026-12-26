@@ -68,6 +68,7 @@ const PROVIDER_KEY_VARS: Record<string, string | readonly string[] | null> = {
   orcarouter: "ORCAROUTER_API_KEY",
   runcrate: "RUNCRATE_API_KEY",
   morse: "MORSE_API_KEY",
+  worldrouter: "WORLDROUTER_API_KEY",
   nodecode: "NODECODE_API_KEY",
   atlara: "ATLARA_API_KEY",
   hopscotch: "HOPSCOTCH_API_KEY",
@@ -120,7 +121,7 @@ export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
 }
 
 /** Chat providers whose own embedding call always fails, so embeddings need a separate backend. */
-const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode", "atlara", "hopscotch"];
+const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "worldrouter", "nodecode", "atlara", "hopscotch"];
 
 /** Validate the provider capabilities required by one entry point. */
 function ensureRequiredProvidersAvailable(requireEmbeddings: boolean): void {
