@@ -30,6 +30,7 @@ import { diskLocalReads } from "../storage/disk-local-reads.js";
 import { diskLocalRecords } from "../storage/disk-local-records.js";
 import { readStateClassifiedFrom, StateTooNewError } from "../utils/state.js";
 import { withQuiet } from "../utils/output.js";
+import { assertRecordTime } from "../utils/record-time.js";
 import type { CompileOptions, WikiState } from "../utils/types.js";
 import type { BatchRunOptions } from "./batch/contracts.js";
 import { assertSupportedBatchOptions } from "./batch/options.js";
@@ -109,6 +110,7 @@ function assertPlanOptions(options: CompileOptions & BatchRunOptions): void {
  */
 export async function compileDryRun(root: string, options: CompileOptions & BatchRunOptions = {}): Promise<CompileDryRunPlanV1> {
   assertPlanOptions(options);
+  assertRecordTime("compiledAt", options.compiledAt);
   return withQuiet(() => planDryRun(root, options));
 }
 

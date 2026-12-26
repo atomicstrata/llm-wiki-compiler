@@ -42,6 +42,7 @@ export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, Con
 export type { IngestResult, CompileResult, QueryResult } from "./utils/types.js";
 export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-types.js";
 export type { IngestTextInput } from "./commands/ingest.js";
+export { SDK_FEATURES } from "./sdk/features.js";
 export type { LintSummary } from "./linter/types.js";
 export type { TieredLintReportV1, LintTierV1 } from "./linter/tiers.js";
 export type { ContextPack } from "./context/types.js";

@@ -302,6 +302,14 @@ export interface SdkCompileOptions {
    * provider check and before any effect.
    */
   rebuildSources?: readonly string[];
+  /**
+   * The time to record in this compile's pages, index, state and embeddings,
+   * instead of the current time, in the form `Date.prototype.toISOString`
+   * writes. Pages and the index are shown to the model, so with a fixed time a
+   * second attempt from the same files sends the same requests, given the same
+   * answers. Any other form rejects before any effect. `log.md` keeps the real time.
+   */
+  compiledAt?: string;
 }
 
 /** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
@@ -353,7 +361,11 @@ export interface WikiCore {
    * `compile`. Untrusted or adversarially crafted content in sources is therefore a
    * prompt-injection vector into page generation.
    */
-  ingest(input: { source: string; allowedPrivateOrigins?: readonly string[] }): Promise<IngestResult>;
+  ingest(input: {
+    source: string; allowedPrivateOrigins?: readonly string[];
+    /** See {@link IngestTextInput.ingestedAt}. */
+    ingestedAt?: string;
+  }): Promise<IngestResult>;
   /**
    * Ingest raw text as a new source document. Requires no LLM credentials.
    *

@@ -25,6 +25,7 @@ import type { TargetPrecondition } from "../review/target-precondition.js";
 import * as output from "../utils/output.js";
 import type { SchemaConfig } from "../schema/index.js";
 import type { ExtractedConcept } from "../utils/types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /** Maximum number of existing concept pages to include as cross-reference context. */
 export const RELATED_PAGE_CONTEXT_LIMIT = 5;
@@ -144,7 +145,7 @@ function buildMergedFrontmatter(
   existingPage: string,
   schema: SchemaConfig,
 ): string {
-  const now = new Date().toISOString();
+  const now = recordTime();
   const existing = existingPage ? parseFrontmatter(existingPage) : null;
   const createdAt = (existing?.meta.createdAt && typeof existing.meta.createdAt === "string")
     ? existing.meta.createdAt

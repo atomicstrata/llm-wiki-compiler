@@ -32,6 +32,7 @@ import { MAX_ORIGINAL_BYTES, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS, SOURCES_DIR, IM
 import * as output from "../utils/output.js";
 import { withPrivateTempFolder } from "../utils/private-temp-folder.js";
 import { verbose } from "../utils/output.js";
+import { assertRecordTime } from "../utils/record-time.js";
 import ingestWeb, { type WebRetrievalRecord } from "../ingest/web.js";
 import ingestFile from "../ingest/file.js";
 import type { IngestedSource } from "../ingest/shared.js";
@@ -234,7 +235,7 @@ export async function detectSourceType(source: string): Promise<SourceType> {
 }
 
 /** How a source was read and what was kept of it, recorded in its frontmatter. */
-interface IngestRecord { original?: string; pdfReader?: PdfReader; format?: IngestedSource["format"] }
+interface IngestRecord { ingestedAt?: string; original?: string; pdfReader?: PdfReader; format?: IngestedSource["format"] }
 
 /** Build the full markdown document with frontmatter. */
 export function buildDocument(
@@ -248,7 +249,7 @@ export function buildDocument(
   const meta: Record<string, unknown> = {
     title,
     source,
-    ingestedAt: new Date().toISOString(),
+    ingestedAt: record.ingestedAt ?? new Date().toISOString(),
   };
   if (sourceType !== undefined) {
     meta.sourceType = sourceType;
@@ -275,7 +276,7 @@ export function buildDocument(
 }
 
 /** Choices for reading one source. */
-interface ReadChoices { privateOrigins: readonly string[]; pdfReader?: PdfReader }
+interface ReadChoices { privateOrigins: readonly string[]; pdfReader?: PdfReader; ingestedAt?: string }
 
 /** Fetch content from the appropriate ingestion module based on source type. */
 async function fetchContent(
@@ -387,6 +388,8 @@ export interface IngestOptions {
   keepOriginal?: boolean;
   /** Read a local PDF with this program, which the user installs, instead of the built-in reader. */
   pdfReader?: PdfReader;
+  /** See {@link IngestTextInput.ingestedAt}. */
+  ingestedAt?: string;
 }
 
 /** Read a file to keep. @throws When it is missing, not a regular file, or over {@link MAX_ORIGINAL_BYTES}. */
@@ -437,7 +440,8 @@ export async function ingestSourceWith(
   steps: IngestProjectSteps, source: string, privateOrigins: readonly string[] = [], options: IngestOptions = {},
 ): Promise<IngestResult> {
   await steps.assertReady?.();
-  const choices = { privateOrigins, pdfReader: options.pdfReader };
+  assertRecordTime("ingestedAt", options.ingestedAt);
+  const choices = { privateOrigins, pdfReader: options.pdfReader, ingestedAt: options.ingestedAt };
   if (!options.keepOriginal) return convertAndSave(steps, source, source, choices);
   return convertingKeptBytes(source, (file, original) => convertAndSave(steps, source, file, choices, original));
 }
@@ -455,13 +459,25 @@ async function convertAndSave(
 
   const result = enforceCharLimit(content);
   enforceMinContent(result.content);
-  const document = buildDocument(title, source, result, sourceType, retrieval, { original: original?.name, pdfReader: choices.pdfReader, format });
+  const document = buildDocument(title, source, result, sourceType, retrieval, {
+    ingestedAt: choices.ingestedAt, original: original?.name, pdfReader: choices.pdfReader, format,
+  });
   return saveThenJournal(steps, { title, source, document, extracted: result, sourceType, original },
     (savedPath) => verbose(`saved: ${savedPath} (${result.content.length} chars extracted)`));
 }
 
 /** Input shape for raw-text ingestion. */
-export interface IngestTextInput { title: string; text: string; source?: string }
+export interface IngestTextInput {
+  title: string;
+  text: string;
+  source?: string;
+  /**
+   * The time to record as `ingestedAt` instead of the current time, in the form
+   * `Date.prototype.toISOString` writes; any other form is refused. A source
+   * whose content has not changed keeps the time it already has.
+   */
+  ingestedAt?: string;
+}
 
 /**
  * Ingest raw text directly into the wiki sources directory.
@@ -483,6 +499,9 @@ export async function ingestTextSource(root: string, input: IngestTextInput): Pr
 
 /** {@link ingestTextSource} over {@link IngestProjectSteps}: THE ONE BODY. Identity, limit, document, then save and journal. */
 export async function ingestTextSourceWith(steps: IngestProjectSteps, input: IngestTextInput): Promise<IngestResult> {
+  // Read once, before anything is awaited: the caller may change its object meanwhile.
+  const { ingestedAt } = input;
+  assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
   const digest = createHash("sha256")
     .update(`${input.title.length}\n`)
@@ -492,7 +511,7 @@ export async function ingestTextSourceWith(steps: IngestProjectSteps, input: Ing
   const source = input.source ?? `manual:${digest}`;
   const result = enforceCharLimit(input.text);
   enforceMinContent(result.content);
-  const document = buildDocument(input.title, source, result, "file");
+  const document = buildDocument(input.title, source, result, "file", undefined, { ingestedAt });
   return saveThenJournal(steps, { title: input.title, source, document, extracted: result, sourceType: "file" });
 }
 

@@ -287,6 +287,11 @@ export interface CompileOptions {
    * (see compiler/rebuild-sources.ts). Omitted ⇒ an ordinary compile.
    */
   rebuildSources?: readonly string[];
+  /**
+   * The time this compile records in pages, the index, its state and its
+   * embeddings, instead of the current time, as `Date.toISOString()` writes it.
+   */
+  compiledAt?: string;
 }
 
 /**
