@@ -13,6 +13,7 @@
  * and the page `embeddingTextHash` differ.
  */
 
+import { expectWork } from "./compile-progress.js";
 import type { EmbeddingAttemptRecorder } from "./embedding-attempts.js";
 import { getEmbeddingProvider } from "./embedding-provider.js";
 import { embedWorkItems, makeCountingProvider } from "./embeddings-batch.js";
@@ -78,8 +79,10 @@ export async function embedTargets(
 ): Promise<{ pageEntries: PageEmbeddingV3[]; chunkEntries: ChunkEmbeddingV3[]; report: ReembedReport }> {
   const { provider, requestCount } = makeCountingProvider(getEmbeddingProvider());
   const pass = { provider, batchSize, expectedDim, now: recordTime(), recorder };
+  const chunkWork = buildChunkWork(targets);
+  expectWork("embedding", targets.length + chunkWork.length);
   const pageEntries = await embedPageLevel(pass, targets);
-  const chunkEntries = await embedChunkLevel(pass, targets);
+  const chunkEntries = await embedChunkLevel(pass, chunkWork);
   return { pageEntries, chunkEntries, report: { pagesEmbedded: pageEntries.length, chunksEmbedded: chunkEntries.length, requests: requestCount() } };
 }
 
@@ -112,12 +115,11 @@ async function embedPageLevel(
   }));
 }
 
-/** Embed every chunk of every target in one shared batch, keyed by (pageId, index). */
+/** Embed every chunk in one shared batch, keyed by (pageId, index). */
 async function embedChunkLevel(
   { provider, batchSize, expectedDim, now, recorder }: EmbedPass,
-  targets: CollectedPage[],
+  work: ReturnType<typeof buildChunkWork>,
 ): Promise<ChunkEmbeddingV3[]> {
-  const work = buildChunkWork(targets);
   if (work.length === 0) return [];
   const pageAt = (i: number) => work[i]?.pageId;
   const vectors = await embedWorkItems(

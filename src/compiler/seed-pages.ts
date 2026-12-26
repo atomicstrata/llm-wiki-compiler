@@ -20,6 +20,7 @@
  * validation prefilter and the committed-slug report all stay in the body.
  */
 
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import {
   buildFrontmatter,
   parseFrontmatter,
@@ -98,8 +99,10 @@ export async function generateSeedPagesWith(
   // inline per-page atomicWrite. A page that fails the validate prefilter records
   // an error and is excluded from the batch (skip-not-abort, like generation).
   const writes: CompilePageWrite[] = [];
+  expectWork("writing-seed-pages", dedupedSeeds.length);
   for (const seed of dedupedSeeds) {
     const result = await generateSingleSeedPage(steps, root, schema, seed);
+    workDone("writing-seed-pages");
     if (result.error) {
       generation.errors.push(result.error);
       continue;
