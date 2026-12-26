@@ -66,6 +66,26 @@ A URL source's frontmatter keeps `source` as the URL you requested and adds a `r
 
 Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies.
 
+### Keep tables in a PDF
+
+The built-in PDF reader saves a table's text line by line, without marking its rows and columns. That is often enough: in our test of 60 simple lookups, a model answered 54 correctly from the built-in text and 57 from Docling's, a difference that could be chance. Tables with many empty cells or several levels of headings are where the built-in text can mislead. For those, llmwiki can read the PDF with [Docling](https://github.com/docling-project/docling), a separate program you install yourself:
+
+```bash
+uv tool install docling
+llmwiki ingest report.pdf --pdf-reader docling
+```
+
+Tables are saved as Markdown tables, and the text keeps its page marks, so the viewer can still name the page of a citation. The saved source records `pdfReader: docling`.
+
+- **Cost:** Docling takes about 1.7 GB of disk space with its models and several GB of memory. It downloads the models the first time it runs, so that run is slower. After that, allow several seconds to start and about a second a page.
+- **Privacy:** Docling works on your machine, on a temporary copy of the PDF that is removed afterwards. After Ctrl-C, llmwiki first stops Docling, which can take a few seconds. If it cannot tell that Docling has ended, it keeps the folder with the copy and prints where it is. On Windows it cannot see a helper that Docling itself left running. If llmwiki itself is killed outright (`kill -9`), the copy stays in your temporary folder and Docling may finish on its own. llmwiki runs it with remote services off.
+- **Left out:** page headers and footers. A table on a scanned page is marked as having no text to read, because OCR is off. A PDF with no text at all is refused, as it is without the flag.
+- A value that covers several columns or rows is repeated in each of them.
+- The flag works only with a local PDF. `quickstart`, MCP and the SDK do not offer it. If Docling is missing or cannot read the whole file, nothing is saved. The same goes for output that does not say which page a table is on, or that is far larger than a real document.
+- Ingesting the same PDF again, with or without the flag, updates the same source. Compile again afterwards, because the line numbers that citations point to change.
+
+Checked with Docling 2.159 on macOS.
+
 ### Keep the original file
 
 ```bash
