@@ -15,6 +15,7 @@ describe("withFrontmatterFields", () => {
     ["a list with a comment after it", ["tags:", "  - old", "", "  # about the id", ID], ["tags:", "  - new", "", "  # about the id", ID]],
     ["a list that is not indented", ["tags:", "- old", "- new", "# about the id", ID], ["tags:", "  - new", "# about the id", ID]],
     ["a flow list over two lines", ["tags: [old,", "  new]", ID], ["tags:", "  - new", ID]],
+    ["a list whose last item is a text over lines", ["tags:", "  - |-", "    old", "    # secret", "  # about the id", ID], ["tags:", "  - new", "  # about the id", ID]],
     ["a quoted name", ['"tags": [old]', ID], ["tags:", "  - new", ID]],
     ["a name in single quotes with a space", ["'tags' : [old]", ID], ["tags:", "  - new", ID]],
     ["no such field", [ID], [ID, "tags:", "  - new"]],
@@ -28,8 +29,15 @@ describe("withFrontmatterFields", () => {
     ["a folded text with a comment on its first line", ["summary: >- # note", "  Old.", "", "  # secret", ID]],
     ["a text in double quotes over lines", ['summary: "Old.', '  # secret"', ID]],
     ["a text in single quotes over lines", ["summary: 'Old.", "  # secret'", ID]],
+    ["a block text that starts on the next line", ["summary:", "  |-", "  Old.", "  # secret", ID]],
+    ["a quoted text that starts on the next line", ["summary:", '  "Old.', '  # secret"', ID]],
+    ["a block text with its last blank lines", ["summary: |+", "  Old.", "  # secret", "", ID]],
   ])("leaves nothing of %s", (_name, before) => {
     expect(withFrontmatterFields(page(...before), { summary: "New." })).toBe(page("summary: New.", ID));
+  });
+
+  it.each(['summary: "Old."', "summary: 'Old.'", "summary: Old.", "summary: |-\n  Old.", "summary:"])("keeps a comment behind %j", (before) => {
+    expect(withFrontmatterFields(page(before, "", " # keep", ID), { summary: "New." })).toBe(page("summary: New.", "", " # keep", ID));
   });
 
   it("writes a flow mapping whole", () => {

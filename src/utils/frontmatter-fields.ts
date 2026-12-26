@@ -14,15 +14,23 @@ const BLOCK = /^(---(\r?\n))([\s\S]*?)(\r?\n---)(?=\r?\n|$)/;
 /** Whether `line` belongs to the top-level field above it: indented, blank, or an item of a list that is not indented. */
 const continuesField = (line: string): boolean => /^(?:\s|-(?:\s|$)|$)/.test(line);
 
-/** A field whose value is block or quoted text, in which a line that looks like a comment is part of the text. */
-const HOLDS_TEXT = /^[^:]*:\s+[|>"']/;
+/** Whether two spellings of a field are readable and hold the same value. */
+function sameValue(one: readonly string[], other: readonly string[]): boolean {
+  const valueOf = (lines: readonly string[]): unknown => yaml.load(lines.map((line) => `${line}\n`).join(""));
+  try { return isDeepStrictEqual(valueOf(one), valueOf(other)); }
+  catch { return false; }
+}
 
-/** The line after the field that starts at `start`; blank lines and comments behind its value are not part of it. */
+/**
+ * The line after the field that starts at `start`. Blank lines and comments
+ * behind its value are not part of it. A line only counts as such when the value
+ * is the same without it: inside a text over several lines, `# x` is text.
+ */
 function endOfField(lines: readonly string[], start: number): number {
   let end = start + 1;
   while (end < lines.length && continuesField(lines[end]!)) end += 1;
-  const behindValue = HOLDS_TEXT.test(lines[start]!) ? /^\s*$/ : /^\s*(?:#|$)/;
-  while (end > start + 1 && behindValue.test(lines[end - 1]!)) end -= 1;
+  const whole = lines.slice(start, end);
+  while (end > start + 1 && /^\s*(?:#|$)/.test(lines[end - 1]!) && sameValue(lines.slice(start, end - 1), whole)) end -= 1;
   return end;
 }
 
