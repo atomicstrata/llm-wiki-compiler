@@ -50,6 +50,7 @@ import {
   type RemovalPlan,
   type RemovalApplyResult,
 } from "../sources/removal.js";
+import { originalsFolder } from "../sources/originals.js";
 import type { SkippedDelete } from "../wiki/delete-page.js";
 import { releaseLock } from "../utils/lock.js";
 import { acquireMutationLock } from "../operation-bundles/lock-gate.js";
@@ -184,9 +185,16 @@ function printPlan(plan: RemovalPlan, prospective: boolean, applied: RemovalAppl
 function printDeleted(plan: RemovalPlan, prospective: boolean, applied: RemovalApplyResult): void {
   const { verb, sourceRemoved, slugs } = deletionReport(plan, prospective, applied);
   printSourceLine(plan.sourceFile, verb, sourceRemoved);
+  printOriginals(plan, verb);
   for (const slug of slugs) {
     output.status("x", `${verb}: wiki/concepts/${slug}.md`);
   }
+}
+
+/** Print how many kept originals go with the source, and any files beside them that stay. */
+function printOriginals({ originals, sourceFile }: RemovalPlan, verb: string): void {
+  if (originals?.copies) output.status("x", `${verb}: ${originals.copies} original file(s) in ${originalsFolder(sourceFile)}/`);
+  if (originals?.others) output.status("!", output.warn(`Not deleted: ${originals.others} other file(s) in ${originalsFolder(sourceFile)}/, which are not unchanged copies made by ingest.`));
 }
 
 /**

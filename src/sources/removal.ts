@@ -52,6 +52,7 @@
  * derived-artifact step stays a separate root-sequenced call.
  */
 
+import { countOriginals, type OriginalsCount } from "./originals.js";
 import { getSource, deleteSource, sourceFileMissing, type SourceRecord } from "./store.js";
 import { assertSafeSourceId } from "./source-record.js";
 import {
@@ -96,7 +97,9 @@ export interface SourceRemovalSteps {
   getSource(id: string): Promise<SourceRecord | null>;
   /** Whether NOTHING at all is at `sources/<id>`. */
   sourceFileMissing(id: string): Promise<boolean>;
-  /** Delete the source file; whether one was removed. */
+  /** The original files kept for `id`. */
+  countOriginals(id: string): Promise<OriginalsCount>;
+  /** Delete the source file, and any originals kept for it; whether a source was removed. */
   deleteSource(id: string): Promise<boolean>;
   /** Delete pages as one journalled batch under the held lock; the floor-skipped slugs. */
   deletePages(slugs: string[]): Promise<{ skipped: SkippedDelete[] }>;
@@ -113,6 +116,7 @@ export function localSourceRemovalSteps(root: string): SourceRemovalSteps {
     loadProfile: () => loadNonDefaultProfile(root),
     getSource: (id) => getSource(root, id),
     sourceFileMissing: (id) => sourceFileMissing(root, id),
+    countOriginals: (id) => countOriginals(root, id),
     deleteSource: (id) => deleteSource(root, id),
     deletePages: (slugs) => deleteWikiPagesLocked(root, slugs),
     writeState: (state) => writeState(root, state),
@@ -255,7 +259,8 @@ export async function planRemovalWith(steps: SourceRemovalSteps, ref: string): P
   const resumable = fileMissing && state.sources[sourceFile] !== undefined;
   if (!sourcePresent && !resumable) return null;
   const profileId = profile?.profile.profileId ?? null;
-  return computeRemovalPlan({ sourceFile, state, pages, candidates, profileId, sourcePresent });
+  const originals = await steps.countOriginals(sourceFile);
+  return { ...computeRemovalPlan({ sourceFile, state, pages, candidates, profileId, sourcePresent }), originals };
 }
 
 /**

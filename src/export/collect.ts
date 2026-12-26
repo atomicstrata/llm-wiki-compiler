@@ -41,6 +41,7 @@ import {
   sourceHashLookupFromSnapshot,
   type SourceHashLookup,
 } from "./provenance.js";
+import { attestationSummaryOf, type AttestationSummary } from "../freshness/authored.js";
 import type { ExportPage, PageDirectory, XOkfSnapshot } from "./types.js";
 
 export { extractWikilinkSlugs };
@@ -205,13 +206,42 @@ function toExportPage(
     contradicted: freshness.contradicted,
     archived: freshness.archived,
     contentHash: hashPageBody(raw.body),
-    sourceHashes: resolveSourceHashes(sources, sourceHashes),
+    ...sourceProvenance(raw, sources, snapshot, sourceHashes),
     ...(typeof meta.modelId === "string" ? { modelId: meta.modelId } : {}),
     ...(typeof meta.promptVersion === "string" ? { promptVersion: meta.promptVersion } : {}),
     ...(Array.isArray(meta.promptModifiers) &&
     meta.promptModifiers.every((entry) => typeof entry === "string")
       ? { promptModifiers: meta.promptModifiers as string[] }
       : {}),
+  };
+}
+
+/**
+ * The source versions a page is tied to. A compiled page uses the hashes state
+ * recorded at compile time; an authored page uses the versions its caller
+ * attested, and says so with `sourceAttestation`.
+ */
+function sourceProvenance(
+  raw: RawWikiPage,
+  sources: string[],
+  snapshot: FreshnessSnapshot,
+  compiledHashes: SourceHashLookup,
+): Pick<ExportPage, "sourceHashes" | "sourceAttestation"> {
+  const attestation = raw.pageDirectory === "concepts" ? attestationSummaryOf(raw.slug, snapshot) : null;
+  if (!attestation) return { sourceHashes: resolveSourceHashes(sources, compiledHashes) };
+  return {
+    sourceHashes: resolveSourceHashes(sources, attestation.sourceHashes),
+    sourceAttestation: toSourceAttestation(attestation),
+  };
+}
+
+/** Shape an attestation for export, without the per-source hashes already in `sourceHashes`. */
+function toSourceAttestation(attestation: AttestationSummary): NonNullable<ExportPage["sourceAttestation"]> {
+  return {
+    kind: "caller-attested",
+    pageHash: attestation.pageHash,
+    attestedAt: attestation.attestedAt,
+    ...(attestation.attestedBy !== undefined ? { attestedBy: attestation.attestedBy } : {}),
   };
 }
 

@@ -47,7 +47,9 @@ export interface PageSelectionResult {
  * Select the most relevant wiki pages for a question using Claude tool_use.
  * @param question - The user's natural language question.
  * @param indexContent - The full text of wiki/index.md (or a filtered index).
- * @returns Parsed page slugs and reasoning from the model.
+ * @returns Parsed page ids, each once, and reasoning from the model. Not every
+ *   provider enforces `maxItems`, so there can be more than
+ *   {@link QUERY_PAGE_LIMIT}: a query applies it after dropping unknown ids.
  */
 export async function selectPages(
   question: string,
@@ -69,8 +71,11 @@ export async function selectPages(
 
   try {
     const parsed = JSON.parse(rawResult);
+    const ids: string[] = Array.isArray(parsed.pages)
+      ? parsed.pages.filter((p: unknown) => typeof p === "string")
+      : [];
     return {
-      pages: Array.isArray(parsed.pages) ? parsed.pages.filter((p: unknown) => typeof p === "string") : [],
+      pages: [...new Set(ids)],
       reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning : "No reasoning provided",
     };
   } catch {

@@ -75,12 +75,17 @@ it.each(["hash", "absence"])("approves while the %s precondition still holds", a
   expect(await readFile(target, "utf8")).toBe(candidate.body);
 });
 
-it("does not bypass destination preconditions on retry after a promoted page's finalization failed", async () => {
+it("retries after a promoted page's finalization failed only while the page is exactly what was written", async () => {
   const candidate = await stageBatchCandidate(root.dir, "target", { expectTargetAbsent: true });
   vi.spyOn(indexgen, "generateIndex").mockRejectedValueOnce(new Error("index failed"));
   expect((await approveBatch(root.dir, candidate.id)).status).toBe("failed");
-  const retry = await approveBatch(root.dir, candidate.id);
-  expect(retry.results[0].status).toBe("invalid");
-  expect(await readFile(path.join(root.dir, "wiki/concepts/target.md"), "utf8")).toBe(candidate.body);
+  const target = path.join(root.dir, "wiki/concepts/target.md");
+  await writeFile(target, EDITED);
+  const refused = await approveBatch(root.dir, candidate.id);
+  expect(refused.results[0].status).toBe("invalid");
+  expect(await readFile(target, "utf8")).toBe(EDITED);
   expect(await readCandidate(root.dir, candidate.id)).not.toBeNull();
+  await writeFile(target, candidate.body);
+  expect((await approveBatch(root.dir, candidate.id)).status).toBe("completed");
+  expect(await readCandidate(root.dir, candidate.id)).toBeNull();
 });

@@ -20,6 +20,7 @@ import { readConfinedWikiPage } from "../../compiler/confined-wiki-read.js";
 import { parseFrontmatter } from "../../utils/markdown.js";
 import { isSafeFilenameComponent } from "../../profile/identity.js";
 import type { ReviewCandidate } from "../../utils/types.js";
+import { targetTextSatisfiesProposal } from "../../review/target-precondition.js";
 import type { FreshnessSnapshot } from "../../freshness/types.js";
 import type { ClassifiedState } from "../../utils/state.js";
 import type { ConfinedReadResult } from "../../storage/legacy-local-reads.js";
@@ -69,13 +70,22 @@ function candidateChecks(candidate: ReviewCandidate, current: string | null, sna
 
 /** Distinguish missing bindings, contradictory expectations and observed drift. */
 function targetCheck(candidate: ReviewCandidate, current: string | null, absent: boolean): string {
-  if (candidate.expectTargetAbsent) {
-    if (candidate.expectedTargetHash !== undefined) return "invalid expectations";
-    return absent ? "expected absence observed" : "expected absent; present or unreadable";
-  }
+  if (candidate.expectTargetAbsent) return absentTargetCheck(candidate, current, absent);
   if (candidate.expectedTargetHash === undefined) return "not recorded";
   if (!/^[a-f0-9]{64}$/.test(candidate.expectedTargetHash)) return "invalid binding";
-  return current !== null && digest(current) === candidate.expectedTargetHash ? "matches" : "changed or unreadable";
+  return matchesProposal(candidate, current) ? "matches" : "changed or unreadable";
+}
+
+/** The closed-absence arm: absence observed, or the page is the proposal's own earlier write. */
+function absentTargetCheck(candidate: ReviewCandidate, current: string | null, absent: boolean): string {
+  if (candidate.expectedTargetHash !== undefined) return "invalid expectations";
+  if (absent) return "expected absence observed";
+  return matchesProposal(candidate, current) ? "matches" : "expected absent; present or unreadable";
+}
+
+/** Agrees with approval: the exact pin, or the proposal's own earlier write. */
+function matchesProposal(candidate: ReviewCandidate, current: string | null): boolean {
+  return current !== null && targetTextSatisfiesProposal(candidate, current);
 }
 
 /** Only ENOENT is evidence of absence; unreadable/symlink targets are not absent. */

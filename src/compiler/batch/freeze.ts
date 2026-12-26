@@ -16,6 +16,7 @@ import { keySeq, seqKey } from "./contracts.js";
 import type { ExtractionRowV1 } from "./extract.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
+import { recordTime } from "../../utils/record-time.js";
 
 /** A source's next entry, decided by the run and applied at state-finalize. */
 export type NextSourceV1 = { readonly kind: "set"; readonly entry: SourceState } | { readonly kind: "remove" };
@@ -38,7 +39,7 @@ export async function runFreeze(run: BatchRun, state: StateSnapshot): Promise<vo
     output.status("!", output.warn(`${extraction.file}: no concepts — will retry.`));
     const old = (await state.source(extraction.file))?.concepts ?? [];
     for (const slug of old) await freezeSlug(run, slug, position);
-    const next: NextSourceV1 = { kind: "set", entry: { hash: "", concepts: old, compiledAt: new Date().toISOString() } };
+    const next: NextSourceV1 = { kind: "set", entry: { hash: "", concepts: old, compiledAt: recordTime() } };
     await run.put(`ns:${extraction.file}`, next);
     await run.checkpoint({ cursor: { after: keySeq("x:", row.k), frozen: position.next } });
   }

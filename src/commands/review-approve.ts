@@ -68,10 +68,12 @@ import { isConnectorCandidate } from "../connectors/origin.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import type { ReviewCandidate } from "../utils/types.js";
+import { stillLiveDisputes } from "../review/conflicts.js";
+import { safeText } from "../review/conflicts-format.js";
 import { runReviewUnderLock, readCandidateUnderLock } from "./review-helpers.js";
 import { checkCandidatePublication, checkAnswerPlan, isValidatedAnswer } from "./review-publication.js";
 import { finalizeReviewApprovals } from "./review-finalize.js";
-import { targetUnchangedSincePropose } from "./review-target-precondition.js";
+import { targetUnchangedSincePropose } from "../review/target-precondition.js";
 
 /** CLI/API options accepted by `review approve`. */
 export interface ReviewApproveOptions {
@@ -99,6 +101,8 @@ export interface ReviewApproveSteps {
   finalize(root: string, candidates: ReviewCandidate[]): Promise<void>;
   /** Validate custody now and return cleanup for that exact record. */
   prepareDeletion(root: string, id: string, candidate: ReviewCandidate): Promise<() => Promise<unknown>>;
+  /** Read-only report after approval; reports its own trouble and never throws or sets the exit code. Local: {@link reportStillDisputed}. */
+  reportDisputes(root: string, candidate: ReviewCandidate): Promise<void>;
 }
 
 /** Local disk operations for single-candidate approval; not exported by a package index. */
@@ -112,6 +116,7 @@ const localReviewApproveSteps: ReviewApproveSteps = Object.freeze({
   applyPlanned: (root: string, planned: PagePlannedMutation[]) => applyApprovedMutationsLocked(root, planned),
   finalize: (root: string, candidates: ReviewCandidate[]) => finalizeReviewApprovals(root, candidates),
   prepareDeletion: (root: string, id: string, candidate: ReviewCandidate) => prepareCandidateDeletion(root, id, candidate),
+  reportDisputes: (root: string, candidate: ReviewCandidate) => reportStillDisputed(root, candidate),
 });
 
 /** Approve a pending candidate by promoting its body into wiki/concepts/. */
@@ -178,6 +183,25 @@ export async function approveUnderLockWith(
   await steps.finalize(root, [candidate]);
   await clearCandidate();
   output.status("✓", output.dim(`Candidate ${id} cleared.`));
+  await steps.reportDisputes(root, candidate);
+}
+
+/**
+ * Name each live page this proposal disputed that approval left in place, after the
+ * approval is complete. It is advice only: approval neither changes nor demotes those
+ * pages, and nothing here can fail an approval that succeeded or change its exit code.
+ */
+async function reportStillDisputed(root: string, candidate: ReviewCandidate): Promise<void> {
+  try {
+    for (const page of await stillLiveDisputes(root, candidate)) {
+      const slug = safeText(page.slug);
+      output.status("!", output.warn(page.unreadableReason
+        ? `Could not check whether ${slug} is still live and disputed: ${safeText(page.unreadableReason)}`
+        : page.orphaned ? `Still on disk but orphaned: ${slug}` : `Still live and disputed: ${slug}`));
+    }
+  } catch (error) {
+    output.status("!", output.warn(`Could not check for still-disputed pages: ${safeText(error instanceof Error ? error.message : "unknown error")}`));
+  }
 }
 
 /** Refuse an unavailable or ambiguous review store before the first live effect. */
@@ -194,15 +218,26 @@ async function candidateNamespacesPermitApproval(steps: ReviewApproveSteps, root
   }
 }
 
+/** The recovery that fits each kind of proposal, in the order the kinds are recognized. */
+const STALE_TARGET_RECOVERY: { applies(candidate: ReviewCandidate): boolean; text: string }[] = [
+  { applies: isValidatedAnswer, text: "answer was staged. Regenerate and restage it with `query --save --review`, then reject this candidate." },
+  { applies: (c) => c.connectorProvenance !== undefined, text: "page was fetched. Fetch it again against the current page, approve the new candidate, then reject this one." },
+  { applies: (c) => c.reviewMode === "imported", text: "page was imported. Reject this candidate and merge the imported text into the current page by hand if you want it, or import the bundle again after removing the page." },
+  { applies: (c) => c.sourceStates !== undefined, text: "proposal was staged. Run `llmwiki compile --review` to propose against the current page (the new proposal replaces this one), approve it, or reject this candidate. If the page already holds this proposal's text, reject it." },
+];
+
+/** True for every kind not listed above (SDK or typed staging, lint fixes, kinds not yet written): advice that holds for all of them. */
+const GENERIC_STALE_RECOVERY = "proposal was staged. Propose it again against the current page (stage the page again, or re-run `lint --fix-propose` for a lint fix), approve the new candidate, then reject this one.";
+
 /**
  * Explain a stale target precondition with the recovery that fits the candidate
- * class: a staged answer is regenerated and restaged, a lint fix is re-proposed.
+ * kind, or the generic one that is true for any kind. The page and the candidate
+ * are kept in every case.
  */
 function staleTargetRefusal(candidate: ReviewCandidate): string {
-  const changed = "Candidate not approved: the target page changed since this ";
-  return isValidatedAnswer(candidate)
-    ? `${changed}answer was staged. Regenerate and restage it with \`query --save --review\`, then reject this candidate.`
-    : `${changed}fix was proposed. Re-run \`lint --fix-propose\` against the current page.`;
+  const recovery = STALE_TARGET_RECOVERY.find((kind) => kind.applies(candidate))?.text
+    ?? GENERIC_STALE_RECOVERY;
+  return `Candidate not approved: the target page changed since this ${recovery} The page and this candidate are kept.`;
 }
 
 /**

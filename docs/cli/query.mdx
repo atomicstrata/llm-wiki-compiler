@@ -143,7 +143,20 @@ llmwiki context "<prompt>" --json
 
 Use `llmwiki context` when you want to build your own prompt around the retrieved evidence, or when you're integrating wiki retrieval into an agent pipeline. Use `llmwiki query` when you want a ready-to-read answer.
 
-`--json` emits the same `v1` JSON envelope as the MCP `get_context_pack` tool - stable format suitable for agent consumption.
+`--json` emits the same `v1` JSON envelope as the MCP `get_context_pack` tool - stable format suitable for agent consumption. New `warnings[].code` values can be added within `v1` (the latest is `partial-match`), so a consumer should treat an unknown code as informational instead of rejecting the pack.
+
+### Plain questions and partial matches
+
+The strict page search needs every word of the prompt on one page, so a plain question such as `What was the median annual wage for software developers?` can match nothing: its function words and trailing `?` count as words. When no page matches strictly, no exact slug or title matches, and semantic retrieval found no page, `context` falls back to a looser match on the prompt's content terms. This matters mostly in projects without usable embeddings.
+
+- The fallback drops common English function words and surrounding punctuation from the prompt, weights rarer terms higher, and returns pages that hold at least two distinct terms and a weighted share of them. A prompt with a single content term needs only that term. The ignored function words affect only this fallback, not strict search.
+- A partial pack carries a top-level `partial-match` warning, and its page scores stay below any strict match (at most 0.25). Treat these pages as leads, not as confirmed evidence.
+- A question that uses words your wiki lacks (for example an exact phrase from a source) can still return an empty pack.
+- A term found on no page counts double against every page, and a minimum coverage keeps pages that share one common word out. Both are development heuristics, not guarantees: an unrelated question can occasionally return a page, flagged as partial.
+- With embeddings on, the fallback runs only when semantic search also found no page. A pack that semantic or strict search filled is unchanged.
+- The fallback reads only the first 2,000 characters of the prompt and at most 24 distinct content terms from them, so a detail late in a long prompt may be ignored. Strict search uses only the first 200 characters; semantic search receives the whole prompt.
+- The prompt is split on whitespace, so results for languages written without spaces are not guaranteed.
+- When the returned pages cite line ranges and `--include-sources` was not used, `suggestedActions` names `--include-sources` (MCP: `includeSources`). Source windows stay opt-in.
 
 ### `--include-sources`
 

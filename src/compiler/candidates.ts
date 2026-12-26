@@ -17,6 +17,7 @@
  * RE-EXPORTED below so existing importers of `candidates.ts` are unchanged.
  */
 
+import { replacementLeavesUnresolvedEdit } from "./candidate-unresolved-edit.js";
 import {
   assertCandidateSlug,
   assertWritableCandidateId,
@@ -61,6 +62,7 @@ import {
   type CandidatePublicationStore,
   type FreshCandidateWriteOptions,
 } from "./candidate-publication.js";
+import { recordTime } from "../utils/record-time.js";
 
 // Re-export the read/list/sanitize half and shared path symbols so every
 // existing importer of `candidates.ts` keeps working without churn.
@@ -141,6 +143,8 @@ export interface CandidateDraft {
    * with {@link expectedTargetHash}.
    */
   expectTargetAbsent?: boolean;
+  /** See {@link ReviewCandidate.unresolvedEdit}. */
+  unresolvedEdit?: true;
   /** Host-authored provenance for connector-fetched candidates. */
   connectorProvenance?: ConnectorProvenance;
   /** Confidence parsed from the generated page frontmatter, for display. */
@@ -226,7 +230,7 @@ export async function writeCandidateFrom(
   const [canonical, ...duplicates] = matches;
   if (canonical) {
     return replaceCanonicalCandidateFrom(reads, draft, canonical.custodyReceipt,
-      duplicates, options);
+      duplicates, options, matches.map((entry) => entry.candidate));
   }
   return publishNewCandidate(candidatePublicationStoreFrom(reads), draft, generatedId, options);
 }
@@ -280,13 +284,16 @@ async function replaceCanonicalCandidateFrom(
   receipt: CandidateCustodyReceipt,
   duplicates: readonly CandidateFileEntry[],
   options: CandidateWriteOptions,
+  replaced: readonly ReviewCandidate[],
 ): Promise<ReviewCandidate> {
   assertWritableCandidateId(receipt.fileId);
   await options.beforePublishForTest?.(receipt.fileId, 0);
   if (await observeCandidateCustodyFrom(reads, receipt, "public") !== "restored") {
     throw new CandidateCustodyUnavailableError();
   }
-  const publication = candidatePublication(draft, receipt.fileId);
+  // An edit made stale or marked in a replaced record stays unresolved in its replacement, whoever wrote it.
+  const marked = replacementLeavesUnresolvedEdit(replaced, draft) ? { ...draft, unresolvedEdit: true as const } : draft;
+  const publication = candidatePublication(marked, receipt.fileId);
   await reads.replaceLeaf(await reads.leafPath(receipt.fileId, "pending"), publication.serialized);
   await deleteEntriesFrom(reads, duplicates, options);
   return publication.candidate;
@@ -315,7 +322,7 @@ export function buildCandidate(draft: CandidateDraft, id: string): ReviewCandida
     summary: draft.summary,
     sources: draft.sources,
     body: draft.body,
-    generatedAt: new Date().toISOString(),
+    generatedAt: recordTime(),
     reviewMode: draft.reviewMode ?? "forced",
     heldReasons: draft.heldReasons ?? DEFAULT_HELD_REASONS,
   };
@@ -335,6 +342,7 @@ function copyCandidateOptionalFields(candidate: ReviewCandidate, draft: Candidat
   setCandidateField(candidate, "okfPath", draft.okfPath, Boolean(draft.okfPath));
   setCandidateField(candidate, "expectedTargetHash", draft.expectedTargetHash, Boolean(draft.expectedTargetHash));
   setCandidateField(candidate, "expectTargetAbsent", draft.expectTargetAbsent, draft.expectTargetAbsent === true);
+  setCandidateField(candidate, "unresolvedEdit", draft.unresolvedEdit, draft.unresolvedEdit === true);
   setCandidateField(candidate, "candidateKind", draft.candidateKind, draft.candidateKind !== undefined);
   setCandidateField(candidate, "citationManifest", draft.citationManifest, draft.citationManifest !== undefined);
   setCandidateField(candidate, "connectorProvenance", draft.connectorProvenance, draft.connectorProvenance !== undefined);

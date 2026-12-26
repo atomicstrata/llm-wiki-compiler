@@ -10,6 +10,7 @@ import { hashChunkText, splitIntoChunks } from "./retrieval.js";
 import { type ChunkEmbeddingEntry } from "./embeddings-store.js";
 import type { PageRecord } from "../pages/read.js";
 import { embedWorkItems, makeCountingProvider } from "./embeddings-batch.js";
+import { recordTime } from "./record-time.js";
 
 /** One output position: a reused entry, or a pending one awaiting a fresh vector. */
 type ChunkSlot =
@@ -39,7 +40,7 @@ export async function refreshChunkEmbeddings(
 ): Promise<{ chunks: ChunkEmbeddingEntry[]; embedded: number; requests: number }> {
   const liveSlugs = new Set(records.map((r) => r.slug));
   const existingByKey = indexChunksByKey(existing.filter((c) => liveSlugs.has(c.slug)));
-  const now = new Date().toISOString();
+  const now = recordTime();
 
   const slots: ChunkSlot[] = [];
   const work: ChunkWorkItem[] = [];

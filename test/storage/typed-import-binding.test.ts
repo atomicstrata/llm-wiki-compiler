@@ -16,6 +16,7 @@
  * import and trust suites show those.
  */
 
+import * as precondition from "../../src/review/target-precondition.js";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as candidates from "../../src/compiler/candidates.js";
 import { applyTypedDocs, applyTypedDocsWith, type TypedImportSteps } from "../../src/import/profile-import.js";
@@ -90,6 +91,7 @@ describe("the typed import leg as a root-free body", () => {
 
 describe("the root form", () => {
   it("Z1 hands each incumbent the root and the body's exact arguments", async () => {
+    vi.spyOn(precondition, "withObservedTarget").mockImplementation(async (_root, draft) => ({ ...draft, expectTargetAbsent: true }));
     const stage = vi.spyOn(staging, "stageEntityPage").mockResolvedValue({ id: "cand-a" } as never);
     const write = vi.spyOn(candidates, "writeCandidate").mockResolvedValue({} as never);
     const read = vi.spyOn(candidates, "readCandidate").mockResolvedValue({ id: "cand-a" } as never);

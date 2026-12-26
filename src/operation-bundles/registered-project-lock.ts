@@ -59,10 +59,13 @@
  * lock are its mechanisms. The root form passes the local gate.
  */
 
-import { mkdir } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
+import path from "node:path";
 import { hasPortableDirectory } from "../portable/host/pending-gate.js";
 import { downgradeIntentMayExist } from "../scale/downgrade-admission.js";
 import { hasScaleRecord, indexedStoresMayExist } from "../scale/record.js";
+import { keepOriginal, type OriginalFile } from "../sources/originals.js";
+import { SOURCES_DIR } from "../utils/constants.js";
 import { acquireLockBlocking, LockBusyError, releaseLock } from "../utils/lock.js";
 import type { saveSource } from "../utils/source-writer.js";
 import { saveSourceRouted } from "../catalog/routes.js";
@@ -198,9 +201,20 @@ export async function withCooperativeWriterLock<T>(root: string, operation: Coop
  * Save an ingested source under the project lock (the gated lock once the
  * project is registered). Every ingest entry point calls this instead of the
  * bare writer.
+ *
+ * With `original`, its copy is kept under the same lock BEFORE the source that
+ * names it is written, so a saved source never names a copy that is not there.
+ * An unchanged source writes nothing, but a missing copy is still put back.
  */
 export function saveSourceUnderProjectGate(
-  root: string, title: string, document: string, source: string,
+  root: string, title: string, document: string, source: string, original?: OriginalFile,
 ): ReturnType<typeof saveSource> {
-  return withCooperativeWriterLock(root, "source save", () => saveSourceRouted(root, title, document, source));
+  return withCooperativeWriterLock(root, "source save", async () => {
+    if (!original) return saveSourceRouted(root, title, document, source);
+    const canonicalRoot = await realpath(root);
+    const keep = (id: string) => keepOriginal(canonicalRoot, id.split(path.sep).join("/"), original);
+    const saved = await saveSourceRouted(root, title, document, source, keep);
+    if (saved.writeStatus === "unchanged") await keep(path.relative(path.join(canonicalRoot, SOURCES_DIR), saved.path));
+    return saved;
+  });
 }

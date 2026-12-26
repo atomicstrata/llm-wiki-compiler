@@ -27,7 +27,7 @@ import type { ReviewBatchItem, ReviewBatchCandidateResult } from "./review-batch
 import { candidatePageNamespace } from "./review-finalize.js";
 import { rejectBatchRelationGates } from "./review-batch-gates.js";
 import { rejectSourceSnapshotConflicts } from "./review-batch-sources.js";
-import { targetUnchangedSincePropose } from "./review-target-precondition.js";
+import { targetUnchangedSincePropose } from "../review/target-precondition.js";
 import { genericPublicationRefusal, isValidatedAnswer } from "./review-publication.js";
 
 /** One candidate and its validated mutations, linked to its output entry. */

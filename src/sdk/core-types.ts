@@ -17,6 +17,7 @@ export type * from "./catalog-facade.js";
 
 import type { CompileResult, IngestResult, QueryResult } from "../utils/types.js";
 import type { ReportPageV1 } from "../compiler/batch/report.js";
+import type { CompileDryRunPlanV1 } from "../compiler/dry-run-plan.js";
 import type { IngestTextInput } from "../commands/ingest.js";
 import type { LintSummary } from "../linter/types.js";
 import type { TieredLintReportV1 } from "../linter/tiers.js";
@@ -27,7 +28,8 @@ import type { Page, PageRef, ListPagesOptions, ListPagesResult } from "../pages/
 import type { PageRecord } from "../pages/read.js";
 import type { SelectedPageRef, SearchWarning } from "../search/retrieval.js";
 import type { JsonExportDocument, ExportJsonOptions } from "../export/json-export.js";
-import type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
+import type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
+import type { AttestPageSourcesInput, AttestPageSourcesResult } from "../sources/attest.js";
 import type { OkfExportReport } from "../export/okf/run.js";
 import type { OkfImportReport } from "../import/run.js";
 import type { SdkStageEntityPageInput } from "../trust/staging.js";
@@ -284,7 +286,34 @@ export interface SdkCompileOptions {
   batchSize?: number;
   /** Segmented projects only: supersede the active batch run and start over from the current inputs. */
   restart?: boolean;
+  /**
+   * Explicit per-source concept budget, an integer from 1 to 20. The
+   * extraction prompt and tool schema state it, and an extraction answer over
+   * it fails before page generation instead of being trimmed. Omitted keeps
+   * the default request; changing or clearing it recompiles affected pages.
+   * Equivalent to [`compile --max-concepts`](/cli/compile).
+   */
+  maxConceptsPerSource?: number;
+  /**
+   * Extract these sources again (source-relative ids, e.g. `notes/a.md`) even
+   * when unchanged, never from their old extraction. ADDITIVE, not a filter:
+   * every other new, changed or deleted source is still compiled. Refused
+   * (unknown, escaping, linked, excluded or unreadable ids) before the
+   * provider check and before any effect.
+   */
+  rebuildSources?: readonly string[];
+  /**
+   * The time to record in this compile's pages, index, state and embeddings,
+   * instead of the current time, in the form `Date.prototype.toISOString`
+   * writes. Pages and the index are shown to the model, so with a fixed time a
+   * second attempt from the same files sends the same requests, given the same
+   * answers. Any other form rejects before any effect. `log.md` keeps the real time.
+   */
+  compiledAt?: string;
 }
+
+/** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
+export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency">;
 
 /** Options for `getContextPack`. Maps onto the subset of BuildContextPackOptions needed externally. */
 export interface ContextPackOptions {
@@ -332,7 +361,11 @@ export interface WikiCore {
    * `compile`. Untrusted or adversarially crafted content in sources is therefore a
    * prompt-injection vector into page generation.
    */
-  ingest(input: { source: string; allowedPrivateOrigins?: readonly string[] }): Promise<IngestResult>;
+  ingest(input: {
+    source: string; allowedPrivateOrigins?: readonly string[];
+    /** See {@link IngestTextInput.ingestedAt}. */
+    ingestedAt?: string;
+  }): Promise<IngestResult>;
   /**
    * Ingest raw text as a new source document. Requires no LLM credentials.
    *
@@ -361,6 +394,15 @@ export interface WikiCore {
    * with the returned `cursor`.
    */
   compileReport(runId: string, options?: { cursor?: string }): Promise<ReportPageV1>;
+  /**
+   * The next compile's plan (selected sources, affected owners, ownership
+   * pages, estimates and their basis, verdict) with NO model call, NO provider
+   * credential and no page, state, candidate or run-store write. Needs no
+   * credentials. A segmented project's plan registers only the standard
+   * transient indexed-reader lease, held until this process exits. Passing
+   * `batchSize` or `restart` refuses.
+   */
+  compileDryRun(options?: SdkCompileDryRunOptions): Promise<CompileDryRunPlanV1>;
   /**
    * Pick and hydrate the most relevant pages for a question. Requires LLM credentials.
    *
@@ -404,10 +446,26 @@ export interface WikiCore {
   listSources(options?: ListSourcesOptions): Promise<ListSourcesResult>;
   /** Fetch a single source record by its basename id (e.g. "note.md"); returns null if absent. Always includes body. No LLM required. */
   getSource(id: string): Promise<SourceRecord | null>;
+  /**
+   * Fetch the file a source was converted from, with that source, when it was
+   * ingested with `--keep-original`; returns null if absent or none was kept.
+   * Rejects when the kept copy is missing or has changed. No LLM required.
+   */
+  getSourceOriginal(id: string): Promise<SourceOriginal | null>;
   /** Delete the source file for the given id (the id is the `IngestResult.filename`, e.g. "note.md").
    *  Returns true if deleted, false if not found. The compiled page in `wiki/` is NOT removed
    *  immediately — reconciliation happens on the next `compile()`. No LLM required. */
   deleteSource(id: string): Promise<boolean>;
+  /**
+   * Record a caller's attestation that an AUTHORED default-profile concept page
+   * was written from exact source versions, so `status()`, `exportJson()` and the
+   * refresh plan report it stale when one of those sources changes. The caller
+   * supplies the page hash and each source hash it used; a missing or mismatched
+   * reference throws `AttestationRefusedError` and writes nothing. Attesting the
+   * same page again replaces its dependency set. This is a declaration, not model
+   * extraction and not a certification. No LLM required.
+   */
+  attestPageSources(input: AttestPageSourcesInput): Promise<AttestPageSourcesResult>;
   /**
    * Collect a read-only status snapshot of the wiki. No LLM required.
    *

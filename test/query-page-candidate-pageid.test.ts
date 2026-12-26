@@ -15,6 +15,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "bun:test";
 import path from "path";
+import { QUERY_PAGE_LIMIT } from "../src/utils/constants.js";
 import { writePage } from "./fixtures/write-page.js";
 import { mockQueryVector, pageEntryOf, seedTypedProject, writePageStore } from "./fixtures/typed-grounding.js";
 
@@ -92,5 +93,20 @@ describe("query page-level candidate selection — keyed by pageId (Finding 2)",
     const result = await generateAnswer(root, "scaling?");
     expect(result.pageIds).toEqual([]);
     expect(result.answer).toBe("");
+  });
+
+  // Providers may return more ids than the tool schema's `maxItems` allows (#353).
+  it.each([true, false])("loads at most QUERY_PAGE_LIMIT known pages, each once (page embeddings: %p)", async (embedded) => {
+    const root = await buildProject();
+    const slugs = Array.from({ length: QUERY_PAGE_LIMIT + 3 }, (_, i) => `page-${i}`);
+    for (const slug of slugs) {
+      await writePage(path.join(root, "wiki/concepts"), slug, { title: slug, summary: "s" }, `${slug} body.`);
+    }
+    const ids = slugs.map((slug) => `concepts/${slug}`);
+    await writePageStore(root, embedded ? ids.map((id, i) => pageEntryOf(id, slugs[i], "s", [1, 0])) : []);
+    selectTokens = ["concepts/nope", ids[0], ...ids];
+
+    const result = await generateAnswer(root, "anything");
+    expect(result.pageIds).toEqual(ids.slice(0, QUERY_PAGE_LIMIT));
   });
 });

@@ -46,6 +46,7 @@
               "cli/ingest",
               "cli/compile",
               "cli/rm",
+              "cli/attest",
               "cli/query",
               "cli/view",
               "cli/status",

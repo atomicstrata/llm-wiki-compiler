@@ -20,9 +20,12 @@ import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings 
 import { normalizeCitationsInBody } from "./citation-normalize.js";
 import { pagesFromLinkTargets } from "./link-targets.js";
 import { canonicalizeWikilinksByFilename } from "../wiki/canonicalize-wikilinks.js";
+import { sha256Text } from "../connectors/hash.js";
+import type { TargetPrecondition } from "../review/target-precondition.js";
 import * as output from "../utils/output.js";
 import type { SchemaConfig } from "../schema/index.js";
 import type { ExtractedConcept } from "../utils/types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /** Maximum number of existing concept pages to include as cross-reference context. */
 export const RELATED_PAGE_CONTEXT_LIMIT = 5;
@@ -37,24 +40,38 @@ interface RenderableConcept {
   linkTargets?: readonly string[];
 }
 
+/** A rendered page and the live-page observation it was rendered from. */
+export interface RenderedPage {
+  content: string;
+  /** Taken from the SAME snapshot the model prompt used, before the model call; never a later read. */
+  target: TargetPrecondition;
+}
+
 /**
- * Render a wiki page (frontmatter + body) for a merged concept by calling
- * the LLM with cross-referencing context from existing concept pages.
- * @param project - The project, as its access seam or a local root directory.
- * @param entry - The merged concept to render.
- * @param schema - Resolved schema config, used to stamp `kind` on frontmatter.
- * @returns Full markdown content (frontmatter + body, trailing newline).
+ * Bind to the snapshot the prompt used. A non-empty snapshot is the page's exact text. An
+ * empty snapshot is ambiguous (absent, a genuinely empty file, or a dropped read), so the
+ * concept listing taken once, before the model call, decides: a listed name pins the empty text (an
+ * escaping or unreadable page then differs at approval and is refused), an unlisted one pins absence.
  */
-export async function renderMergedPageContent(
+function observeTarget(slug: string, snapshot: string, listing: readonly string[]): TargetPrecondition {
+  if (snapshot !== "") return { expectedTargetHash: sha256Text(snapshot) };
+  const listed = listing.includes(`${slug}.md`);
+  return listed ? { expectedTargetHash: sha256Text("") } : { expectTargetAbsent: true };
+}
+
+/** Render a page and report the live-page observation behind it. See {@link renderMergedPageContent}. */
+export async function renderMergedPage(
   project: CompileProject,
   entry: RenderableConcept,
   schema: SchemaConfig,
-): Promise<string> {
+): Promise<RenderedPage> {
   const access = asCompileAccess(project);
   const existingPage = await access.readConceptPage(
     entry.slug, false /* new page — absence is normal */,
   );
-  const relatedPages = await loadRelatedPages(access, entry.slug);
+  const listing = await access.listConceptPageFiles();
+  const target = observeTarget(entry.slug, existingPage, listing);
+  const relatedPages = await loadRelatedPages(access, entry.slug, listing);
 
   const system = buildPagePrompt(
     entry.concept.concept,
@@ -81,7 +98,23 @@ export async function renderMergedPageContent(
 
   const frontmatter = buildMergedFrontmatter(entry, existingPage, schema);
   reportContradictionWarnings(entry.concept.concept, entry.concept);
-  return `${frontmatter}\n\n${pageBody}\n`;
+  return { content: `${frontmatter}\n\n${pageBody}\n`, target };
+}
+
+/**
+ * Render a wiki page (frontmatter + body) for a merged concept by calling
+ * the LLM with cross-referencing context from existing concept pages.
+ * @param project - The project, as its access seam or a local root directory.
+ * @param entry - The merged concept to render.
+ * @param schema - Resolved schema config, used to stamp `kind` on frontmatter.
+ * @returns Full markdown content (frontmatter + body, trailing newline).
+ */
+export async function renderMergedPageContent(
+  project: CompileProject,
+  entry: RenderableConcept,
+  schema: SchemaConfig,
+): Promise<string> {
+  return (await renderMergedPage(project, entry, schema)).content;
 }
 
 /**
@@ -112,7 +145,7 @@ function buildMergedFrontmatter(
   existingPage: string,
   schema: SchemaConfig,
 ): string {
-  const now = new Date().toISOString();
+  const now = recordTime();
   const existing = existingPage ? parseFrontmatter(existingPage) : null;
   const createdAt = (existing?.meta.createdAt && typeof existing.meta.createdAt === "string")
     ? existing.meta.createdAt
@@ -139,11 +172,10 @@ function buildMergedFrontmatter(
  * the generation prompt.
  * @param access - The project's access seam.
  * @param excludeSlug - Slug of the current page to exclude.
+ * @param files - The concept listing already taken for this render (one enumeration serves target and context).
  * @returns Concatenated related page contents (empty when there are no concept pages).
  */
-async function loadRelatedPages(access: CompileAccess, excludeSlug: string): Promise<string> {
-  const files = await access.listConceptPageFiles();
-
+async function loadRelatedPages(access: CompileAccess, excludeSlug: string, files: readonly string[]): Promise<string> {
   const related = files
     .filter((f) => f.endsWith(".md") && f !== `${excludeSlug}.md`)
     .slice(0, RELATED_PAGE_CONTEXT_LIMIT);
