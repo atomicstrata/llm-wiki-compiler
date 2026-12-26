@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compile
 
+- Let an SDK host set the times that are recorded, so that a second attempt from the same files sends the model the same requests: `ingestedAt` on `ingest` and `ingestText`, and `compiledAt` on `compile` and `runCompilerOperation`. A time in any other form than `Date.toISOString()` writes is refused. The new `SDK_FEATURES` export says whether a version supports an option. Without these options nothing changes.
 - Add `llmwiki compile --dry-run` and SDK `compileDryRun()`: the next compile's plan as JSON with no model call, no credentials and no page, state, candidate or run-store write.
 - Add `llmwiki compile --rebuild-source <ids...>` and SDK `rebuildSources`: extract named unchanged sources again without a stored snapshot. The request is additive and is bound to a batch run's identity.
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.

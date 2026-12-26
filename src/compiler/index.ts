@@ -73,6 +73,7 @@ import type {
   SourceChange,
   SourceState,
 } from "../utils/types.js";
+import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { reconcileCatalogIfIndexed } from "../catalog/routes.js";
 import type { BatchRunOptions } from "./batch/contracts.js";
@@ -163,6 +164,14 @@ export async function compileAndReport(
   root: string,
   options: CompileOptions & BatchRunOptions = {},
 ): Promise<CompileResult> {
+  // Copied before the first wait, so the time that is recorded and the one a batch run is bound to are the same.
+  const called = { ...options };
+  // An invalid time refuses here, before any effect; one compile records one given time throughout.
+  return withCompileTime(called.compiledAt, () => compileChecked(root, called));
+}
+
+/** {@link compileAndReport} inside its recorded time. */
+async function compileChecked(root: string, options: CompileOptions & BatchRunOptions): Promise<CompileResult> {
   // An invalid concept budget refuses before any lock, page, state or run effect.
   assertConceptBudget(options.maxConceptsPerSource);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
@@ -318,7 +327,7 @@ async function persistSourceStateFiltered(
   const entry: SourceState = {
     hash,
     concepts: concepts.map((c) => slugify(c.concept)).filter((s) => liveSlugs.has(s)),
-    compiledAt: new Date().toISOString(),
+    compiledAt: recordTime(),
   };
   draft.setSource(sourceFile, entry);
 }

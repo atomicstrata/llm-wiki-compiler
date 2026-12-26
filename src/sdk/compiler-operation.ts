@@ -41,6 +41,7 @@ function validEmbeddingIdentity(embedding: CompilerOperationModels["embedding"],
 async function runCompile(scope: CompilerModelScope, root: string, request: CompileRequest): Promise<CompileResult> {
   const result = await compileAndReport(root, {
     embeddings: true, systemPolicy: request.systemPolicy, concurrency: request.concurrency,
+    compiledAt: request.compiledAt,
   });
   scope.check();
   if (result.mode === "batch" || result.errors.length || result.candidates?.length

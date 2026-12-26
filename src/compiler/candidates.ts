@@ -62,6 +62,7 @@ import {
   type CandidatePublicationStore,
   type FreshCandidateWriteOptions,
 } from "./candidate-publication.js";
+import { recordTime } from "../utils/record-time.js";
 
 // Re-export the read/list/sanitize half and shared path symbols so every
 // existing importer of `candidates.ts` keeps working without churn.
@@ -321,7 +322,7 @@ export function buildCandidate(draft: CandidateDraft, id: string): ReviewCandida
     summary: draft.summary,
     sources: draft.sources,
     body: draft.body,
-    generatedAt: new Date().toISOString(),
+    generatedAt: recordTime(),
     reviewMode: draft.reviewMode ?? "forced",
     heldReasons: draft.heldReasons ?? DEFAULT_HELD_REASONS,
   };
