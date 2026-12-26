@@ -2,14 +2,20 @@
  * @file test/batch/rebuild-saved-text.test.ts
  * @description What a remaining source's saved extraction says may have been
  * learned from the removed source, because extraction sees the wiki index. So
- * after a removal none of that text may reach a rebuilt page, the index, the
- * project state or a later prompt, in the classic and the batch compile alike.
+ * after a removal none of that text may stay on a page of a source that shared
+ * one with the removed source, in the index, in the project state or in a later
+ * prompt, in the classic and the batch compile alike.
  */
 
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
+import { generateAnswer } from "../../src/commands/query.js";
+import { BatchRun } from "../../src/compiler/batch/run-store.js";
+import { listCandidates } from "../../src/compiler/candidates.js";
 import { parseFrontmatter } from "../../src/utils/markdown.js";
+import { readState, writeState } from "../../src/utils/state.js";
+import { DeterministicProvider, withProvider } from "../helpers/deterministic-provider.js";
 import { EMBEDDINGS_OFF, compileUnderTestProvider, makeTwin, sourceNaming, stubDeterministicProvider, TWIN_CASE_TIMEOUT_MS, useTwinFixture, type Twin } from "./helpers.js";
 
 /** A claim only `alpha.md` makes. */
@@ -32,16 +38,53 @@ async function compile(root: string, repeating = false): Promise<string[]> {
   return extractions;
 }
 
-const shared = (root: string) => readFile(path.join(root, "wiki/concepts/shared-idea.md"), "utf8");
+const page = (root: string, slug: string) => readFile(path.join(root, `wiki/concepts/${slug}.md`), "utf8");
+const shared = (root: string) => page(root, "shared-idea");
+
+/** The wiki files, and the compile state as it reads now, that hold Alpha's claim. */
+async function placesWithClaim(root: string): Promise<string[]> {
+  const entries = await readdir(path.join(root, "wiki"), { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  const texts = await Promise.all([...files.map((file) => readFile(file, "utf8")), readState(root).then((state) => JSON.stringify(state))]);
+  return [...files.map((file) => path.relative(root, file)), "state"].filter((_, at) => texts[at]!.includes(SENTINEL));
+}
+
+/** Everything a question that selects Beta's own page sends to the model. */
+async function questionPrompts(root: string): Promise<string> {
+  const sent: string[] = [];
+  const provider = new DeterministicProvider({
+    extract: (system) => { sent.push(system); return JSON.stringify({ pages: ["concepts/beta-only"], reasoning: "It fits." }); },
+    page: (system, messages) => { sent.push(system, JSON.stringify(messages)); return "An answer."; },
+  });
+  await withProvider(provider, () => generateAnswer(root, "What is beta only?"));
+  return sent.join("\n");
+}
 const indexLine = async (root: string) => (await readFile(path.join(root, "wiki/index.md"), "utf8")).split("\n").find((line) => line.includes("[[shared-idea|"));
+
+/** Interrupt the next compile after it wrote its pages and before it recorded that; returns once it failed. */
+async function interruptAfterPages(root: string, kind: "plain" | "segmented"): Promise<void> {
+  if (kind === "plain") {
+    const before = await readState(root);
+    await compile(root);
+    return writeState(root, before);
+  }
+  const checkpoint = BatchRun.prototype.checkpoint;
+  const failing = vi.spyOn(BatchRun.prototype, "checkpoint").mockImplementation(async function (this: BatchRun, patch) {
+    if (this.meta.phase === "generate" && patch?.phase === undefined) throw new Error("injected failure after the pages");
+    return checkpoint.call(this, patch);
+  });
+  await expect(compile(root)).rejects.toThrow("injected failure after the pages");
+  failing.mockRestore();
+}
 
 describe.each(["plain", "segmented"] as const)("after a removal, the %s compile", (kind) => {
   /** Alpha is compiled first, then Beta, whose saved extraction repeats Alpha's claim; then Alpha goes. */
-  async function removeAlpha(): Promise<string> {
+  async function removeAlpha(others: Readonly<Record<string, string>> = {}): Promise<string> {
     twin = await makeTwin({ "alpha.md": sourceNaming("Alpha", "Shared Idea", "Alpha Only") });
     const root = twin[kind];
     await compile(root);
     await writeFile(path.join(root, "sources/beta.md"), sourceNaming("Beta", "Shared Idea", "Beta Only"));
+    for (const [name, text] of Object.entries(others)) await writeFile(path.join(root, "sources", name), text);
     await compile(root, true);
     await unlink(path.join(root, "sources/alpha.md"));
     return root;
@@ -55,6 +98,75 @@ describe.each(["plain", "segmented"] as const)("after a removal, the %s compile"
     expect(meta).toMatchObject({ sources: ["beta.md"], confidence: 0.7, tags: ["beta-only"] });
     expect(body).toContain(meta.summary as string);
     expect(await indexLine(root)).toBe(`- **[[shared-idea|Shared Idea]]** — ${meta.summary as string}`);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("takes the saved text off the source's other pages, without a model call for them", async () => {
+    const root = await removeAlpha();
+    const before = await page(root, "beta-only");
+    const calls = stubDeterministicProvider();
+    const { pages } = await compileUnderTestProvider(root, EMBEDDINGS_OFF);
+    expect({ extractions: calls.extractions, generated: calls.pages }).toEqual({ extractions: [], generated: 1 });
+    if (kind === "plain") expect([...pages].sort()).toEqual(["beta-only", "shared-idea"]);
+    const [old, now] = [before, await page(root, "beta-only")].map(parseFrontmatter);
+    expect(now.body).toBe(old.body);
+    expect(now.meta).toEqual({ ...old.meta, summary: old.body.trim().split("\n")[0], tags: ["beta-only"], updatedAt: now.meta.updatedAt });
+    expect(await placesWithClaim(root)).toEqual([]);
+    const prompts = await questionPrompts(root);
+    expect(prompts).toContain(old.body.trim().split("\n")[0]!);
+    expect(prompts).not.toContain(SENTINEL);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("still reports the source's other pages when a compile is run again after an interruption", async () => {
+    const root = await removeAlpha();
+    await interruptAfterPages(root, kind);
+    expect(await page(root, "beta-only")).not.toContain(SENTINEL);
+    await writeFile(path.join(root, "log.md"), "");
+    await compile(root);
+    const log = await readFile(path.join(root, "log.md"), "utf8");
+    for (const slug of ["shared-idea", "beta-only"]) expect(log).toContain(`[[${slug}]]`);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("leaves those pages alone at the next removal", async () => {
+    const root = await removeAlpha({ "delta.md": sourceNaming("Delta", "Shared Idea") });
+    await compile(root);
+    const { mtimeMs } = await stat(path.join(root, "wiki/concepts/beta-only.md"));
+    const before = await page(root, "beta-only");
+    await unlink(path.join(root, "sources/delta.md"));
+    await compile(root);
+    expect(parseFrontmatter(await shared(root)).meta.sources).toEqual(["beta.md"]);
+    expect(await page(root, "beta-only")).toBe(before);
+    expect((await stat(path.join(root, "wiki/concepts/beta-only.md"))).mtimeMs).toBe(mtimeMs);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("keeps a tag that any of the page's sources supports", async () => {
+    const root = await removeAlpha({ "delta.md": sourceNaming("Delta", "Beta Only") });
+    const file = path.join(root, "wiki/concepts/beta-only.md");
+    await writeFile(file, (await page(root, "beta-only")).replace(/^tags:$/m, "tags:\n  - beta"));
+    await compile(root);
+    expect(parseFrontmatter(await page(root, "beta-only")).meta).toMatchObject({ sources: ["beta.md", "delta.md"], tags: ["beta", "beta-only"] });
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  // A batch compile refuses to run under a review policy.
+  it.skipIf(kind === "segmented")("holds a page with new metadata when a review policy holds pages", async () => {
+    const root = await removeAlpha();
+    const before = await page(root, "beta-only");
+    await writeFile(path.join(root, ".llmwiki/config.json"), JSON.stringify({ version: 1, review: { hold: ["all"] } }));
+    await compile(root);
+    expect(await page(root, "beta-only")).toBe(before);
+    const held = (await listCandidates(root)).find(({ slug }) => slug === "beta-only")!;
+    expect(parseFrontmatter(held.body).body).toBe(parseFrontmatter(before).body);
+    expect(held.sources).toEqual(["beta.md"]);
+    expect(JSON.stringify(held)).not.toContain(SENTINEL);
+    expect((await readState(root)).sources["beta.md"]!.concepts).toEqual(["shared-idea", "beta-only"]);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("writes a page again from its sources when another of them is extracted afresh", async () => {
+    const root = await removeAlpha({ "delta.md": `${sourceNaming("Delta", "Shared Idea", "Beta Only")}Contradicts: shared-idea\n` });
+    const calls = stubDeterministicProvider();
+    await compileUnderTestProvider(root, EMBEDDINGS_OFF);
+    expect(calls.extractions).toHaveLength(1);
+    expect(parseFrontmatter(await page(root, "beta-only")).meta).toMatchObject({ sources: ["beta.md", "delta.md"], summary: "Beta Only summary." });
+    expect(await placesWithClaim(root)).toEqual([]);
   }, TWIN_CASE_TIMEOUT_MS);
 
   it("does not bring the saved text back in a later compile", async () => {

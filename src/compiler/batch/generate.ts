@@ -10,7 +10,8 @@
  * `reconcileConceptMetadata`, every contribution names its source in
  * `sourceFiles` and adds its source text as a slice, and the incumbent
  * `buildBudgetedCombinedContent` budgets them. A reconciliation slug is a
- * clean rebuild. Each contribution's source is re-read (bounded) and must
+ * clean rebuild, and so is a page with a contribution that loses saved text in
+ * this run. Each contribution's source is re-read (bounded) and must
  * still hash to what was extracted. EVERY concept is generated once per run,
  * from all its contributions, however many batches its sources spanned.
  *
@@ -85,9 +86,10 @@ async function cleanRebuild(run: BatchRun, slug: string): Promise<boolean> {
 }
 
 /** The merged concept of `slug`: every contribution in incumbent order. */
-async function mergedConcept(run: BatchRun, slug: string, linkTargets: readonly string[]): Promise<MergedConcept> {
+async function mergedConcept(run: BatchRun, { slug, refresh }: PlannedPageV1, linkTargets: readonly string[]): Promise<MergedConcept> {
   let entry: MergedConcept | undefined;
   const slices: SourceSlice[] = [];
+  const supported: string[] = [];
   for await (const row of run.scan(contributionsPrefix(slug))) {
     const { seq, idx } = parseContributionKey(row.k);
     const extraction = (await run.get(seqKey("x:", seq))) as ExtractionRowV1;
@@ -98,15 +100,20 @@ async function mergedConcept(run: BatchRun, slug: string, linkTargets: readonly 
       entry.concept = reconcileConceptMetadata(entry.concept, concept);
       entry.sourceFiles.push(extraction.file);
     }
-    slices.push({ file: extraction.file, content: await contributionText(run, extraction) });
+    supported.push(...concept.tags ?? []);
+    // The old page may repeat the text this contributor loses.
+    if (extraction.cleaned) entry.rebuild = true;
+    if (!refresh) slices.push({ file: extraction.file, content: await contributionText(run, extraction) });
   }
   if (entry === undefined) throw new BatchCompileError("compile_batch_inputs_changed", `page ${slug.slice(0, 80)} lost its contributions`);
+  if (refresh) return { ...entry, refresh: supported };
   return { ...entry, combinedContent: buildBudgetedCombinedContent(entry.concept.concept, slices), linkTargets };
 }
 
-/** Generate one page and decide its outcome (the write itself is batched). */
-async function generateOne(context: GenerateContext, slug: string, linkTargets: readonly string[]): Promise<{ slug: string; entry: MergedConcept; outcome: MergedPageOutcome; existed: boolean }> {
-  const entry = await mergedConcept(context.run, slug, linkTargets);
+/** Generate one page, or replace its metadata, and decide its outcome (the write itself is batched). */
+async function generateOne(context: GenerateContext, page: PlannedPageV1, linkTargets: readonly string[]): Promise<{ slug: string; entry: MergedConcept; outcome: MergedPageOutcome; existed: boolean }> {
+  const { slug } = page;
+  const entry = await mergedConcept(context.run, page, linkTargets);
   const existed = existsSync(path.join(context.run.root, CONCEPTS_DIR, `${slug}.md`));
   return { slug, entry, outcome: await generateMergedPage(context.access, entry, context.schema, context.options, {}, context.policy), existed };
 }
@@ -147,7 +154,7 @@ async function recordOutcome(run: BatchRun, result: GeneratedResult, published: 
  * in-flight pages settle, before any intent, publication or checkpoint.
  */
 async function generateBatch(context: GenerateContext, pages: PlannedPageV1[], linkTargets: readonly string[]): Promise<void> {
-  const results = await runLimitedUntilFailure(pLimit(context.concurrency), pages, (page) => generateOne(context, page.slug, linkTargets));
+  const results = await runLimitedUntilFailure(pLimit(context.concurrency), pages, (page) => generateOne(context, page, linkTargets));
   const published = await publish(context.run, results);
   for (const result of results) await recordOutcome(context.run, result, published);
 }

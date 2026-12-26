@@ -10,6 +10,7 @@
  * results feed the page-generation phase in the orchestration spine.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
@@ -149,10 +150,10 @@ export async function extractForSource(
     ? reusableExtraction(reuse.state.sources[sourceFile], sourceContent) : undefined;
   if (cached) {
     output.status("~", output.dim(`Reusing extraction: ${sourceFile}`));
-    const result = { sourceFile, sourcePath, sourceContent, reused: true as const };
-    return reuse.rebuildsPages
-      ? { ...result, concepts: withoutSavedText(cached, sourceContent), cleaned: true }
-      : { ...result, concepts: cached };
+    const concepts = reuse.rebuildsPages ? withoutSavedText(cached, sourceContent) : cached;
+    // Nothing left to lose means an earlier run already cleaned the source's pages and committed that.
+    const cleaned = !isDeepStrictEqual(concepts, cached);
+    return { sourceFile, sourcePath, sourceContent, concepts, reused: true, ...(cleaned ? { cleaned } : {}) };
   }
   output.status("*", output.info(`Extracting: ${sourceFile}`));
   const lines = sourceContent.split("\n").length;

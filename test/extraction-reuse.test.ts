@@ -108,9 +108,10 @@ describe("unchanged extraction reuse", () => {
     expect(provider.toolCall).toHaveBeenCalledTimes(3);
   });
 
-  it("rebuilds only the shared page after a deletion, without extracting again", async () => {
+  it("rebuilds only the shared page after a deletion, without extracting again, and keeps the other page's text", async () => {
     const provider = await seed();
-    const beta = await readFile(path.join(ctx.dir, "wiki/concepts/beta.md"), "utf8");
+    const betaPage = async () => parseFrontmatter(await readFile(path.join(ctx.dir, "wiki/concepts/beta.md"), "utf8"));
+    const { body } = await betaPage();
     await rm(path.join(ctx.dir, "sources/alpha.md"));
     expect((await compileAndReport(ctx.dir)).errors).toEqual([]);
     expect(provider.toolCall).toHaveBeenCalledTimes(0);
@@ -118,7 +119,9 @@ describe("unchanged extraction reuse", () => {
     expect(provider.complete.mock.calls[0][0]).not.toContain("Alpha evidence");
     const shared = parseFrontmatter(await readFile(path.join(ctx.dir, "wiki/concepts/shared.md"), "utf8"));
     expect(shared.meta.sources).toEqual(["beta.md"]);
-    expect(await readFile(path.join(ctx.dir, "wiki/concepts/beta.md"), "utf8")).toBe(beta);
+    const beta = await betaPage();
+    expect(beta.body).toBe(body);
+    expect(beta.meta.summary).toBe("Supported content about the Shared subject.");
   });
 
   it("tries a shared page again, still without extraction, when its rebuild failed", async () => {
