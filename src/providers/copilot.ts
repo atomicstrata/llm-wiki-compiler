@@ -11,11 +11,11 @@
  * (query with chunked retrieval), use the openai provider with OPENAI_API_KEY.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { COPILOT_BASE_URL } from "../utils/constants.js";
 
 /** GitHub Copilot-backed LLM provider using the OpenAI-compatible endpoint. */
-export class CopilotProvider extends OpenAIProvider {
+export class CopilotProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: COPILOT_BASE_URL, apiKey });
   }
