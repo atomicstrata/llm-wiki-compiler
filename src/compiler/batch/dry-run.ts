@@ -38,6 +38,7 @@ import { openConfinedLeaf } from "../../utils/confined-read.js";
 import { SOURCES_DIR } from "../../utils/constants.js";
 import type { CompileOptions } from "../../utils/types.js";
 import { capped, finishPlan, journalVerdict, MAX_DRY_RUN_PLAN, zeroDryRunCounts, type CompileDryRunPlanV1, type DryRunCountsV1, type SelectedSourceV1 } from "../dry-run-plan.js";
+import { reusableInRebuild } from "../extraction-snapshot.js";
 import { promptModifiersChanged } from "../prompt-modifiers.js";
 import { BatchCompileError } from "./contracts.js";
 import { assertListingCurrent, classify, walkSources } from "./detect.js";
@@ -141,6 +142,14 @@ async function reconciliation(state: StateSnapshot, working: Working): Promise<S
   return slugs;
 }
 
+/** How many affected sources may use their saved extraction (the batch extraction's own rule). */
+async function reuseEligible(state: StateSnapshot, working: Working): Promise<number> {
+  if (state.meta.frozen === 0 && working.deleted.size === 0) return working.affected.size;
+  let eligible = 0;
+  for (const file of working.affected) if (reusableInRebuild(await state.source(file))) eligible += 1;
+  return eligible;
+}
+
 /** The pages the current (pre-extraction) ownership of the scheduled sources names, plus the reconciliation pages. */
 async function ownershipPages(state: StateSnapshot, working: Working, reconciled: ReadonlySet<string>): Promise<Set<string>> {
   const pages = new Set(reconciled);
@@ -199,7 +208,7 @@ export async function planSegmentedDryRun(root: string, options: CompileOptions)
   const reconciled = await reconciliation(state, working);
   const { counts } = working;
   Object.assign(counts, { direct: working.direct.size, affected: working.affected.size, toExtract: working.direct.size + working.affected.size, reconciliation: reconciled.size });
-  counts.reuseEligible = state.meta.frozen === 0 && counts.deleted === 0 ? counts.affected : 0;
+  counts.reuseEligible = await reuseEligible(state, working);
   return finishPlan({
     mode: "batch", access: SEGMENTED_ACCESS, rebuildSources,
     selected: rebuildSources.map((file) => ({ file, detected: working.selected.get(file) ?? "deleted" })),

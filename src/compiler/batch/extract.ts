@@ -28,6 +28,7 @@ import type { ExtractedConcept, SourceState, WikiState } from "../../utils/types
 import type { CompileAccess } from "../compile-access.js";
 import type { ExtractionResult } from "../deps.js";
 import { extractForSource, withoutAuthoredConcepts } from "../extraction-phase.js";
+import { reusableInRebuild } from "../extraction-snapshot.js";
 import { runLimitedUntilFailure } from "../limited-until-failure.js";
 import { BatchCompileError, contributionKey, keySeq, seqKey } from "./contracts.js";
 import { compiledDirectly, detectedOf, type ToExtractV1 } from "./closure.js";
@@ -66,8 +67,8 @@ export interface ExtractContext {
   readonly state: StateSnapshot;
   readonly access: CompileAccess;
   readonly concurrency: number;
-  /** Whether unchanged sources may reuse their committed extraction this run (the incumbent `reusableSourceFiles` gate). */
-  readonly reuseAllowed: boolean;
+  /** Whether this run removes or rebuilds pages, so only the saved extractions `reusableInRebuild` allows are used. */
+  readonly rebuildsPages: boolean;
 }
 
 /** A one-source state view for the incumbent extraction. */
@@ -75,11 +76,17 @@ function oneSource(state: StateSnapshot, file: string, entry: SourceState | unde
   return { version: state.meta.version, indexHash: state.meta.indexHash, sources: entry === undefined ? {} : { [file]: entry } };
 }
 
+/** Whether `file` may use its saved extraction (the incumbent `reusableSourceFiles` rule, review mode excluded). */
+async function mayReuse(context: ExtractContext, file: string, entry: SourceState | undefined): Promise<boolean> {
+  const detected = await detectedOf(context.run, file);
+  if (detected?.detected !== "unchanged" || detected.scoped !== "unchanged") return false;
+  return !context.rebuildsPages || reusableInRebuild(entry);
+}
+
 /** Extract one source through the incumbent body. */
 async function extractOne(context: ExtractContext, file: string): Promise<ExtractionResult> {
   const entry = await context.state.source(file);
-  const detected = await detectedOf(context.run, file);
-  const reusable = context.reuseAllowed && detected?.detected === "unchanged" && detected.scoped === "unchanged";
+  const reusable = await mayReuse(context, file, entry);
   const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []) });
   return withoutAttestedConcepts(context.run, result);
 }

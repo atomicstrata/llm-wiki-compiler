@@ -71,13 +71,32 @@ export function withExtractionSnapshot(entry: SourceState, result: ExtractionRes
   return { ...entry, extraction: snapshotExtraction(result.sourceContent, result.concepts) };
 }
 
-/** Leave reconciliation and explicit requests on the original fresh path. */
+/**
+ * Whether a run that removes or rebuilds pages may use this source's saved
+ * extraction: it is well formed and records no contradiction. A contradiction's
+ * reason may repeat what the removed source said, and which pages go is not
+ * settled before extraction ends, so any contradiction means extracting again.
+ */
+export function reusableInRebuild(entry: SourceState | undefined): boolean {
+  const parsed = snapshotSchema().safeParse(entry?.extraction);
+  return parsed.success && parsed.data.concepts.every((concept) => !concept.contradictedBy?.length);
+}
+
+/**
+ * The unchanged sources whose saved extraction this run may use. Reviewed runs
+ * and sources the run was asked to extract again use none; a run that removes
+ * or rebuilds pages uses those {@link reusableInRebuild} allows.
+ */
 export function reusableSourceFiles(
   state: WikiState, scoped: SourceChange[], detected: SourceChange[], review: boolean,
 ): Set<string> {
-  if (review || state.frozenSlugs?.length || detected.some((change) => change.status === "deleted")) return new Set();
+  if (review) return new Set();
   const requested = new Set(scoped.filter((change) => change.status !== "unchanged").map((change) => change.file));
-  return new Set(detected.filter((change) => change.status === "unchanged" && !requested.has(change.file)).map((change) => change.file));
+  const rebuildsPages = Boolean(state.frozenSlugs?.length) || detected.some((change) => change.status === "deleted");
+  return new Set(detected
+    .filter((change) => change.status === "unchanged" && !requested.has(change.file))
+    .filter((change) => !rebuildsPages || reusableInRebuild(state.sources[change.file]))
+    .map((change) => change.file));
 }
 
 /** Return validated metadata only when bytes, contract and live ownership match. */
