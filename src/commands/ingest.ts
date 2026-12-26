@@ -439,10 +439,12 @@ export async function ingestSource(root: string, source: string, privateOrigins:
 export async function ingestSourceWith(
   steps: IngestProjectSteps, source: string, privateOrigins: readonly string[] = [], options: IngestOptions = {},
 ): Promise<IngestResult> {
+  // Read once, before anything is awaited: the caller may change its object meanwhile.
+  const { keepOriginal, pdfReader, ingestedAt } = options;
+  assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
-  assertRecordTime("ingestedAt", options.ingestedAt);
-  const choices = { privateOrigins, pdfReader: options.pdfReader, ingestedAt: options.ingestedAt };
-  if (!options.keepOriginal) return convertAndSave(steps, source, source, choices);
+  const choices = { privateOrigins, pdfReader, ingestedAt };
+  if (!keepOriginal) return convertAndSave(steps, source, source, choices);
   return convertingKeptBytes(source, (file, original) => convertAndSave(steps, source, file, choices, original));
 }
 

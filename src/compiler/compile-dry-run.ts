@@ -109,9 +109,11 @@ function assertPlanOptions(options: CompileOptions & BatchRunOptions): void {
  * Planning runs quiet, so the caller's output is the plan alone.
  */
 export async function compileDryRun(root: string, options: CompileOptions & BatchRunOptions = {}): Promise<CompileDryRunPlanV1> {
-  assertPlanOptions(options);
-  assertRecordTime("compiledAt", options.compiledAt);
-  return withQuiet(() => planDryRun(root, options));
+  // Copied before the first wait: the plan is for the options that were checked, whatever the caller does with its object.
+  const called = { ...options };
+  assertPlanOptions(called);
+  assertRecordTime("compiledAt", called.compiledAt);
+  return withQuiet(() => planDryRun(root, called));
 }
 
 /** {@link compileDryRun}'s body, under quiet output. */

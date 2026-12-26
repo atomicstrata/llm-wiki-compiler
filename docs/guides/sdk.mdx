@@ -293,7 +293,7 @@ Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fie
 A source file records when it was ingested, and pages and the index record when they were written. The model sees all three, so by default two attempts at the same work can send different requests. A host that saves model answers and reuses them after an interruption can set both times:
 
 ```ts
-import { createWiki, SDK_FEATURES } from "llm-wiki-compiler";
+import { createWiki } from "llm-wiki-compiler";
 
 const wiki = createWiki({ root: "./my-wiki" });
 await wiki.ingestText({ title: "Notes", text, source: "notes", ingestedAt: "2026-01-31T09:30:00.000Z" });
@@ -305,7 +305,13 @@ await wiki.compile({ compiledAt: "2026-01-31T09:31:00.000Z" });
 - A source whose content has not changed keeps the time it already has, whatever time you pass.
 - An interrupted batch compile continues only with the same `compiledAt`. With another time, or none, it is refused with `compile_batch_inputs_changed`.
 - `log.md` always records the real time.
-- `SDK_FEATURES.ingestedAt` and `SDK_FEATURES.compiledAt` are `true` in versions that support these options. Versions without `SDK_FEATURES` ignore them.
+- The recorded times are whatever the host passes. Do not treat them as proof of when something happened.
+- `SDK_FEATURES.ingestedAt` and `SDK_FEATURES.compiledAt` are `true` in versions that support these options. Versions without `SDK_FEATURES` ignore them. A host that must also run with such a version should import the whole module, because importing a missing name by itself fails:
+
+```ts
+const sdk: Partial<typeof import("llm-wiki-compiler")> = await import("llm-wiki-compiler");
+const canSetTime = sdk.SDK_FEATURES?.compiledAt === true;
+```
 
 #### Batch compile
 

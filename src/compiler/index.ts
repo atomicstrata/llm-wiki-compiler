@@ -164,8 +164,10 @@ export async function compileAndReport(
   root: string,
   options: CompileOptions & BatchRunOptions = {},
 ): Promise<CompileResult> {
+  // Copied before the first wait, so the time that is recorded and the one a batch run is bound to are the same.
+  const called = { ...options };
   // An invalid time refuses here, before any effect; one compile records one given time throughout.
-  return withCompileTime(options.compiledAt, () => compileChecked(root, options));
+  return withCompileTime(called.compiledAt, () => compileChecked(root, called));
 }
 
 /** {@link compileAndReport} inside its recorded time. */

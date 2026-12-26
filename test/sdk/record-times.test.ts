@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ingestSource } from "../../src/commands/ingest.js";
+import { compileDelta } from "../../src/compiler/delta.js";
 import { createWiki, initWiki, runCompilerOperation, SDK_FEATURES, type CompilerOperationModels } from "../../src/index.js";
 
 const INGESTED = "2026-01-31T09:30:00.000Z";
@@ -135,6 +137,17 @@ describe("a given time", () => {
     const compiling = wiki.compile(options);
     delete options.compiledAt;
     await expect(compiling).rejects.toThrow("compiledAt must be a UTC time");
+  });
+
+  it("is also the one read when an internal entry point was called", async () => {
+    const root = path.join(folder, "internal");
+    await initWiki({ root });
+    const times: { compiledAt?: string; ingestedAt?: string } = { compiledAt: "yesterday", ingestedAt: "yesterday" };
+    const pending = Promise.allSettled([compileDelta(root, times), ingestSource(root, path.join(folder, "none.md"), [], times)]);
+    delete times.compiledAt;
+    delete times.ingestedAt;
+    const reasons = (await pending).map((result) => String(result.status === "rejected" && result.reason));
+    expect(reasons).toEqual([expect.stringContaining("compiledAt must be a UTC time"), expect.stringContaining("ingestedAt must be a UTC time")]);
   });
 
   it("is declared, so a host can check before it relies on it", () => {

@@ -19,7 +19,7 @@ let twin: Twin | undefined;
 useTwinFixture(() => twin);
 
 describe("compiledAt (batch)", () => {
-  it("is recorded throughout, and an interrupted run continues only with the same time", async () => {
+  it("is recorded throughout, and an interrupted run continues only with the time given when it is called", async () => {
     twin = await makeTwin({ "alpha.md": sourceNaming("Alpha", "Alpha Only"), "beta.md": sourceNaming("Beta", "Beta Only") });
     const root = twin.segmented;
     const given = { compiledAt: GIVEN, ...EMBEDDINGS_OFF };
@@ -31,7 +31,13 @@ describe("compiledAt (batch)", () => {
       expect((await dryRunWithoutModel(root, other)).verdict).toContain("compiledAt");
     }
     expect((await dryRunWithoutModel(root, given)).verdict).not.toContain("compiledAt");
-    expect(await compileUnderTestProvider(root, given)).toMatchObject({ mode: "batch", batch: { phase: "done" } });
+    const changing = { ...given };
+    const planning = dryRunWithoutModel(root, changing);
+    changing.compiledAt = OTHER;
+    expect((await planning).verdict).not.toContain("compiledAt");
+    const compiling = compileUnderTestProvider(root, Object.assign(changing, given));
+    changing.compiledAt = OTHER;
+    expect(await compiling).toMatchObject({ mode: "batch", batch: { phase: "done" } });
     for (const page of ["wiki/concepts/alpha-only.md", "wiki/concepts/beta-only.md", "wiki/index.md"]) {
       expect(await readFile(path.join(root, page), "utf8")).toContain(GIVEN);
     }
