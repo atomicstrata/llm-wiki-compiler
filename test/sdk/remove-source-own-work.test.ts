@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Wiki } from "../../src/index.js";
+import { listCandidates } from "../../src/compiler/candidate-read.js";
 import { writeCandidate } from "../../src/compiler/candidates.js";
 import { sha256Text } from "../../src/connectors/hash.js";
 import { JOURNAL_PRESTATE_MAX_BYTES } from "../../src/utils/constants.js";
@@ -51,6 +52,16 @@ describe("a person's own pages and drafts", () => {
   it("keeps and names an imported draft for a page that goes", async () => {
     const imported = await writeCandidate(root, { ...draft, slug: "shared", sources: ["beta.md"], reviewMode: "imported", expectedTargetHash: sha256Text(await text("wiki/concepts/shared.md")) });
     expect((await wiki.removeSource("gamma.md"))?.stillNaming.proposals).toEqual([imported.id]);
+    // The next compile puts the page it writes in the draft's place, and holds it for review.
+    await expect(compileCounting(root)).rejects.toThrow("compile_incomplete");
+    expect((await listCandidates(root)).map(({ slug, reviewMode, sources }) => ({ slug, reviewMode, sources }))).toEqual([{ slug: "shared", reviewMode: "policy", sources: ["alpha.md", "beta.md"] }]);
+    expect(await fileExists(root, "wiki/concepts/shared.md")).toBe(false);
+  });
+
+  it.each(["gamma", "never-written"])("keeps and names an imported draft for %s that lists only the source", async (slug) => {
+    const imported = await writeCandidate(root, { ...draft, slug, sources: ["gamma.md"], reviewMode: "imported" });
+    expect(await wiki.removeSource("gamma.md")).toMatchObject({ proposalsRemoved: [], stillNaming: { proposals: [imported.id] } });
+    expect((await listCandidates(root)).map(({ id }) => id)).toEqual([imported.id]);
   });
 });
 

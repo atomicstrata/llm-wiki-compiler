@@ -38,6 +38,36 @@ describe("which pages removeSource takes", () => {
     expect(await text("wiki/concepts/overview.md")).toBe(page);
   });
 
+  it("takes a seed page the schema has since tied to other pages", async () => {
+    await seeds(["Overview", "gamma"]);
+    await compileCounting(root);
+    await seeds(["Overview", "alpha"]);
+    expect((await wiki.removeSource("gamma.md"))?.pagesToRebuild.sort()).toEqual(["concepts/overview", "concepts/shared"]);
+    expect(await fileExists(root, "wiki/concepts/overview.md")).toBe(false);
+  });
+
+  it("keeps another source's proposal for a page that is not there yet, though a seed page has its name", async () => {
+    await seeds(["Delta", "alpha"]);
+    const proposal = await writeCandidate(root, { title: "Delta", slug: "delta", summary: "s", body: "---\ntitle: Delta\nsummary: s\n---\n\nText.\n", sources: ["beta.md"] });
+    expect(await wiki.removeSource("gamma.md")).toMatchObject({ proposalsRemoved: [], stillNaming: { proposals: [] } });
+    expect((await listCandidates(root)).map(({ id }) => id)).toEqual([proposal.id]);
+  });
+
+  it("lists a page of the source as one to write again when it is a seed page too", async () => {
+    await seeds(["Gamma", "alpha"]);
+    expect(await wiki.removeSource("gamma.md")).toMatchObject({ pagesRemoved: [], pagesToRebuild: ["concepts/shared", "concepts/gamma"] });
+    await compileCounting(root);
+    expect(await fileExists(root, "wiki/concepts/gamma.md")).toBe(true);
+  });
+
+  it("keeps the seed pages when the source has no pages yet", async () => {
+    await seeds(["Overview", "gamma"]);
+    await compileCounting(root);
+    await wiki.ingestText({ title: "Delta", text: "Delta evidence. ".repeat(9) });
+    expect(await wiki.removeSource("delta.md")).toMatchObject({ sourceDeleted: true, pagesToRebuild: [] });
+    expect(await fileExists(root, "wiki/concepts/overview.md")).toBe(true);
+  });
+
   it("takes seed pages written from seed pages", async () => {
     await seeds(["Digest", "overview"], ["Overview", "gamma"]);
     await compile();

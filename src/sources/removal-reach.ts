@@ -8,7 +8,9 @@
  *   them: an orphaned page, one whose first compile was interrupted, or one
  *   that was due for a rewrite without this source and has not had it.
  * - A SEED page is written from other pages, seed pages included, and names no
- *   source. It goes when a page it is written from goes; compiles write it again.
+ *   source. Nothing records which pages those were, and the schema may have
+ *   changed since. So every seed page goes with a source that has pages; the
+ *   next compile writes them all again, as every compile does.
  * - A page a person attested as their own never goes. Neither does anything
  *   else that names the source, such as a saved answer or a typed page: it is
  *   reported, because nothing would write it again.
@@ -40,7 +42,7 @@ export interface PagesReached {
   readonly removed: string[];
   /** Another source owns them too, so they have to be written again. */
   readonly shared: string[];
-  /** Seed pages no source owns; every compile writes them. */
+  /** Seed pages no other source owns; every compile that writes pages writes them. */
   readonly seeds: string[];
   /** Which of these pages each source accounts for, by source; the state may not say so yet. */
   readonly owners: ReadonlyMap<string, readonly string[]>;
@@ -72,13 +74,6 @@ function conceptPages(pages: readonly ReachPage[], owned: ReadonlySet<string>): 
     const orphaned = meta.orphaned === true;
     return [{ slug, sources: listedSources(meta), orphaned, compiled: orphaned || meta.promptVersion !== undefined || owned.has(slug) }];
   });
-}
-
-/** Add to `slugs` every seed page written from one of them, until nothing is added. */
-function withSeedPages(slugs: Set<string>, seeds: readonly SeedPage[]): Set<string> {
-  const before = slugs.size;
-  for (const seed of seeds) if (seed.relatedSlugs?.some((slug) => slugs.has(slug))) slugs.add(slugify(seed.title));
-  return slugs.size === before ? slugs : withSeedPages(slugs, seeds);
 }
 
 /** The slugs each source owns, by source. */
@@ -131,13 +126,14 @@ export function pagesReached(sourceFile: string, project: ProjectRecords): Pages
   const goes = mayGo(concepts, state);
   const owners = ownersByListing(sourceFile, concepts, project);
   const own = new Set([...owners.get(sourceFile)!].filter(goes));
-  const all = [...withSeedPages(new Set(own), seeds.filter(({ title }) => goes(slugify(title))))];
+  const written = own.size === 0 ? [] : seeds.map(({ title }) => slugify(title)).filter(goes);
+  const all = [...new Set([...own, ...written])];
   owners.delete(sourceFile);
   const others = new Set([...owners.values()].flatMap((slugs) => [...slugs]));
   const alone = all.filter((slug) => !others.has(slug));
   const shared = all.filter((slug) => others.has(slug));
   return {
-    shared, removed: alone.filter((slug) => own.has(slug)), seeds: alone.filter((slug) => !own.has(slug)),
+    shared, removed: alone.filter((slug) => !written.includes(slug)), seeds: alone.filter((slug) => written.includes(slug)),
     owners: new Map([[sourceFile, [...own]], ...[...owners].map(([file, slugs]) => [file, shared.filter((slug) => slugs.has(slug))] as const)]),
   };
 }
@@ -186,21 +182,29 @@ export function pagesStillNaming(sourceFile: string, pages: readonly ReachPage[]
   return pages.filter(({ id, content }) => !gone.has(conceptSlug(id) ?? "") && stillNames(content, sourceFile, gone)).map(({ id }) => id);
 }
 
+/** The slugs among `reached` a proposal can be out of date for: not a seed page that was never written. */
+export function proposalTargets(sourceFile: string, reached: PagesReached, pages: readonly ReachPage[]): Set<string> {
+  const there = new Set(pages.map(({ id }) => conceptSlug(id)));
+  const own = reached.owners.get(sourceFile) ?? [];
+  return new Set([...own, ...[...reached.shared, ...reached.seeds].filter((slug) => there.has(slug))]);
+}
+
 /**
  * The pending proposals that go with `sourceFile`, by id, and those that name
  * it and stay. A compiled proposal for a page that goes, goes with it: the
  * page no longer matches what the proposal recorded, so every later compile
  * would hold the rewritten page for review. An id two records claim is left
  * alone, because deleting by id could take the wrong one. An imported draft
- * for such a page stays and is named: the next compile replaces it.
+ * always stays, as it may be a person's own work, and is named; the next
+ * compile puts the page it writes in its place and holds that for review.
  */
 export function proposalsReached(sourceFile: string, candidates: readonly ReviewCandidate[], gone: ReadonlySet<string>): { goes: string[]; stays: string[] } {
   const ids = candidates.map(({ id }) => id);
   const forGonePage = (candidate: ReviewCandidate): boolean => gone.has(candidate.slug) && isForConceptPage(candidate);
   const goes = candidates.filter((candidate) => {
-    const { id, sources } = candidate;
+    const { id, sources, reviewMode } = candidate;
     const onlyFromIt = sources.length > 0 && sources.every((name) => name === sourceFile);
-    return (onlyFromIt || (forGonePage(candidate) && candidate.reviewMode !== "imported")) && ids.filter((other) => other === id).length === 1;
+    return reviewMode !== "imported" && (onlyFromIt || forGonePage(candidate)) && ids.filter((other) => other === id).length === 1;
   });
   const stays = candidates.filter((candidate) => !goes.includes(candidate)
     && (forGonePage(candidate) || candidate.sources.includes(sourceFile) || stillNames(candidate.body, sourceFile, gone)));

@@ -37,8 +37,8 @@ import { safeReadFile } from "../utils/markdown.js";
 import { applyFrozenSlugs, isRetiredAuthored, removeSourceFrom, writeState } from "../utils/state.js";
 import type { WikiState } from "../utils/types.js";
 import { deleteWikiPagesLocked } from "../wiki/delete-page.js";
-import { countOriginals } from "./originals.js";
-import { listsMissingPage, pagesReached, pagesStillNaming, proposalsReached, unaccountedPages, type PagesReached, type ReachPage } from "./removal-reach.js";
+import { countOriginals, hasKeptRecord } from "./originals.js";
+import { listsMissingPage, pagesReached, pagesStillNaming, proposalsReached, proposalTargets, unaccountedPages, type PagesReached, type ReachPage } from "./removal-reach.js";
 import { localSourceRemovalSteps, readStateFailClosed } from "./removal.js";
 import { listSelectedSourceFiles } from "./scan.js";
 import { assertSafeSourceId } from "./source-record.js";
@@ -54,7 +54,7 @@ export interface RemoveSourceResult {
   pagesRemoved: string[];
   /** Pages that also come from something else. They are gone now, and the next compile writes them again without this source. */
   pagesToRebuild: string[];
-  /** Ids of the pending proposals removed: those made only from this source, and compiled ones for a page that is gone. */
+  /** Ids of the pending proposals removed: those made only from this source or compiled for a page that is gone, except imported drafts. */
   proposalsRemoved: string[];
   /**
    * What was NOT removed although it names this source or a removed page: saved
@@ -80,7 +80,7 @@ interface RemovalWork {
  *
  * @param root - Absolute project root.
  * @param id - The source's id, such as `note.md`.
- * @returns What was removed and what still names the source, or null when there is no such source and nothing compiled from it is left.
+ * @returns What was removed and what still names the source, or null when there is no such source and nothing compiled from it or kept for it is left.
  * @throws Before any change: for an unsafe id, an indexed (`local-indexed`) project, or project records that cannot be read.
  */
 export async function removeSource(root: string, id: string): Promise<RemoveSourceResult | null> {
@@ -118,6 +118,11 @@ async function assertRecordsReadable(root: string, id: string): Promise<void> {
   await assertCandidateNamespacesHealthyFrom(diskCandidateCustodyReads(root));
 }
 
+/** Whether a source whose file is gone is still in the compile state, or has originals kept for it. */
+async function leftBehind(root: string, id: string, { sources }: WikiState): Promise<boolean> {
+  return (sources[id] !== undefined && !isRetiredAuthored(sources[id])) || hasKeptRecord(root, id);
+}
+
 /** Read everything and decide. Changes nothing, except that an index left behind is written again when there is nothing else to do. */
 async function planWork(root: string, id: string): Promise<RemovalWork | null> {
   const state = await readStateFailClosed(localSourceRemovalSteps(root));
@@ -131,9 +136,8 @@ async function planWork(root: string, id: string): Promise<RemovalWork | null> {
   ]);
   const reached = pagesReached(id, { pages, candidates, state, sources, seeds: schema.seedPages });
   const gone = new Set(allPages(reached));
-  const proposals = proposalsReached(id, candidates, gone);
-  const compiled = state.sources[id] !== undefined && !isRetiredAuthored(state.sources[id]);
-  if (!present && !compiled && gone.size === 0 && proposals.goes.length === 0) {
+  const proposals = proposalsReached(id, candidates, proposalTargets(id, reached, pages));
+  if (!present && gone.size === 0 && proposals.goes.length === 0 && !(await leftBehind(root, id, state))) {
     // A removal and then a compile may both have stopped just before the index.
     if (listsMissingPage(await safeReadFile(path.join(root, INDEX_FILE)), pages)) await writeIndexes(root);
     return null;

@@ -4,7 +4,7 @@
  * source, and names, but leaves alone, what may hold a person's work.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Wiki } from "../../src/index.js";
 import { writeCandidate } from "../../src/compiler/candidates.js";
@@ -88,5 +88,17 @@ describe("what removeSource finds beyond the compile state", () => {
     expect(await fileExists(root, `originals/${filename}`)).toBe(true);
     expect((await wiki.removeSource(filename))?.pagesRemoved).toEqual([]);
     expect(await fileExists(root, `originals/${filename}`)).toBe(false);
+  });
+
+  it("removes the original files of a source that went before its first compile, and nothing a person put beside them", async () => {
+    const file = path.join(root, "survey.txt");
+    await writeFile(file, "A survey of the north pier. ".repeat(5));
+    const { filename } = await ingestSource(root, file, [], { keepOriginal: true });
+    const folder = path.join(root, "originals", filename);
+    await writeFile(path.join(folder, "mine.txt"), "Mine.");
+    await rm(path.join(root, "sources", filename));
+    expect(await wiki.removeSource(filename)).toMatchObject({ id: filename, sourceDeleted: false, pagesRemoved: [], pagesToRebuild: [] });
+    expect(await readdir(folder)).toEqual(["mine.txt"]);
+    expect(await wiki.removeSource(filename)).toBeNull();
   });
 });

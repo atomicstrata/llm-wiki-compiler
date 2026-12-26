@@ -95,7 +95,7 @@ describe("wiki.removeSource", () => {
   it("clears the orphaned pages a compile left of a source that is gone", async () => {
     await wiki.deleteSource("gamma.md");
     await compile();
-    expect(await wiki.removeSource("gamma.md")).toEqual({ ...REMOVED, sourceDeleted: false, pagesToRebuild: [] });
+    expect(await wiki.removeSource("gamma.md")).toEqual({ ...REMOVED, sourceDeleted: false, pagesToRebuild: ["concepts/overview"] });
     expect(await filesNaming("gamma")).toEqual([]);
     expect(await wiki.removeSource("gamma.md")).toBeNull();
   });
