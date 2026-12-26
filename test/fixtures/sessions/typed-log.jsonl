@@ -1,0 +1,5 @@
+{"type":"startup","message":"service ready"}
+{"type":"user","message":"signed in","userId":7}
+{"type":"user","message":{"role":"admin","content":"changed a setting"}}
+{"type":"event","message":{"role":"user","content":"clicked a button"}}
+{"type":"assistant","message":{"role":"assistant","content":{"id":3}}}
