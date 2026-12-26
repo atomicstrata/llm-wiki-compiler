@@ -28,6 +28,18 @@ describe("access detail UI", () => {
     }
   });
   it.each([
+    [4, 4, "The marked lines come from the sheet “Costs”."],
+    [5, 5, "The marked lines come from row 3 of the sheet “Costs”."],
+    [4, 6, "The marked lines come from rows 3 to 4 of the sheet “Costs”."],
+    [6, 8, "The marked lines come from the sheets “Costs” to “Staff”."],
+  ])("names the sheet and rows of lines %d to %d of a spreadsheet", async (start, end, shown) => {
+    const body = "---\nformat: xlsx\n---\n## Sheet: Costs\n| 3 | Steel |\n| 4 | Wood |\n\n## Sheet: Staff\n| 1 | Ann |\n";
+    stubGlobal("fetch", async (url: string) => url.endsWith("/content")
+      ? new Response(body) : Response.json({ title: "Budget", sourceType: "file", health: "ok", contentAccess: "available" }));
+    await renderSourceDetail(main, { filename: "budget.md", start, end });
+    expect(main.querySelector(".source-pages")?.textContent).toBe(shown);
+  });
+  it.each([
     ["a PDF at the cited page", { isPdf: true, present: true }, "Open the original PDF at page 2", "/api/source/report.md/original?revision=r1#page=2", "_blank"],
     ["any other file as a download", { isPdf: false, present: true }, "Download the original file", "/api/source/report.md/original?revision=r1", ""],
     ["nothing when the copy is gone", { isPdf: true, present: false }, "The original file was kept, but it is no longer in the project.", undefined, undefined],

@@ -87,7 +87,7 @@ export async function ingestSpreadsheet(filePath: string): Promise<IngestedSourc
   try {
     const { content, omitted } = await convert(await readWorkbookBytes(filePath));
     if (omitted.length > 0) output.status("!", output.warn(`Not included from the spreadsheet: ${omitted.join("; ")}.`));
-    return { title: titleFromFilename(filePath), content };
+    return { title: titleFromFilename(filePath), content, format: "xlsx" };
   } catch (error) {
     if (error instanceof PackageRefusal) throw new Error(`Cannot read spreadsheet "${filePath}": ${error.message}.`, { cause: error });
     throw error;

@@ -16,7 +16,7 @@ const PDF_FORMAT = "  format: pdf";
 const FRONTMATTER_FENCE = "---";
 
 /** The index of the line that closes the frontmatter, or -1 when there is none. */
-function frontmatterEnd(lines) {
+export function frontmatterEnd(lines) {
   return lines[0] === FRONTMATTER_FENCE ? lines.indexOf(FRONTMATTER_FENCE, 1) : -1;
 }
 

@@ -34,6 +34,7 @@ import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import ingestWeb, { type WebRetrievalRecord } from "../ingest/web.js";
 import ingestFile from "../ingest/file.js";
+import type { IngestedSource } from "../ingest/shared.js";
 import ingestPdf from "../ingest/pdf.js";
 import ingestImage from "../ingest/image.js";
 import ingestTranscript, { isYoutubeUrl } from "../ingest/transcript.js";
@@ -232,6 +233,9 @@ export async function detectSourceType(source: string): Promise<SourceType> {
   return "web";
 }
 
+/** What was read and what was kept of it, recorded in the frontmatter. */
+interface IngestRecord { original?: string; format?: IngestedSource["format"] }
+
 /** Build the full markdown document with frontmatter. */
 export function buildDocument(
   title: string,
@@ -239,7 +243,7 @@ export function buildDocument(
   result: TruncateResult,
   sourceType?: SourceType,
   retrieval?: WebRetrievalRecord,
-  originalName?: string,
+  record: IngestRecord = {},
 ): string {
   const meta: Record<string, unknown> = {
     title,
@@ -256,8 +260,11 @@ export function buildDocument(
   if (retrieval !== undefined) {
     meta.retrieval = retrieval;
   }
-  if (originalName !== undefined) {
-    meta.original = originalName;
+  if (record.format !== undefined) {
+    meta.format = record.format;
+  }
+  if (record.original !== undefined) {
+    meta.original = record.original;
   }
   const frontmatter = buildFrontmatter(meta);
 
@@ -269,7 +276,7 @@ async function fetchContent(
   source: string,
   sourceType: SourceType,
   privateOrigins: readonly string[],
-): Promise<{ title: string; content: string; retrieval?: WebRetrievalRecord }> {
+): Promise<IngestedSource & { retrieval?: WebRetrievalRecord }> {
   switch (sourceType) {
     case "web": {
       const { title, content, meta } = await ingestWeb(source, privateOrigins);
@@ -436,12 +443,12 @@ async function convertAndSave(
   output.status("*", output.info(`Ingesting [${sourceType}]: ${source}`));
   verbose(`source type: ${sourceType}`);
 
-  const { title, content, retrieval } = await fetchContent(readFrom, sourceType, privateOrigins);
+  const { title, content, retrieval, format } = await fetchContent(readFrom, sourceType, privateOrigins);
   verbose(`fetched: ${content.length} chars`);
 
   const result = enforceCharLimit(content);
   enforceMinContent(result.content);
-  const document = buildDocument(title, source, result, sourceType, retrieval, original?.name);
+  const document = buildDocument(title, source, result, sourceType, retrieval, { original: original?.name, format });
   return saveThenJournal(steps, { title, source, document, extracted: result, sourceType, original },
     (savedPath) => verbose(`saved: ${savedPath} (${result.content.length} chars extracted)`));
 }
