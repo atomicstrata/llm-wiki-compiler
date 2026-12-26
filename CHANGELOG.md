@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Providers
+
+- With `morse` or `nodecode` and no `LLMWIKI_MODEL`, the CLI now warns once per process, unless output is quiet, that the default is an uncensored or abliterated model and names it. The SDK and MCP server do not warn, so pin the model there. The defaults are unchanged. Set `LLMWIKI_MODEL` explicitly; a future release will require it.
+- The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
+
 ### Review
 
 - `review show` now prints a "Conflicts with other knowledge" section when a proposal's `contradictedBy` names other pages. It names the disputed live concept page, or the concept page the approval would replace, and shows the exact cited source text on both sides. The proposal's own spans say whether their source still matches the hash recorded with the proposal; a live page's spans are never called verified. It makes no model call and changes no page, and it does not say which claim is correct. It shows only conflicts the proposal declares, in either ingest order. Only the section's own values are escaped for the terminal; the rest of the command prints as before. A cited source that is a named pipe no longer hangs `eval --candidates` or this view. `review list` marks proposals that name a conflict, and `review approve` prints `Still live and disputed: <slug>` for disputed concept pages that remain live (`Still on disk but orphaned` for an orphaned page). Connector and imported bodies are not interpreted. `review show` and `review list` also say when a proposal's page changed since it was staged, or was edited since an earlier proposal.
