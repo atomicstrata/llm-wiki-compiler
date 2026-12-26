@@ -3,8 +3,9 @@
  * @description A temporary folder for a copy of the user's file. It is removed
  * when the work ends, and also when llmwiki is interrupted, for example with
  * Ctrl-C, which would otherwise end it before any cleanup runs. A program working
- * in the folder is stopped first, because it could write there again. Nothing can
- * be cleaned up when llmwiki itself is killed outright (`kill -9`).
+ * in the folder is stopped first, because it could write there again. If it may
+ * still be running, its folder is kept and named. Nothing can be cleaned up when
+ * llmwiki itself is killed outright (`kill -9`).
  */
 
 import { rmSync } from "node:fs";
@@ -30,19 +31,24 @@ function remove({ path: folder }: OpenFolder): void {
   }
 }
 
-function removeAll(): void {
-  for (const folder of open) remove(folder);
-  open.clear();
-  stopListening();
+/** Remove a folder once nothing can write there any more; otherwise keep it, and say where it is. */
+function close(folder: OpenFolder, hasProgramEnded: boolean): void {
+  if (!open.delete(folder)) return;
+  if (open.size === 0) stopListening();
+  if (hasProgramEnded) remove(folder);
+  else output.status("!", output.warn(`A program llmwiki started may still be running in the temporary folder "${folder.path}", so the folder was kept. It may hold a copy of your file. Delete it once the program has ended.`));
 }
 
 /** Without a running program this is over before it returns, as a handler after this one may exit at once. */
 async function end(signal: NodeJS.Signals): Promise<void> {
   // Counted now, because a one-time handler is gone once it has run. One of the listeners is ours.
   const isHandledElsewhere = process.listenerCount(signal) > 1;
-  const programs = [...open].flatMap(({ program }) => program ?? []);
-  if (programs.length > 0) await Promise.all(programs.map((program) => program.stop()));
-  removeAll();
+  const stops: Promise<void>[] = [];
+  for (const folder of [...open]) {
+    if (folder.program === undefined) close(folder, true);
+    else stops.push(folder.program.stop().then((hasEnded) => close(folder, hasEnded)));
+  }
+  if (stops.length > 0) await Promise.all(stops);
   // Listening replaced the normal ending. Whoever else listens will end llmwiki; if nobody does, ask for it again.
   if (!isHandledElsewhere) endBy(signal);
 }
@@ -61,8 +67,7 @@ function onSignal(signal: NodeJS.Signals): void {
 
 /** Someone else's handler may exit while a program is still being stopped. */
 function onExit(): void {
-  for (const { program } of open) program?.kill();
-  removeAll();
+  for (const folder of [...open]) close(folder, folder.program?.kill() ?? true);
 }
 
 function startListening(): void {
@@ -88,10 +93,9 @@ export async function withPrivateTempFolder<T>(prefix: string, use: (folder: str
   try {
     return await use(folder.path, (program) => { folder.program = program; });
   } finally {
+    const hasEnded = await folder.program?.stop() ?? true;
+    // An interruption may have come in meanwhile. It cleans up itself.
     await ending;
-    if (open.delete(folder)) {
-      if (open.size === 0) stopListening();
-      remove(folder);
-    }
+    close(folder, hasEnded);
   }
 }

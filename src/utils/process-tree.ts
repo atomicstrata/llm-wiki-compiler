@@ -35,30 +35,39 @@ export function signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-/** Force a program and everything it started to end, without waiting. For a synchronous exit hook. */
-export function killTreeNow(child: ChildProcess): void {
-  if (child.pid === undefined) return;
+/**
+ * Force a program and everything it started to end, without waiting. For a synchronous exit hook.
+ * @returns Whether the system accepted this for all of them.
+ */
+export function killTreeNow(child: ChildProcess): boolean {
+  if (child.pid === undefined) return true;
   if (process.platform === "win32") {
-    const { status } = spawnSync(taskkill(), ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    const { status } = spawnSync(taskkill(), ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", timeout: FORCED_MS, windowsHide: true });
     if (status !== 0) child.kill("SIGKILL");
-    return;
+    return status === 0;
   }
   try {
     process.kill(-child.pid, "SIGKILL");
-  } catch {
-    // The group already ended.
+    return true;
+  } catch (error) {
+    // The group may already have ended.
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
   }
 }
 
 /** A running program that can be stopped. */
 export interface StoppableProgram {
-  /** Ask it to end, force it if it does not, and wait until it has. Takes a few seconds at most and never rejects. */
-  stop(): Promise<void>;
-  /** Force it to end without waiting. */
-  kill(): void;
+  /**
+   * Ask it to end, force it if it does not, and wait until it has. Takes a few
+   * seconds at most and never rejects. Asking again gives the same answer.
+   * @returns Whether it and what it started were seen to end. When false, it may still be writing.
+   */
+  stop(): Promise<boolean>;
+  /** Force it to end without waiting. @returns Whether it had ended, or the system accepted to end it. */
+  kill(): boolean;
 }
 
-/** Whether anything of the program's group is still there. Windows cannot tell, so there the program itself decides. */
+/** Whether anything of the program's group is still there. Not known on Windows, which has no such groups. */
 function isGroupRunning(child: ChildProcess): boolean {
   if (child.pid === undefined || process.platform === "win32") return false;
   try {
@@ -69,26 +78,37 @@ function isGroupRunning(child: ChildProcess): boolean {
   }
 }
 
-/** Control over a program that was just spawned with `detached: true`. */
-export function stoppable(child: ChildProcess): StoppableProgram {
+/**
+ * Control over a program that was just spawned with `detached: true`. On Windows,
+ * something it started and left running when it ended by itself is not found.
+ */
+export function stoppable(child: ChildProcess, { graceMs = GRACE_MS, forcedMs = FORCED_MS } = {}): StoppableProgram {
   let isClosed = child.pid === undefined;
+  let stopping: Promise<boolean> | undefined;
   child.once("close", () => { isClosed = true; });
-  const waitForEnd = async (ms: number): Promise<void> => {
-    for (const end = Date.now() + ms; Date.now() < end && (!isClosed || isGroupRunning(child));) await delay(POLL_MS);
+  const hasEnded = (): boolean => isClosed && !isGroupRunning(child);
+  const endsWithin = async (ms: number): Promise<boolean> => {
+    for (const end = Date.now() + ms; !hasEnded();) {
+      if (Date.now() >= end) return false;
+      await delay(POLL_MS);
+    }
+    return true;
+  };
+  const stopNow = async (): Promise<boolean> => {
+    // Once it has ended, its number may belong to another program, so nothing is sent.
+    if (hasEnded()) return true;
+    if (process.platform === "win32") {
+      // Windows cannot ask a console program to end, and finds its children only while it runs.
+      const wasForced = killTreeNow(child);
+      return await endsWithin(forcedMs) && wasForced;
+    }
+    signalTree(child, "SIGTERM");
+    if (await endsWithin(graceMs)) return true;
+    signalTree(child, "SIGKILL");
+    return endsWithin(forcedMs);
   };
   return {
-    async stop() {
-      if (process.platform === "win32") {
-        // Windows cannot ask a console program to end, and finds its children only while it runs. Its number may be reused afterwards.
-        if (!isClosed) killTreeNow(child);
-        await waitForEnd(FORCED_MS);
-        return;
-      }
-      signalTree(child, "SIGTERM");
-      await waitForEnd(GRACE_MS);
-      signalTree(child, "SIGKILL");
-      await waitForEnd(FORCED_MS);
-    },
-    kill: () => killTreeNow(child),
+    stop: () => stopping ??= stopNow(),
+    kill: () => hasEnded() || killTreeNow(child),
   };
 }
