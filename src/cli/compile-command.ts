@@ -9,6 +9,20 @@
  * and calls no model. Otherwise the expected-scale check and the compile
  * body's own option routing refuse before any credential is asked for.
  *
+ * `--rebuild-source <ids...>` forces the named sources to be extracted again
+ * (ADDITIVE: every other pending change is still compiled). The ids are
+ * normalized and refused, after the expected-scale check and BEFORE the
+ * provider credential check. `--dry-run` prints the next compile's plan and
+ * never reaches the provider check at all: it calls no model and writes no
+ * page, state, candidate or run store.
+ *
+ * `--max-concepts <n>` opts this compile into an explicit per-source concept
+ * budget (`maxConceptsPerSource`): the extraction prompt and the tool schema's
+ * `maxItems` state it, and an oversized extraction result fails before page
+ * generation rather than being trimmed. Omitting it keeps the default request
+ * with no prompt modifier, so an untouched project never recompiles because
+ * this flag exists. The value is refused before the provider check.
+ *
  * A batch compile refuses `--no-pages-limit`, `--review` and an embeddings
  * refresh before any effect (`src/compiler/batch/driver.ts`); on an ordinary
  * project every incumbent flag behaves as it always has.
@@ -21,7 +35,7 @@ import { parseConcurrencyFlag } from "@atomicstrata/llmwiki-core/modules/compile
 import { applyLanguageOption } from "@atomicstrata/llmwiki-core/modules/utils/output-language";
 import { applySourcesSectionOption } from "@atomicstrata/llmwiki-core/modules/utils/sources-section";
 import { setVerbose } from "@atomicstrata/llmwiki-core/modules/utils/output";
-import { assertCompileOptionsRoutable, assertScaleReady, compileReportCommand } from "@atomicstrata/llmwiki-core/compiler-cli";
+import { assertCompileOptionsRoutable, assertScaleReady, checkedRebuildSources, compileDryRunCommand, compileReportCommand, MAX_CONCEPT_BUDGET } from "@atomicstrata/llmwiki-core/compiler-cli";
 import { verboseEnabled } from "./verbose.js";
 import { readInstructions } from "./instructions.js";
 import { requireCompileProvider } from "./require-provider.js";
@@ -39,6 +53,9 @@ interface CompileOptions extends ProviderOption {
   embeddings?: boolean;
   report?: string;
   cursor?: string;
+  rebuildSource?: string[];
+  dryRun?: boolean;
+  maxConcepts?: string;
 }
 
 /** The checks `compile` runs before work; injectable so a test can observe the credential guard. */
@@ -56,6 +73,19 @@ function parseBatchSize(value: string | undefined): number | undefined {
   return Number(value);
 }
 
+/** The explicit concept budget of `--max-concepts`, or a refusal naming the flag and its range. */
+function parseMaxConcepts(value: string): number {
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_CONCEPT_BUDGET) {
+    throw new Error(`--max-concepts must be an integer from 1 to ${MAX_CONCEPT_BUDGET} (got ${value.slice(0, 40)})`);
+  }
+  return Number(value);
+}
+
+/** The budget option for `--max-concepts`; nothing when omitted, so the default prompt and modifiers stay unchanged. */
+function conceptBudgetOption(value: string | undefined): { maxConceptsPerSource?: number } {
+  return value === undefined ? {} : { maxConceptsPerSource: parseMaxConcepts(value) };
+}
+
 /** The compile options of the parsed flags (the batch ones only when given). */
 function compileOptionsOf(options: CompileOptions, systemPolicy: string | undefined): Parameters<typeof compileCommand>[0] {
   return {
@@ -64,7 +94,13 @@ function compileOptionsOf(options: CompileOptions, systemPolicy: string | undefi
     ...(options.embeddings === false ? { embeddings: false } : {}),
     ...(options.batchSize === undefined ? {} : { batchSize: parseBatchSize(options.batchSize) }),
     ...(options.restart ? { restart: true } : {}),
+    ...conceptBudgetOption(options.maxConcepts),
   };
+}
+
+/** `compileOptions` with the canonical rebuild selection, only when one was given. */
+function withRebuildSources(compileOptions: Parameters<typeof compileCommand>[0], rebuildSources: string[] | undefined): Parameters<typeof compileCommand>[0] {
+  return rebuildSources === undefined ? compileOptions : { ...compileOptions, rebuildSources };
 }
 
 /** Apply the flags that shape the run's environment, then the expected-scale check; returns the system policy. */
@@ -79,12 +115,28 @@ async function preparedEnvironment(options: CompileOptions): Promise<string | un
   return systemPolicy;
 }
 
-/** Run one compile from the parsed flags (a report page needs no provider and checks nothing first). */
+/** Flag combinations that would otherwise be silently ignored, each with its refusal. */
+const FLAG_CONFLICTS: ReadonlyArray<readonly [(options: CompileOptions) => boolean, string]> = [
+  [(o) => o.report !== undefined && (o.rebuildSource !== undefined || o.dryRun === true), "--report reads a batch run's report; it takes no --rebuild-source or --dry-run"],
+  [(o) => o.report !== undefined && o.maxConcepts !== undefined, "--report reads a batch run's report; it takes no --max-concepts"],
+  [(o) => o.cursor !== undefined && o.report === undefined, "--cursor applies only with --report <runId>"],
+  [(o) => o.dryRun === true && (o.restart === true || o.batchSize !== undefined), "--dry-run plans the next compile; --restart and --batch-size apply only to a real batch run"],
+];
+
+/** Refuse flag combinations that would otherwise be silently ignored. */
+function assertFlagCombination(options: CompileOptions): void {
+  for (const [conflicts, refusal] of FLAG_CONFLICTS) if (conflicts(options)) throw new Error(refusal);
+}
+
+/** Run one compile from the parsed flags (a report page and a dry run need no provider; a report checks nothing first). */
 async function runCompile(options: CompileOptions, deps: CompileCommandDeps): Promise<void> {
-  if (options.cursor !== undefined && options.report === undefined) throw new Error("--cursor applies only with --report <runId>");
+  assertFlagCombination(options);
   if (options.report !== undefined) return compileReportCommand(options.report, options.cursor);
   const systemPolicy = await preparedEnvironment(options);
-  const compileOptions = compileOptionsOf(options, systemPolicy);
+  // Refused before the provider check (and before any effect); the compile re-checks under its lock.
+  const rebuildSources = await checkedRebuildSources(process.cwd(), options.rebuildSource);
+  const compileOptions = withRebuildSources(compileOptionsOf(options, systemPolicy), rebuildSources);
+  if (options.dryRun) return compileDryRunCommand(compileOptions);
   // An option this project's compile body does not support refuses here, before any credential is asked for.
   await assertCompileOptionsRoutable(process.cwd(), compileOptions ?? {});
   deps.requireCompileProvider(options.embeddings !== false);
@@ -112,9 +164,21 @@ function addCompileOptions(command: Command): Command {
       "--concurrency <n>",
       "Max concurrent LLM calls during compile (or set LLMWIKI_COMPILE_CONCURRENCY; default 5)",
     )
+    .option(
+      "--max-concepts <n>",
+      `Explicit per-source concept budget for extraction (1-${MAX_CONCEPT_BUDGET}; the default request when omitted). The prompt and tool schema state it; an extraction returning more fails before page generation instead of being trimmed. Changing it recompiles affected pages`,
+    )
     .option("--no-embeddings", "Skip the semantic-search embeddings refresh for this compile")
     .option("--batch-size <n>", "Segmented projects only: sources (or pages) per resumable checkpoint (default 100)")
     .option("--restart", "Segmented projects only: supersede the active batch run and start over from the current inputs")
+    .option(
+      "--rebuild-source <ids...>",
+      "Extract these sources again (source-relative ids, e.g. notes/a.md) even when unchanged; never reuses their old extraction. ADDITIVE, not a filter: every other new, changed or deleted source is still compiled",
+    )
+    .option(
+      "--dry-run",
+      "Print the next compile's plan as JSON (sources, affected owners, known pages, call estimates) with no model call, no provider check and no page/state/candidate/run-store write; a segmented project registers only the standard transient indexed-reader lease",
+    )
     .option("--report <runId>", "Print one page of a batch run's per-source and per-page report as JSON (read-only; needs no provider)")
     .option("--cursor <cursor>", "With --report: continue after this cursor")
     .option("--verbose", "Print detailed progress (or set LLMWIKI_VERBOSE=1)");

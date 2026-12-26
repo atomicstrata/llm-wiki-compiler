@@ -3,6 +3,8 @@
  * text; each preview fetch rechecks content rather than trusting earlier health.
  */
 import { el, displayLabel, technicalDetails } from "./viewer-dom.js";
+import { pdfPagesOf } from "./viewer-pdf-pages.js";
+import { sheetRowsOf } from "./viewer-sheet-rows.js";
 
 const FILE_HEALTH_LABELS = Object.assign(Object.create(null), {
   ok: "Passed", missing: "Source file not found", unsupported: "This file type cannot be previewed",
@@ -19,7 +21,7 @@ export async function renderSourceDetail(main, route) {
   main.replaceChildren(section);
   const endpoint = `/api/source/${encodeURIComponent(route.filename)}`;
   try {
-    const metadata = await fetchMetadata(endpoint);
+    const { value: metadata, revision } = await fetchSource(endpoint, (response) => response.json());
     section.appendChild(el("h1", "page-title", metadata.title || route.filename));
     section.appendChild(el("p", "source-description", "Source text used by the wiki. This may be an imported text copy rather than the original document."));
     appendMetadata(section, metadata);
@@ -28,19 +30,72 @@ export async function renderSourceDetail(main, route) {
       section.appendChild(el("p", "source-access-note", "To preview files, run the viewer bound to localhost on the computer storing this project. Network-shared viewers show file details only."));
       return;
     }
-    const body = await fetchContent(`${endpoint}/content`);
-    section.appendChild(numberedSource(body, route));
+    const content = await fetchSource(`${endpoint}/content`, (response) => response.text());
+    if (content.revision !== revision) {
+      section.appendChild(el("p", "source-access-error", "The source changed while this page was loading. Reload the page."));
+      return;
+    }
+    appendSourceText(section, content.value, route, metadata, `${endpoint}/original?revision=${revision}`);
   } catch {
     section.appendChild(el("p", "source-access-error", "Source content unavailable. The entry may have changed since this snapshot."));
   }
 }
 
-/** Keep line numbers physical, including frontmatter; ignore invalid selection ranges. */
-function numberedSource(body, route) {
-  const pre = el("pre", "source-preview");
+/**
+ * Show the text with the cited lines marked. Above it, name the PDF page or the
+ * spreadsheet rows they came from when that is certain, and offer the original file when it was kept.
+ */
+function appendSourceText(section, body, route, metadata, originalUrl) {
   const start = Number.isSafeInteger(route.start) && route.start > 0 ? route.start : undefined;
   const end = Number.isSafeInteger(route.end) && route.end >= start ? route.end : start;
-  const lines = body.split("\n").map((line, index) => `${index + 1}  ${line}\n`);
+  const lines = body.split("\n");
+  const { pages, sentence } = start === undefined ? {} : placeOf(lines, metadata.sourceType, start, end);
+  if (sentence) section.appendChild(el("p", "source-pages", sentence));
+  if (metadata.original) section.appendChild(originalEntry(metadata.original, originalUrl, pages));
+  section.appendChild(numberedSource(lines, start, end));
+}
+
+/** Where the cited lines are in the original, as a sentence, with the page numbers when it is a PDF. */
+function placeOf(lines, sourceType, start, end) {
+  const pages = pdfPagesOf(lines, sourceType, start, end);
+  if (pages) return { pages, sentence: pagesSentence(pages) };
+  const sheets = sheetRowsOf(lines, start, end);
+  return sheets ? { sentence: sheetsSentence(sheets) } : {};
+}
+
+/** Link to the original: a PDF opens in a new tab at the cited page, any other file downloads. */
+function originalEntry({ isPdf, present }, url, pages) {
+  const line = el("p", "source-original");
+  if (!present) {
+    line.textContent = "The original file was kept, but it is no longer in the project.";
+    return line;
+  }
+  const at = pages ? ` at page ${pages.first}` : "";
+  const link = el("a", undefined, isPdf ? `Open the original PDF${at}` : "Download the original file");
+  link.href = isPdf && pages ? `${url}#page=${pages.first}` : url;
+  if (isPdf) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  line.appendChild(link);
+  return line;
+}
+
+/** Name the position in the file, which can differ from a number printed on the page. */
+function pagesSentence({ first, last, total }) {
+  const pages = first === last ? `page ${first}` : `pages ${first} to ${last}`;
+  return `The marked lines come from ${pages} of ${total} in the PDF file.`;
+}
+
+/** Name the rows on one sheet, or only the sheets when the lines run over several. */
+function sheetsSentence(places) {
+  const [{ sheet, first, last }] = places;
+  if (places.length > 1) return `The marked lines come from the sheets “${sheet}” to “${places.at(-1).sheet}”.`;
+  const rows = first === undefined ? "" : first === last ? `row ${first} of ` : `rows ${first} to ${last} of `;
+  return `The marked lines come from ${rows}the sheet “${sheet}”.`;
+}
+
+/** Keep line numbers physical, including frontmatter; ignore invalid selection ranges. */
+function numberedSource(body, start, end) {
+  const pre = el("pre", "source-preview");
+  const lines = body.map((line, index) => `${index + 1}  ${line}\n`);
   // Three nodes at most: a newline-heavy in-cap file must not create a million DOM nodes.
   if (start === undefined || start > lines.length) pre.textContent = lines.join("");
   else {
@@ -136,6 +191,13 @@ function artifactControls(panel, ref) {
   const download = el("a", "artifact-download", "Download");
   download.href = `${endpoint}&download=1`;
   panel.append(button, download);
+}
+
+/** Fetch one part of a source, with the version of the source it came from. */
+async function fetchSource(url, read) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error("Source unavailable");
+  return { value: await read(response), revision: response.headers.get("X-Source-Revision") };
 }
 
 /** Fetch current metadata without retaining successful health in a browser cache. */

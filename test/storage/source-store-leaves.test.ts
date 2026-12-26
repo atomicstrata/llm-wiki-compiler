@@ -25,7 +25,7 @@ import * as real from "fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-type Faulted = "readFile" | "unlink" | "lstat";
+type Faulted = "open" | "unlink" | "lstat";
 /** The one call made to fail, and every unlink the store issued. */
 const watch = { fail: null as null | { call: string; target: string; error: Error }, unlinked: [] as string[] };
 
@@ -39,7 +39,13 @@ vi.mock("fs/promises", () => {
     if (watch.fail?.call === call && watch.fail.target === target) return Promise.reject(watch.fail.error);
     return (disk[call] as (...args: unknown[]) => unknown)(target, ...rest);
   };
-  return { ...disk, readFile: forward("readFile"), unlink: forward("unlink"), lstat: forward("lstat") };
+  const open = async (target: unknown, ...rest: unknown[]): Promise<unknown> => {
+    const handle = await (forward("open")(target, ...rest) as ReturnType<typeof disk.open>);
+    if (watch.fail?.call !== "read" || watch.fail.target !== target) return handle;
+    const { error } = watch.fail;
+    return Object.assign(handle, { readFile: () => Promise.reject(error) });
+  };
+  return { ...disk, open, unlink: forward("unlink"), lstat: forward("lstat") };
 });
 
 import { deleteSource, getSource, listSources, sourceFileMissing } from "../../src/sources/store.js";
@@ -79,19 +85,26 @@ describe("listSources and getSource reads", () => {
   });
 
   it("listSources rejects with the read's own error", async () => {
-    const error = plant("readFile", source("b.md"), "EIO");
+    const error = plant("open", source("b.md"), "EIO");
     await expect(listSources(root)).rejects.toBe(error);
   });
 
   it("getSource answers null when the read finds nothing after the file was checked", async () => {
-    plant("readFile", source("a.md"), "ENOENT");
+    plant("open", source("a.md"), "ENOENT");
     expect(await getSource(root, "a.md")).toBeNull();
     watch.fail = null;
     expect(await getSource(root, "a.md")).toMatchObject({ id: "a.md", body: ACCENTED });
   });
 
+  it("both reject with an error from the open file, unchanged, even one without a code", async () => {
+    const error = new Error("planted read failure");
+    watch.fail = { call: "read", target: source("a.md"), error };
+    await expect(getSource(root, "a.md")).rejects.toBe(error);
+    await expect(listSources(root)).rejects.toBe(error);
+  });
+
   it("getSource rejects with any other read error, unchanged", async () => {
-    const error = plant("readFile", source("a.md"), "EACCES");
+    const error = plant("open", source("a.md"), "EACCES");
     await expect(getSource(root, "a.md")).rejects.toBe(error);
   });
 });

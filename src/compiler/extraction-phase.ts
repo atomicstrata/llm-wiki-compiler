@@ -14,13 +14,14 @@ import path from "path";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
 import {
-  CONCEPT_EXTRACTION_TOOL,
+  activeConceptExtractionTool,
   buildExtractionPrompt,
   parseConceptExtraction,
   parseConcepts,
 } from "./prompts.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
-import { parseReExtraction, reExtractionTool } from "./re-extraction.js";
+import { activeReExtractionTool, parseReExtraction } from "./re-extraction.js";
+import { enforceConceptBudget } from "./concept-policy.js";
 import {
   findLateAffectedSources,
   type ExtractionResult,
@@ -29,6 +30,8 @@ import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { SOURCES_DIR } from "../utils/constants.js";
 import pLimit from "p-limit";
+import { attestedSlugs } from "../freshness/authored.js";
+import { slugify } from "../utils/markdown.js";
 import { reusableExtraction } from "./extraction-snapshot.js";
 import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import type {
@@ -107,7 +110,23 @@ export async function runExtractionPhases(
     extractions.push(...batch);
   }
 
-  return extractions;
+  const authored = new Set(attestedSlugs(state));
+  return authored.size === 0 ? extractions : extractions.map((result) => withoutAuthoredConcepts(result, authored));
+}
+
+/**
+ * Drop concepts whose slug names an attested authored page. The compiler did not
+ * write that page, so it must never generate, overwrite or take ownership of it;
+ * the rest of the source is compiled as usual. Shared by the classic and the batch
+ * extraction, which differ only in how they know the attested slugs.
+ */
+export function withoutAuthoredConcepts(result: ExtractionResult, authored: ReadonlySet<string>): ExtractionResult {
+  const kept = result.concepts.filter((concept) => !authored.has(slugify(concept.concept)));
+  if (kept.length === result.concepts.length) return result;
+  output.status("!", output.warn(
+    `${result.sourceFile}: skipped concept(s) named like an attested authored page; the authored page is left unchanged.`,
+  ));
+  return { ...result, concepts: kept, ...(kept.length === 0 ? { authoredOnly: true as const } : {}) };
 }
 
 /**
@@ -164,9 +183,16 @@ async function extractConcepts(
     purpose: "compile.extract-concepts",
     system,
     messages: [{ role: "user", content: "Extract the key concepts from this source." }],
-    tools: [previous.length ? reExtractionTool : CONCEPT_EXTRACTION_TOOL],
+    tools: [previous.length ? activeReExtractionTool() : activeConceptExtractionTool()],
   });
 
+  const concepts = parseExtractionAnswer(rawOutput, previous);
+  // An explicit concept budget is enforced before generation; an unusable answer has no concepts to count.
+  return concepts && enforceConceptBudget(concepts);
+}
+
+/** Classify the model's answer under the run's extraction mode. */
+function parseExtractionAnswer(rawOutput: string, previous: readonly string[]): ExtractedConcept[] | undefined {
   if (noPagesLimitEnabled()) return parseConceptExtraction(rawOutput);
   if (previous.length) return parseReExtraction(rawOutput, previous);
   const concepts = parseConcepts(rawOutput);

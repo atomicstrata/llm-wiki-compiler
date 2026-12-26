@@ -107,6 +107,8 @@ describe("a profile install racing indexed activation", () => {
       await releaseLock(root);
     }
     expect(await install).toBe("scale-profile-ineligible");
-    expect((await readdir(path.join(root, ".llmwiki"))).sort()).toEqual(before.filter((name) => name !== "lock" && !/^lock\..+\.publishing$/.test(name)));
+    // The waiting install keeps writing its own lock file beside the lock, on Windows first under a name that ends in `.new`.
+    const isLockFile = (name: string): boolean => name === "lock" || /^lock\..+\.publishing(\.[0-9a-f]+\.new)?$/.test(name);
+    expect((await readdir(path.join(root, ".llmwiki"))).sort()).toEqual(before.filter((name) => !isLockFile(name)));
   });
 });

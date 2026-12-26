@@ -277,6 +277,8 @@ Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fie
     It is **advisory, not enforceable**. A policy makes the model more likely to follow a rule; it cannot make it obey one, and nothing verifies that it did. Anything that must hold belongs in a lint rule or a trust gate.
 
     Changing it **regenerates the pages compiled under the previous policy**, the same way changing the output language does, so it costs a full compile of the affected pages. Each page records the policy's digest (never its text) in `promptModifiers`.
+  - `options.maxConceptsPerSource` - an integer from 1 to 20: an explicit per-source concept budget stated in the extraction prompt and schema and enforced before page generation. Omitted keeps the default request. Equivalent to [`compile --max-concepts`](/cli/compile#concept-budget), including recompilation when it changes.
+  - `options.rebuildSources` - source-relative ids to extract again even when unchanged. Additive, not a filter. Invalid ids refuse before the provider check. Equivalent to [`compile --rebuild-source`](/cli/compile#rebuilding-named-sources).
   - `options.embeddings` - set to `false` to skip embedding generation and pending-embedding retries. Page generation, links, and the lexical index still run.
 
   Source content is sent to the configured LLM provider during compilation. Do not compile wikis containing confidential data unless the provider's data-handling policies are acceptable for that content.
@@ -289,7 +291,8 @@ Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fie
 On a project whose segmented compile state is ready, `compile()` runs as a batch run. Its result carries `mode: "batch"` and a `batch` summary (run id, phase and counters); `concepts` and `pages` are empty. Pass `embeddings: false`; `batchSize` and `restart` are accepted on such a project and refused on any other.
 
 - `wiki.compileReport(runId, { cursor? })` returns one page of a batch run's per-source and per-page report. Read-only; needs no credentials.
-- A batch compile refuses `noPagesLimit`, `review` and an embeddings refresh before the provider check, with `compile_batch_unsupported_option`. There is no `compileDryRun` and no `rebuildSources` option in this release.
+- `wiki.compileDryRun(options?)` returns the next compile's plan (`CompileDryRunPlanV1`) with no model call, no credentials and no project write; it takes the compile options except `batchSize`, `restart` and `concurrency`. See [`compile --dry-run`](/cli/compile#planning-with---dry-run).
+- A batch compile refuses `noPagesLimit`, `review` and an embeddings refresh before the provider check, with `compile_batch_unsupported_option`.
 
 ### Expected scale and catalog
 
@@ -322,6 +325,13 @@ An expected scale is a planning target, not verified capacity.
 </ParamField>
 
 `answerCitations` is a version-1 report of unique, normalized answer-body wikilink targets in first-occurrence order. Successful collection returns it, including `{ version: 1, citations: [] }` when no links are recognized; a query with no grounding also returns an empty report. If collection fails, the field is absent, meaning citations are unavailable. The answer remains available; any requested publication performs its own fresh check and may succeed or return a refusal. SDK calls remain quiet, including warnings and refusals. Optional fields keep older `QueryResult` producers compatible. Import `QueryResult`, `AnswerCitation`, and `AnswerCitationReport` from the package entry point.
+
+Bare-title targets are slug-normalized. Explicit `concepts/<filename-stem>`
+and `queries/<filename-stem>` targets retain their exact identity and resolve
+only within that namespace, without alias fallback. These qualified targets
+can appear in both reports and reviewed-answer manifests. Qualified pending
+proposals are not resolved before publication. Citation resolution alone
+does not establish factual support or that the page grounded the answer.
 
 ```ts
 const result = await wiki.query("How does attention work?");
@@ -381,8 +391,16 @@ Review candidates require fresh approval after all pending targets are published
   Read a single source record by its basename (e.g. `"note.md"` - the `filename` field from `IngestResult`). Always includes body. Returns `null` if the source does not exist. No credentials required.
 </ParamField>
 
+<ParamField body="wiki.getSourceOriginal(id)" type="Promise<SourceOriginal | null>">
+  Read the file a source was converted from, when it was ingested with [`--keep-original`](/cli/ingest#keep-the-original-file). Returns `{ name, bytes, source }`, where `name` is the SHA-256 of the bytes plus the file extension and `source` is the matching source record from the same read. Returns `null` if the source does not exist or no original was kept, and rejects if the kept copy is missing or has changed. No credentials required.
+</ParamField>
+
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">
   Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
+</ParamField>
+
+<ParamField body="wiki.attestPageSources(input)" type="Promise<AttestPageSourcesResult>">
+  Register that an authored `wiki/concepts/` page you wrote yourself was written from exact source versions, so it takes part in source freshness. `input` is `{ page, pageHash, sources: [{ file, hash }], attestedBy? }` with lowercase SHA-256 hex hashes. A missing or mismatched page, source or hash refuses the whole registration with an `AttestationRefusedError` (see its `reason`) and writes nothing. It is a caller declaration, not a certification. See [`llmwiki attest`](/cli/attest). No credentials required.
 </ParamField>
 
 ### Status and quality

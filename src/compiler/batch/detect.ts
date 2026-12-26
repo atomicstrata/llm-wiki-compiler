@@ -16,7 +16,8 @@
  * then every compile-state source missing from the listing as `deleted` (in
  * insertion order), `deselected` when the selection no longer takes it. Each
  * row also carries the status this run acts on: the incumbent prompt-modifier
- * promotion. (The incumbent pending-candidate rule never applies: a batch
+ * promotion, and the promotion of an explicitly rebuilt (`--rebuild-source`)
+ * unchanged source. (The incumbent pending-candidate rule never applies: a batch
  * compile refuses before any effect while a review candidate is pending.)
  */
 
@@ -26,13 +27,14 @@ import { diskStreamingDirectory, type StreamingLocalDirectory } from "../../stor
 import type { LegacyLocalReads } from "../../storage/legacy-local-reads.js";
 import { isSourceExcluded, isSourceSelected, loadSourceSelectionFrom, type SourceSelection } from "../../sources/selection.js";
 import { SOURCES_DIR } from "../../utils/constants.js";
-import type { SourceChange } from "../../utils/types.js";
+import type { SourceChange, SourceState } from "../../utils/types.js";
 import { CompileStateError, ORDINAL_LIMIT } from "../../cstate/contracts.js";
 import { BatchCompileError, seqKey } from "./contracts.js";
 import { inheritPublished } from "./inherit.js";
 import { readSourceBounded } from "./sources.js";
 import type { BatchRun } from "./run-store.js";
 import type { StateSnapshot } from "./state-reads.js";
+import { isRetiredAuthored } from "../../utils/state.js";
 import { report } from "./report.js";
 
 /** A listing row. */
@@ -58,8 +60,8 @@ async function walkSelected(directory: StreamingLocalDirectory, prefix: string, 
   }
 }
 
-/** Walk every selected source of the project at `root` (nothing when the sources directory is absent). */
-async function walkSources(root: string, reads: LegacyLocalReads, record: (id: string) => Promise<void>): Promise<void> {
+/** Walk every selected source of the project at `root` (nothing when the sources directory is absent); also the segmented dry run's walk. */
+export async function walkSources(root: string, reads: LegacyLocalReads, record: (id: string) => Promise<void>): Promise<void> {
   const directory = await diskStreamingDirectory(root, SOURCES_DIR);
   if (directory !== null) await walkSelected(directory, "", await loadSourceSelectionFrom(reads), 0, record);
 }
@@ -121,9 +123,17 @@ export async function sourceSetDigest(run: BatchRun): Promise<string> {
 }
 
 /** Classify one listed source against its previous hash. */
-function classify(previous: string | undefined, hash: string): SourceChange["status"] {
+export function classify(previous: string | undefined, hash: string): SourceChange["status"] {
   if (previous === undefined) return "new";
   return previous === hash ? "unchanged" : "changed";
+}
+
+/** Row key of a slug some source attests an authored page for (read at extraction, by point lookup). */
+export const authoredSlugKey = (slug: string): string => `au:${slug}`;
+
+/** Remember the slugs `entry` attests, so extraction can protect those pages without rescanning the state. */
+async function recordAuthored(run: BatchRun, entry: SourceState | undefined): Promise<void> {
+  for (const slug of Object.keys(entry?.authored ?? {})) await run.put(authoredSlugKey(slug), 1);
 }
 
 /** Append one detected row. */
@@ -132,26 +142,49 @@ async function detectedRow(run: BatchRun, seq: number, row: DetectedRowV1): Prom
   await run.put(`k:${row.file}`, seq);
 }
 
-/**
- * The detection phase: listed sources against the state, then the state's
- * missing sources. A source detected `unchanged` is acted on as `changed`
- * when the prompt-modifier selection changed, as the classic compile promotes it.
- */
-export async function runDetection(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads): Promise<void> {
-  const promote = promptModifiersChanged(state.meta.promptModifiers ?? undefined);
+/** Detect every listed source; a promoted or explicitly rebuilt `unchanged` source is scoped `changed`. Returns the rows written. */
+async function detectListed(run: BatchRun, state: StateSnapshot, promote: boolean, forced: ReadonlySet<string>): Promise<number> {
   let seq = 0;
+  let forcedListed = 0;
   for await (const row of run.scan("f:")) {
     const file = row.k.slice(2);
-    const detected = classify((await state.source(file))?.hash, (row.v as ListedSourceV1).hash as string);
-    const promoted = detected === "unchanged" && promote;
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    const detected = classify(entry?.hash, (row.v as ListedSourceV1).hash as string);
+    if (forced.has(file)) forcedListed += 1;
+    const promoted = detected === "unchanged" && (promote || forced.has(file));
     await detectedRow(run, seq++, { file, detected, scoped: promoted ? "changed" : detected });
   }
+  if (forcedListed !== forced.size) listingChanged("a --rebuild-source selection (one of its sources is not in the run's listing)");
+  return seq;
+}
+
+/** Detect the state's sources missing from the listing as deleted (retired authored entries are skipped). Returns the next row number. */
+async function detectMissing(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads, first: number): Promise<number> {
+  let seq = first;
   const selection = await loadSourceSelectionFrom(reads);
   for await (const file of state.sourcesInOrder()) {
     if ((await run.get(`f:${file}`)) !== undefined) continue;
+    const entry = await state.source(file);
+    await recordAuthored(run, entry);
+    if (isRetiredAuthored(entry)) continue;
     await detectedRow(run, seq++, { file, detected: "deleted", scoped: "deleted", ...(isSourceSelected(file, selection) ? {} : { reason: "deselected" as const }) });
     await report(run, { kind: "deleted", file });
   }
+  return seq;
+}
+
+/**
+ * The detection phase: listed sources against the state, then the state's
+ * missing sources. A source detected `unchanged` is acted on as `changed`
+ * when the prompt-modifier selection changed, as the classic compile promotes
+ * it, and when it was explicitly rebuilt (`--rebuild-source`); every selected
+ * source must be in the listing (the run's identity binds the selection, so a
+ * resume replays the same promotion).
+ */
+export async function runDetection(run: BatchRun, state: StateSnapshot, reads: LegacyLocalReads, rebuildSources: readonly string[] = []): Promise<void> {
+  const listedCount = await detectListed(run, state, promptModifiersChanged(state.meta.promptModifiers ?? undefined), new Set(rebuildSources));
+  const seq = await detectMissing(run, state, reads, listedCount);
   run.counters.detected = seq;
   run.counters.deleted = await countScoped(run, "deleted");
   run.counters.unchanged = await countScoped(run, "unchanged");

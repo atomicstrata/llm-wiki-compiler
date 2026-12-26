@@ -85,6 +85,8 @@ const PUBLIC_RUNTIME_EXPORTS: Readonly<Record<string, string>> = {
   RelationsRequireProfileError: "function",
   StagingRequiresProfileError: "function",
   UnknownProviderError: "function",
+  // Public source attestation (approved public surface allocation): the refusal an `attestPageSources` caller catches.
+  AttestationRefusedError: "function",
   // Product workflow drivers bind the installed process definition and explicit
   // workspace at creation, then enforce that same authority on later commands.
   WorkflowProcessAuthorityError: "function",

@@ -52,7 +52,7 @@ export async function writeSources(root: string, sources: Readonly<Record<string
 export const sourceNaming = (title: string, ...concepts: string[]): string => `# ${title}\n\n${title} discusses things.\n\nConcepts: ${concepts.join(", ")}\n`;
 
 /** A fresh project root with the standard directories. */
-async function freshRoot(label: string): Promise<string> {
+export async function freshRoot(label: string): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), `llmwiki-batch-${label}-`));
   for (const dir of ["sources", "wiki/concepts", "wiki/queries", ".llmwiki"]) await mkdir(path.join(root, dir), { recursive: true });
   return root;
@@ -93,6 +93,9 @@ const FAILED_EXTRACTION = "Extraction unavailable for this document.";
 /** Whether an extracted concept is new to the wiki; by default every one is. */
 type IsNew = (concept: string) => boolean;
 
+/** A test's own extraction answer for a prompt it cares about; `undefined` leaves the prompt to the double. */
+export type ExtractionOverride = (system: string) => string | undefined;
+
 /** The extraction tool answer for one prompt. */
 function extraction(system: string, isNew: IsNew): string {
   const concepts = namedConcepts(conceptsLine(system));
@@ -116,11 +119,12 @@ let activeProvider = new DeterministicProvider();
 /**
  * Install the deterministic double for the following compiles; returns the call log.
  * @param isNew - Which extracted concepts are reported as new to the wiki (default: all).
+ * @param override - A test's own extraction answer for the prompts it names (default: none).
  */
-export function stubDeterministicProvider(isNew: IsNew = () => true): { extractions: string[]; pages: number } {
+export function stubDeterministicProvider(isNew: IsNew = () => true, override: ExtractionOverride = () => undefined): { extractions: string[]; pages: number } {
   const calls = { extractions: [] as string[], pages: 0 };
   activeProvider = new DeterministicProvider({
-    extract: (system) => { calls.extractions.push(system); return extraction(system, isNew); },
+    extract: (system) => { calls.extractions.push(system); return override(system) ?? extraction(system, isNew); },
     page: (system, messages) => { calls.pages += 1; return pageBody(system, messages); },
   });
   vi.spyOn(console, "log").mockImplementation(() => {});

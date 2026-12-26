@@ -12,6 +12,8 @@ import path from "path";
 export interface IngestedSource {
   title: string;
   content: string;
+  /** Set when the content was written from a spreadsheet, so its rows can be named. */
+  format?: "xlsx";
 }
 
 /**

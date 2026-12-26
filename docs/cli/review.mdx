@@ -71,12 +71,30 @@ The output includes:
 - **Confidence** - the LLM-reported confidence score, if present
 - **Contradiction flag** - whether the page declares `contradictedBy` entries
 - **Full page body** - the complete markdown content, exactly as it would be written to `wiki/`
+- **Conflicts with other knowledge** - when the page declares `contradictedBy` entries, the live page it disputes and the cited text on both sides (see below)
 - **Schema violations** - any cross-link rules the page fails, if a schema is configured
 - **Provenance violations** - any broken or malformed citation markers
 - **Connector draft hash** - for connector candidates, the `draft-content-hash`
   required by `review approve`
 
 Use `review show` to read the proposed page before deciding to approve or reject it.
+
+`review show` and `review list` also print one line when the page changed since the proposal was staged or cannot be checked, because approval will refuse it, and when the page was edited since an earlier proposal, so you can compare the two before approving.
+
+#### Conflicts with other knowledge
+
+When a proposal declares a conflict with another page in its `contradictedBy` frontmatter, `review show` prints a **Conflicts with other knowledge** section. It makes no model call and changes no page.
+
+- It names each disputed concept page. A named slug always means a concept page, never a queries page. A live page is labelled as live and disputed, and stays live unless you change it; an `orphaned: true` page is labelled as on disk but orphaned. A slug that matches the proposal's own concept page is shown as the page the approval would replace. A named page that is only a pending proposal, does not exist, or cannot be read is labelled that way, and an unreadable page is never reported as missing.
+- It shows up to five cited paragraphs from the proposal and from each disputed live page, with the exact cited source lines. The model does not say which paragraph is disputed, so the section says it does not know and how many paragraphs it left out.
+- Each cited span of the proposal says whether its source still matches the hash recorded with the proposal, changed since, missing or unreadable, out of range, or has no compile-time hash recorded. A disputed live page's spans are never called verified: the text shown is the source's current text, not verified against what the page was generated from, unless the project state shows the source changed since the last compile, in which case that is said and the text is withheld. A changed, missing, unreadable or out-of-range source shows the reason instead of text. Long excerpts and claims are cut, and the cut is stated.
+- The declared reason is shown as unverified. `llmwiki` does not decide which claim is correct.
+
+**This shows only conflicts the proposal declares.** Compile extraction declares them from the model's `contradicted_by`; lint, SDK and saved-answer proposals can declare them too. If the section is absent, none were declared, which does not mean none exist. A contradiction that was not declared, in either ingest order, is not detected. Only the values this section adds are escaped for the terminal; the rest of the command prints as before.
+
+For connector or imported proposals the body is untrusted, so the section only says the body names conflicting pages and resolves nothing. `review list` marks proposals that name a conflict.
+
+After `review approve <id>` finishes, it prints `Still live and disputed: <slug>` for each disputed page that remains live. This is advice: approval does not change, demote or delete those pages, and the exit code is unchanged. `review approve-batch` does not print this line. `review show` has no JSON output.
 
 ### `llmwiki review approve <id>`
 
@@ -114,6 +132,20 @@ Page writes, refresh work, state bookkeeping, and candidate cleanup are not one 
 
 <Warning>
   Embeddings refresh may fail if no provider credentials are configured at approval time. When that happens, a warning is printed but the approval still succeeds - the page is written and the index is updated. Re-run `llmwiki compile` or `llmwiki refresh --stale` later to pick up the missing embeddings.
+
+  A proposal records the live page it was generated or staged against: that page's exact text, or that no page existed. This covers proposals from `compile --review`, from review policy holds, from `import --okf`, and from SDK or connector staging. If the page was edited, replaced, deleted or created after the proposal was staged, approval refuses and keeps both the page and the candidate; `wiki.promoteStagedPage` in the SDK refuses the same way. Links that `llmwiki` itself adds to a page, when it approves another page or finishes a compile, do not count as an edit.
+
+  How to recover depends on where the proposal came from:
+
+  - A `compile` proposal: run `llmwiki compile --review`. It proposes again against the current page and replaces the stale candidate, even when the source has not changed.
+  - A plain `compile` never writes over the edit. If it regenerates that page (the source, the prompt settings or another source changed) it holds the new page for review instead, replacing the stale proposal and recording the current page. The page stays held, however often it is regenerated or whichever kind of compile does it, until you approve or reject the pending proposal; after either, the next plain `compile` publishes as usual. If a compile does not regenerate the page, it leaves the stale proposal alone.
+  - An `import --okf` proposal: reject it and merge the imported text into the current page by hand, or remove the page and import again.
+  - A connector proposal: fetch the page again, approve the new candidate, then reject the old one.
+  - An SDK proposal: stage the page again against the current page, then reject the old candidate.
+
+  If an approval was interrupted after the page was written, running it again completes while the page is still exactly what that approval wrote; if links were added meanwhile, reject the candidate, since the page is already published. Rejecting archives the proposal but does not rebuild the index or Map of Content, so run `llmwiki compile` afterwards; it rebuilds both even when no source changed. If `import --okf` meets a page it cannot read safely (a link, a pipe or an oversized file), it stops with an error: pages staged before that point stay staged, the rest are not staged, and running the import again skips the ones already pending.
+
+  The check and the page write are not one atomic step. The project lock keeps other `llmwiki` processes out, but not an editor, so a save made in the instant between the check and the write can still be overwritten. The page is read without following links and without blocking on pipes. Approving a proposal whose page is unchanged still replaces it. Proposals staged by an earlier release record no page and are approved as before.
 </Warning>
 
 ### `llmwiki review approve-batch --input <manifest.json>`

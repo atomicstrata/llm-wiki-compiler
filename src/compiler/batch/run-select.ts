@@ -23,7 +23,8 @@
  *
  * POLICY DIGEST. The prompt-modifier digest, the extraction fingerprint
  * (contract, provider, model), the schema, the custom profile's digest, the
- * system policy and the review policy.
+ * system policy and the review policy, plus the canonical rebuild selection
+ * only when one is supplied (re-run with the same selection to resume).
  */
 
 import { createHash } from "node:crypto";
@@ -48,10 +49,17 @@ export interface RunRequest {
   readonly restart: boolean;
 }
 
-/** The policy digest of this compile: a run never resumes under a different prompt, schema, profile or policy. */
-export async function policyDigest(root: string, schema: SchemaConfig, reviewPolicy: ReviewPolicy, systemPolicy: string | undefined): Promise<string> {
+/**
+ * The policy digest of this compile: a run never resumes under a different
+ * prompt, schema, profile or policy. A canonical `--rebuild-source` selection
+ * joins it ONLY when one is supplied, so a compile without one keeps the
+ * legacy digest (and resumes runs started before the option existed), while a
+ * run never resumes under a different selection, or under none.
+ */
+export async function policyDigest(root: string, schema: SchemaConfig, reviewPolicy: ReviewPolicy, systemPolicy: string | undefined, rebuildSources?: readonly string[]): Promise<string> {
   const profile = await loadNonDefaultProfile(root);
   const parts: unknown[] = [promptModifiersDigest(), extractionFingerprint(), schema, profile?.digest ?? null, systemPolicy ?? null, reviewPolicy];
+  if (rebuildSources !== undefined && rebuildSources.length > 0) parts.push({ rebuildSources });
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
@@ -66,10 +74,10 @@ const changed = (what: string): never => {
  * change of it the run itself makes. (Its sources are re-checked by the
  * phase loop once its listing is complete: `assertListingCurrent`.) Reads
  * only, so it runs on a read-only open of the run, before any attempt is
- * recorded.
+ * recorded, and `compile --dry-run` reuses it for its active-run verdict.
  */
-async function revalidateRun(run: BatchRun, request: Pick<RunRequest, "root" | "policy">): Promise<void> {
-  if (run.meta.identity.policy !== request.policy) changed("the compile policy (prompt modifiers, schema, profile, provider, model or review policy)");
+export async function revalidateRun(run: BatchRun, request: Pick<RunRequest, "root" | "policy">): Promise<void> {
+  if (run.meta.identity.policy !== request.policy) changed("the compile policy (prompt modifiers, schema, profile, provider, model, review policy or --rebuild-source selection)");
   const store = await openCompileState(request.root);
   const committedByRun = compileStateMetaOf(store).lastRun === run.runId;
   if (!committedByRun && manifestDigest(store) !== run.meta.identity.cstate) changed("the compile state");

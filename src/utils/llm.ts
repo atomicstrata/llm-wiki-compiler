@@ -8,6 +8,7 @@
 
 import { RETRY_COUNT, RETRY_BASE_MS, RETRY_MULTIPLIER } from "./constants.js";
 import { getProvider } from "./provider.js";
+import { getExtractionProvider } from "./extraction-provider.js";
 import type { LLMMessage, LLMTool } from "./provider.js";
 import { note } from "./output.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
@@ -86,11 +87,16 @@ export async function callClaude(options: CallClaudeOptions): Promise<string> {
   return callAmbientProvider(options);
 }
 
+/** Only concept extraction may use the separately configured destination. */
+function providerForPurpose(purpose: CompilerChatPurpose | undefined) {
+  return purpose === "compile.extract-concepts" ? getExtractionProvider() : getProvider();
+}
+
 /** The usual provider and retry path for CLI and unscoped SDK calls. */
 async function callAmbientProvider(options: CallClaudeOptions): Promise<string> {
   const { system, messages, tools, stream = false, onToken } = options;
   const maxTokens = resolveMaxTokens(options.maxTokens);
-  const provider = getProvider();
+  const provider = providerForPurpose(options.purpose);
 
   for (let attempt = 0; attempt <= RETRY_COUNT; attempt++) {
     try {
