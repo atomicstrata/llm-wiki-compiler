@@ -6,11 +6,11 @@
  * expose an embeddings endpoint, so `embed()` and `embedBatch()` fail closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { NODECODE_BASE_URL } from "../utils/constants.js";
 
 /** Nodecode-backed LLM provider using the OpenAI-compatible chat endpoint. */
-export class NodecodeProvider extends OpenAIProvider {
+export class NodecodeProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: NODECODE_BASE_URL, apiKey });
   }

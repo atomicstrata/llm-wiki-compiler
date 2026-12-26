@@ -5,11 +5,11 @@
  * `provider/model`. It has no embeddings endpoint, so `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { HOPSCOTCH_BASE_URL } from "../utils/constants.js";
 
 /** Hopscotch-backed LLM provider using the OpenAI-compatible endpoint. */
-export class HopscotchProvider extends OpenAIProvider {
+export class HopscotchProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: HOPSCOTCH_BASE_URL, apiKey });
   }

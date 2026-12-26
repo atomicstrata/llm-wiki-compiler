@@ -203,6 +203,8 @@ Use the `openai` provider for any OpenAI-compatible server, including cloud Open
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate endpoint for embeddings. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for that separate embeddings endpoint. When unset, the embeddings client reuses `OPENAI_API_KEY` - set this whenever the endpoint belongs to someone else |
 
+The OpenAI SDK also reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS` and `OPENAI_ADMIN_KEY` from the environment. These apply only to the `openai` provider, including its separate embeddings endpoint. llmwiki never sends them to another provider, such as a hosted gateway or Ollama.
+
 **GPT-6 Luna on a compatible gateway**
 
 If your endpoint exposes `gpt-6-luna`, select it with the existing model setting:

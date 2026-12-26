@@ -88,6 +88,8 @@ Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - 
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate base URL for embeddings requests. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for embeddings requests. When unset, embeddings reuse `OPENAI_API_KEY` - set this whenever the embeddings endpoint belongs to someone else |
 
+The OpenAI SDK also reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS` and `OPENAI_ADMIN_KEY` from the environment. These apply only to the `openai` provider, including its separate embeddings endpoint. llmwiki never sends them to another provider, such as a hosted gateway or Ollama.
+
 ## Dedicated concept extraction
 
 Concept extraction can use its own OpenAI-compatible endpoint while a different provider writes pages and answers queries. This is opt-in: with none of these variables set, extraction uses the provider selected by `LLMWIKI_PROVIDER` exactly as before.
@@ -398,6 +400,12 @@ Non-numeric, zero, or negative values are silently ignored and the next source i
 | `LLMWIKI_MAX_SOURCE_CHARS` | `100000` | Characters of a source kept before truncation. Raise it to keep a long PDF or transcript whole; the saved file still records `truncated: true` and `originalChars` when the extract runs past the limit, and the warning names how many characters were dropped. Must be an integer of at least `50`; anything else stops the ingest with an error naming the variable |
 
 ---
+
+## Query
+
+| Variable | Default | Description |
+|---|---|---|
+| `LLMWIKI_QUERY_PAGE_LIMIT` | `5` | Most wiki pages `llmwiki query`, SDK `wiki.query` and MCP `query_wiki` read for one answer. An integer from `1` to `50`; anything else stops the query with an error naming the variable. Blank means the default. `llmwiki query --pages` and the SDK `pageLimit` option override it. Above `5`, retrieval also gathers more candidates to fill it, and the query warns: each extra page is sent to the model as input, so a question can cost more and get closer to the model's context limit. Does not affect `search`. See [page limit](/cli/query#page-limit) |
 
 ## Compile
 
