@@ -113,7 +113,7 @@ export async function withRegisteredProjectLockWith<T>(gate: RegisteredProjectGa
 }
 
 /** What a cooperative writer was about to do when the project was busy; it names the operation in the refusal. */
-export type CooperativeWrite = "source save" | "source delete" | "schema init";
+export type CooperativeWrite = "source save" | "source delete" | "source removal" | "schema init";
 
 /**
  * A cooperative writer could not take the project lock within its bounded

@@ -28,6 +28,7 @@ import type { Page, PageRef, ListPagesOptions, ListPagesResult } from "../pages/
 import type { PageRecord } from "../pages/read.js";
 import type { SelectedPageRef, SearchWarning } from "../search/retrieval.js";
 import type { JsonExportDocument, ExportJsonOptions } from "../export/json-export.js";
+import type { RemoveSourceResult } from "../sources/remove-source.js";
 import type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
 import type { AttestPageSourcesInput, AttestPageSourcesResult } from "../sources/attest.js";
 import type { OkfExportReport } from "../export/okf/run.js";
@@ -458,6 +459,16 @@ export interface WikiCore {
    *  Returns true if deleted, false if not found. The compiled page in `wiki/` is NOT removed
    *  immediately — reconciliation happens on the next `compile()`. No LLM required. */
   deleteSource(id: string): Promise<boolean>;
+  /**
+   * Remove a source and everything compiled from it now: its kept originals,
+   * the pages it owns or shares, their vectors and index entries, and the
+   * proposals made only from it. The next `compile()` writes the shared pages
+   * again from their other sources. Returns null if the source and everything
+   * compiled from it are already gone, so calling it again finishes a removal
+   * that was interrupted. No LLM or
+   * embedding provider is called.
+   */
+  removeSource(id: string): Promise<RemoveSourceResult | null>;
   /**
    * Record a caller's attestation that an AUTHORED default-profile concept page
    * was written from exact source versions, so `status()`, `exportJson()` and the

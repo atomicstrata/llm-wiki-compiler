@@ -424,7 +424,24 @@ Review candidates require fresh approval after all pending targets are published
 </ParamField>
 
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">
-  Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
+  Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. To remove the compiled pages at once, use `removeSource`. No credentials required.
+</ParamField>
+
+<ParamField body="wiki.removeSource(id)" type="Promise<RemoveSourceResult | null>">
+  Remove a source and what was compiled from it, now rather than at the next compile. Returns `null` if there is no such source and nothing compiled from it or kept for it is left. `null` does not mean that nothing names the source: your own pages and imported drafts still can, and they are listed only when something was removed. No credentials required: no model or embedding provider is called.
+
+  When it returns, these are gone:
+
+  - the source file and any originals kept for it
+  - every compiled page that lists it, including pages it shares with other sources, together with their vectors and index entries
+  - all generated schema seed pages, if the source had any pages: nothing records which pages a seed page was written from, and the next compile writes them again, as every compile without `review` does
+  - pending proposals made only from it or compiled for a page that is gone, except imported drafts and proposals whose `id` does not match their file name
+
+  The result lists `pagesRemoved`, which do not come back, and `pagesToRebuild`, which the next `compile()` without `review` writes again, without this source. Until then those pages are missing, and queries cannot use them. That compile also gives the other pages of those sources new summaries and tags, because the old ones may repeat what the source said.
+
+  Some things are kept, because they may hold your own work. `stillNaming.pages` lists the pages that cite the source or link to a removed page: saved answers, authored and typed pages, and pages of other sources. It also lists generated seed pages that the schema no longer declares, because nothing records what those were written from. `stillNaming.proposals` lists, by file name, the proposals that were kept although they name the source or are for a removed page. If an imported draft is for a shared page, the next `compile()` puts the page it writes in the place of the draft and holds it for your review, so that page stays missing until you approve it. A proposal for a shared page whose `id` does not match its file name stops `compile()` from writing the page until you reject the proposal by its file name. Check these yourself: they can repeat what the source said. `log.md` keeps the names of past compiles' pages.
+
+  If the call is interrupted, call it again with the same id to finish. It also clears what is left of a source that `deleteSource` and a compile have already dealt with, such as orphaned pages. It refuses, before changing anything, when the project's records or the saved vectors cannot be read, when a page is over 16 MiB, and on a `local-indexed` project. `SDK_FEATURES.removeSource` is `true` in versions that have it.
 </ParamField>
 
 <ParamField body="wiki.attestPageSources(input)" type="Promise<AttestPageSourcesResult>">

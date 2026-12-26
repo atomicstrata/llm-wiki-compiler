@@ -6,10 +6,12 @@
  * honored one. A name is added when its option ships and is never reused.
  */
 
-/** Options this version honors, by name. An older version has no such name, or no `SDK_FEATURES` at all. */
+/** Options and methods this version has, by name. An older version has no such name, or no `SDK_FEATURES` at all. */
 export const SDK_FEATURES = Object.freeze({
   /** `ingestedAt` on `ingest` and `ingestText`. */
   ingestedAt: true,
   /** `compiledAt` on `compile` and on a `runCompilerOperation` compile. */
   compiledAt: true,
+  /** `removeSource`. */
+  removeSource: true,
 } as const);

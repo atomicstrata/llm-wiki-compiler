@@ -22,6 +22,7 @@
  * immediately with a clear error message.
  */
 
+import { removeSource } from "../sources/remove-source.js";
 import path from "node:path";
 import { locationIsNonDirectorySync } from "../storage/disk-locations.js";
 import { withQuiet } from "../utils/output.js";
@@ -175,6 +176,9 @@ export function createWikiCoreAtRoot(root: string, options: CreateWikiOptions): 
 
     // Under the project lock on every project; the gated lock once registered.
     deleteSource: (id) => runQuiet(() => withCooperativeWriterLock(root, "source delete", () => deleteSourceRouted(root, id))),
+
+    // Takes the same lock itself.
+    removeSource: (id) => runQuiet(() => removeSource(root, id)),
 
     // Takes the project mutation lock itself, so no extra gate here.
     attestPageSources: (input) => runQuiet(() => attestPageSources(root, input)),
