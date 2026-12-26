@@ -16,6 +16,7 @@ import { slugify } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
 import type { WikiState, SourceChange, ExtractedConcept } from "../utils/types.js";
 import type { CompileStateDraft } from "./compile-state-draft.js";
+import { recordTime } from "../utils/record-time.js";
 
 export interface ExtractionResult {
   sourceFile: string;
@@ -24,6 +25,8 @@ export interface ExtractionResult {
   concepts: ExtractedConcept[];
   /** Invalid extraction output; an explicit empty array is a successful result. */
   failed?: true;
+  /** A successful extraction whose every concept names an attested authored page, so none is compiled. */
+  authoredOnly?: true;
   /** Committed metadata reused for an unchanged contributor, not new work. */
   reused?: true;
   /** Prior assignments also need regeneration if fresh extraction drops them. */
@@ -393,7 +396,7 @@ export function freezeFailedExtractions(
     draft.setSource(result.sourceFile, {
       hash: "",
       concepts: oldConcepts,
-      compiledAt: new Date().toISOString(),
+      compiledAt: recordTime(),
     });
   }
 }

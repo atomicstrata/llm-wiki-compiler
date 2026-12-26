@@ -31,7 +31,7 @@ import { loadSourceSelection } from "../sources/selection.js";
 import { deleteSource, listSources } from "../sources/store.js";
 import type { ListSourcesOptions, ListSourcesResult } from "../sources/source-record.js";
 import { journalHealthWarning } from "../trust/journal-health-warning.js";
-import { diskSourceWriterLeaves, saveSourceWith } from "../utils/source-writer.js";
+import { diskSourceWriterLeaves, saveSourceWith, type SourceWriterLeaves } from "../utils/source-writer.js";
 import type { WriteStatus } from "../utils/types.js";
 import { captureDirStamps } from "./files.js";
 import { catalogMetaOf, openCatalog } from "./meta.js";
@@ -96,13 +96,25 @@ export async function routedListSources(root: string, options: ListSourcesOption
   return listSourcesIndexed(root, await openActiveCatalog(root), await loadSourceSelection(root), options);
 }
 
+/** The writer's leaves with a step that must succeed, once the source's id is settled, before the source is written. */
+function leavesAfter(leaves: SourceWriterLeaves, beforeWrite: (id: string) => Promise<void>): SourceWriterLeaves {
+  return {
+    ...leaves,
+    createExclusive: async (dir, name, text) => { await beforeWrite(name); await leaves.createExclusive(dir, name, text); },
+    overwrite: async (dir, name, text) => { await beforeWrite(name); await leaves.overwrite(dir, name, text); },
+  };
+}
+
 /**
  * Save an ingested source on the active authority. The caller holds the gated
  * project lock (an indexed project always carries a scale record, so the
- * registered-project wrapper takes it).
+ * registered-project wrapper takes it). `beforeWrite` runs only when the source
+ * is about to be written; if it fails, the source is left as it was.
  */
-export async function saveSourceRouted(root: string, title: string, document: string, source: string): Promise<{ path: string; writeStatus: WriteStatus }> {
-  const leaves = diskSourceWriterLeaves(root);
+export async function saveSourceRouted(
+  root: string, title: string, document: string, source: string, beforeWrite?: (id: string) => Promise<void>,
+): Promise<{ path: string; writeStatus: WriteStatus }> {
+  const leaves = beforeWrite ? leavesAfter(diskSourceWriterLeaves(root), beforeWrite) : diskSourceWriterLeaves(root);
   if (!(await indexedActive(root))) return saveSourceWith(leaves, title, document, source);
   assertSourceDocumentFits(document);
   let store = await openActiveCatalog(root);

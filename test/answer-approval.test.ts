@@ -16,6 +16,17 @@ import { buildResearchLiteProject } from "./fixtures/profile-fixtures.js";
 import { usePublicationRoot, propose, candidateBytes, retained, generic, expectApprovalRefused, approvePage, expectApprovedAndCleared } from "./fixtures/publication-review.js";
 
 const root = usePublicationRoot();
+it("approves a qualified retained reference without changing its bytes", async () => {
+  await expectApprovedAndCleared(root.dir, await propose(root.dir, "[[concepts/alpha]]"));
+});
+
+it("freshly refuses a qualified reference whose retained target was deleted", async () => {
+  const candidate = await propose(root.dir, "[[concepts/alpha]]");
+  const before = await candidateBytes(root.dir, candidate.id);
+  await unlink(path.join(root.dir, "wiki/concepts/alpha.md"));
+  await expectApprovalRefused(root.dir, candidate, before);
+});
+
 it("refuses pending answer, legitimately approves target, then publishes and clears only the answer", async () => {
   const target = await generic(root.dir, "future", "Future body.");
   const candidate = await propose(root.dir, "[[future]]");

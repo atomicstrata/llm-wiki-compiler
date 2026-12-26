@@ -2,7 +2,7 @@
  * @file src/preparations/lifecycle-snapshot/storage.ts
  * @description Pure Task 9C projection from confined lifecycle file
  * observations to immutable registry totals. Literal paths determine count;
- * device/inode identity alone deduplicates physical bytes, and conflicting
+ * the exact device/inode identity alone deduplicates physical bytes, and conflicting
  * observations conservatively poison health rather than choosing authority.
  */
 
@@ -15,11 +15,6 @@ import type {
   PreparationLifecycleStorageV1,
 } from "./types.js";
 
-/** Physical identity used only to avoid charging one inode more than once. */
-function physicalIdentity(file: { readonly dev: number; readonly ino: number }): string {
-  return `${file.dev}:${file.ino}`;
-}
-
 /** Aggregate one registry while detecting an impossible size identity split. */
 function storageEntry(
   observed: LifecycleRegistryStorageObservation,
@@ -29,7 +24,7 @@ function storageEntry(
   let identityConflict = false;
   for (const file of observed.files) {
     paths.add(file.path);
-    const identity = physicalIdentity(file);
+    const identity = file.physicalId;
     const current = physicalBytes.get(identity);
     if (current !== undefined && current !== file.bytes) identityConflict = true;
     if (current === undefined) physicalBytes.set(identity, file.bytes);

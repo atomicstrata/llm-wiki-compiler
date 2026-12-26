@@ -66,6 +66,7 @@ function memoryProject(files: Record<string, string>): { access: CompileAccess; 
       return { ...draft, id: `${draft.slug}-memory`, generatedAt: "fixed" } as ReviewCandidate;
     },
     discardCandidatesForSlug: async () => {},
+    hasUnresolvedEdit: async () => false,
   });
   return { access, drafts };
 }

@@ -38,17 +38,20 @@ export type {
 export type { RecordIntentV1 } from "./operation-bundles/record-intent.js";
 export type { PreparedEffectRefV1 } from "./operation-bundles/prepare-record.js";
 export type { SdkOperationOptions, WikiOperationSurface, RecordPreparationResultV1 } from "./sdk/operations-facade.js";
-export type { CreateWikiOptions, SdkCompileOptions, ContextPackOptions } from "./sdk/core-types.js";
+export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, ContextPackOptions } from "./sdk/core-types.js";
 export type { IngestResult, CompileResult, QueryResult } from "./utils/types.js";
 export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-types.js";
 export type { IngestTextInput } from "./commands/ingest.js";
+export { SDK_FEATURES } from "./sdk/features.js";
 export type { LintSummary } from "./linter/types.js";
 export type { TieredLintReportV1, LintTierV1 } from "./linter/tiers.js";
 export type { ContextPack } from "./context/types.js";
 export type { EvalReport } from "./eval/types.js";
 export type { WikiStatus } from "./status/collect.js";
 export type { PageRecord } from "./pages/read.js";
-export type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
+export type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
+export { AttestationRefusedError } from "./sources/attest.js";
+export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "./sources/attest.js";
 export type { WriteStatus } from "./utils/types.js";
 export type { OkfExportReport } from "./export/okf/run.js";
 export type { OkfImportReport, OkfImportSkip, OkfImportedPage } from "./import/run.js";
@@ -206,3 +209,4 @@ export { openFederation, type OpenFederationOptions } from "./portable/federatio
 export { FEDERATION_CAPABILITY, FEDERATION_LIMITS, FEDERATION_PROTOCOL_V2 } from "./portable/federation/contracts.js";
 export type * from "./portable/federation/contracts.js";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "./compiler/batch/contracts.js";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";

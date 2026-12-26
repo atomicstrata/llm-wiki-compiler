@@ -66,14 +66,34 @@ it("leaves default pages without a typed context key", async () => {
   expect(snapshot.pages[0]).not.toHaveProperty("entityContext");
 });
 
+it("links the citations of a default page to the cited source lines", async () => {
+  await mkdir(path.join(ctx.dir, "sources"));
+  await writeFile(path.join(ctx.dir, "sources/report.md"), "One.\nTwo.\n");
+  await writeFile(path.join(ctx.dir, "wiki/concepts/basic.md"), "---\ntitle: Basic\n---\nLines ^[report.md:1-2]. Whole ^[report.md]. Missing ^[absent.md:1-2]\n");
+  const server = await startViewerServer(await buildViewerSnapshot(ctx.dir), { host: "127.0.0.1", port: 0 });
+  servers.push(server);
+  const payload = await (await fetch(`http://${server.host}:${server.port}/api/page/concepts/basic`)).json();
+  const doc = await mountPayload(payload, "#/concepts/basic");
+  const links = [...doc.querySelectorAll(".citation-chip a")].map((link) => link.getAttribute("href"));
+  expect(links).toEqual(["#/_source/report.md?start=1&end=2", "#/_source/report.md"]);
+  expect(doc.querySelectorAll(".citation-chip")).toHaveLength(3);
+  expect(doc.querySelector("[data-entity-context]")).toBeNull();
+});
+
+it.each(["#/concepts/basic", "#/index"])("links the citation of a nested source at %s", async (route) => {
+  const html = '<p><span class="citation-chip" data-file="archive/report.md" data-resolved="true" data-line-start="1" data-line-end="2">archive/report.md:1-2</span></p>';
+  const doc = await mountPayload({ title: "Basic", pageDirectory: "concepts", html }, route);
+  expect(doc.querySelector(".citation-chip a")?.getAttribute("href")).toBe("#/_source/archive%2Freport.md?start=1&end=2");
+});
+
 /** Render the actual server payload through the bundled client route. */
-async function mountPayload(payload: Record<string, unknown>): Promise<Document> {
+async function mountPayload(payload: Record<string, unknown>, route = "#/articles/port-strike-latest"): Promise<Document> {
   const { dom, flush } = await mountViewerDom(url => {
     if (url.endsWith("/api/pages")) return jsonResponse({ project: {}, pages: [], counts: {}, profilePipeline: { entityTypes: [{ type: "articles", directory: "wiki/articles", fields: [] }] } });
     if (url.endsWith("/api/health")) return jsonResponse({ lint: null });
-    if (url.includes("/api/page/")) return jsonResponse(payload);
+    if (url.includes("/api/page/") || url.endsWith("/api/index")) return jsonResponse(payload);
     return null;
-  }, "#/articles/port-strike-latest");
+  }, route);
   await flush();
   return dom.window.document;
 }
