@@ -258,6 +258,10 @@ The server loads no embedding model by default, so this example turns embedding 
 
 [AssetFeed](https://assetfeed.com/models/embeddings) serves an OpenAI-format embeddings endpoint, so it works through the embeddings override. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). `assetfeed/assetfeed-embed-v1` returns 1024-dimension vectors by default.
 
+AssetFeed's [embeddings page](https://assetfeed.com/models/embeddings) now lists v1 as an earlier version, with `v1.3` at 768 dimensions. This example keeps v1. Moving an existing wiki to another embedding model means embedding it again.
+
+AssetFeed's [data policy](https://assetfeed.com/inference-data-policy) also states that it may route requests to devices operated by AssetFeed or by partners, or to rented servers in other regions.
+
 ```bash
 if [[ -z "${ASSETFEED_API_KEY:+${ASSETFEED_API_KEY//[[:space:]]/}}" ]]; then
   echo "Set ASSETFEED_API_KEY to your AssetFeed key first." >&2
@@ -373,6 +377,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `orcarouter` provider routes calls through [OrcaRouter](https://www.orcarouter.ai), a hosted multi-provider AI gateway that exposes an OpenAI-compatible API. Model names are namespaced by upstream provider (for example `openai/gpt-4o-mini`), and the built-in default model is `openai/gpt-4o-mini`.
 
+<Warning>
+  OrcaRouter's docs describe an enterprise ["First-party only" policy](https://docs.orcarouter.ai/governance/enterprise/model-policy.md) under which requests go only to the model's own maker, "never through a reseller channel". Without that restriction, a request may be routed through a reseller channel.
+</Warning>
+
 The default is a smaller model to keep compilation costs down. For more demanding source material, set `LLMWIKI_MODEL` to a stronger namespaced model that supports tool calls; concept extraction requires structured tool arguments.
 
 For a namespaced reasoning model, automatic request-field detection does not
@@ -388,7 +396,7 @@ unprefixed GPT-5.6 and GPT-6 Luna defaults do not apply to a namespaced id. See
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `orcarouter` |
 | `ORCAROUTER_API_KEY` | Yes | Your OrcaRouter API key (`sk-orca-...`) |
-| `LLMWIKI_MODEL` | No | Model name override. OrcaRouter requires a namespaced id such as `openai/gpt-4o-mini` or `anthropic/claude-sonnet-4-6` |
+| `LLMWIKI_MODEL` | No | Model name override. OrcaRouter requires a namespaced id such as `openai/gpt-4o-mini` or `anthropic/claude-sonnet-4.6` |
 
 **Setup**
 
@@ -400,7 +408,7 @@ llmwiki compile
 
 **Embeddings**
 
-The embeddings integration uses OrcaRouter's documented OpenAI-compatible API
+The embeddings integration uses OrcaRouter's OpenAI-compatible API
 with the same gateway endpoint and `ORCAROUTER_API_KEY`. Choose an embedding
 model listed in the gateway's catalogue.
 The default embedding model is `openai/text-embedding-3-small`; set
@@ -476,6 +484,10 @@ not guarantees provided by this adapter.
 
 The `atlascloud` provider routes calls through [Atlas Cloud](https://www.atlascloud.ai), a hosted gateway exposing an OpenAI-compatible API across models from several vendors. Model names are namespaced by publisher (for example `qwen/qwen3.5-35b-a3b`).
 
+<Warning>
+  Atlas Cloud's [data retention policy](https://www.atlascloud.ai/data-retention) states that customer content may be retained for up to seven days on its standard services, that zero data retention is offered to eligible enterprise customers, and that where a third-party model provider is involved, that provider's own retention and training practices may apply.
+</Warning>
+
 Namespaced model ids do not receive automatic reasoning-prefix detection. If
 the selected model requires `max_completion_tokens`, set
 `LLMWIKI_OPENAI_TOKEN_PARAM=max_completion_tokens`; configure reasoning effort
@@ -490,7 +502,7 @@ only with a value that model supports. See
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `atlascloud` (or `atlas-cloud`, `atlas`) |
 | `ATLASCLOUD_API_KEY` | Yes | Your Atlas Cloud API key. `ATLAS_CLOUD_API_KEY` is accepted as an alternative |
-| `LLMWIKI_MODEL` | No | Model override. Must be a namespaced id such as `deepseek-ai/deepseek-v3.2` |
+| `LLMWIKI_MODEL` | No | Model override. Must be a namespaced id from Atlas Cloud's catalogue, in the same form as the default `qwen/qwen3.5-35b-a3b` |
 | `ATLASCLOUD_BASE_URL` | No | Override the API base URL. `ATLAS_CLOUD_BASE_URL` is accepted as an alternative |
 
 **Setup**
@@ -503,7 +515,7 @@ llmwiki compile
 
 **Choosing a model**
 
-`llmwiki compile` extracts concepts through a tool call and requires the model to return tool arguments, so an override must be a model Atlas Cloud lists as supporting tools. The default, `qwen/qwen3.5-35b-a3b`, does. A model without tool support fails on the first extraction request rather than degrading.
+`llmwiki compile` extracts concepts through a tool call and requires the model to return tool arguments, so an override must be a model Atlas Cloud lists as supporting tools. The default, `qwen/qwen3.5-35b-a3b`, does. A model without tool support fails on the first extraction request rather than degrading. An earlier version of this page gave `deepseek-ai/deepseek-v3.2` as an example; that id is no longer in Atlas Cloud's [public catalogue](https://api.atlascloud.ai/api/v1/models).
 
 **Embeddings**
 
@@ -518,7 +530,11 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Runcrate">
 
-The `runcrate` provider routes chat and tool calls through [Runcrate](https://www.runcrate.ai), an AI cloud that serves open models through an OpenAI-compatible API at `https://api.runcrate.ai/v1`.
+The `runcrate` provider routes chat and tool calls through [Runcrate](https://www.runcrate.ai), an aggregator of upstream model providers with an OpenAI-compatible API at `https://api.runcrate.ai/v1`.
+
+<Warning>
+  Runcrate's [security page](https://www.runcrate.ai/security) states that inference requests are served by third-party model providers chosen per request, that each provider handles requests under its own terms, and that Runcrate does not offer upstream zero-retention, no-training, or regional guarantees.
+</Warning>
 
 **Variables**
 
@@ -552,7 +568,11 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Morse">
 
-The `morse` provider routes chat and tool calls through [Morse](https://trymorse.ai/inference?src=gh-llm-wiki-compiler), a private inference API with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models alongside standard ones.
+The `morse` provider routes chat and tool calls through [Morse](https://trymorse.ai/inference), which calls itself a private inference API, with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models alongside standard ones.
+
+<Warning>
+  The default model, `z-ai/glm-5.3-flash-uncensored`, is an abliterated (modified to refuse less), uncensored variant. Morse's [catalogue](https://inference.trymorse.ai/v1/models) lists a single provider for it, `heabsy`, on its private tier. "Private" is Morse's own term: its [privacy tier docs](https://trymorse.ai/inference/docs/privacy-tiers) say the provider keeps nothing under a contract or its published policy, and call that "a promise, not a proof". Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it.
+</Warning>
 
 **Variables**
 
@@ -588,6 +608,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `nodecode` provider routes chat and tool calls through [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that Foresight Labs operates the service in the EU with memory-only zero data retention and a 1M-token context window on `nodecode-cyber-v1`. These are the provider's claims, not guarantees verified by llmwiki.
 
+<Warning>
+  Nodecode [describes](https://nodecode.ai/cyber) the default model, `nodecode-cyber-v1`, as "an abliterated version of DeepSeek V4.1 Flash 1214" and says "DeepSeek didn't make or release it." Abliteration here means the model was modified to refuse less. Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it.
+</Warning>
+
 **Variables**
 
 | Variable | Required | Description |
@@ -622,6 +646,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `atlara` provider sends chat and tool calls to [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1`. Prompts and source excerpts sent to the model leave your machine. This integration does not connect to the Atlara desktop app or run a model locally. API docs: [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs).
 
+<Warning>
+  Atlara's [terms](https://atlara.ai/terms) (section 5, updated 4 November 2026) state: unless you configure otherwise, a request may be served by another participant's device on its shared compute network. The terms say this can be turned off per organization or per API key. Turn it off in Atlara for the key you use with llmwiki before sending private sources.
+</Warning>
+
 **Variables**
 
 | Variable | Required | Description |
@@ -655,6 +683,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   <Tab title="Hopscotch">
 
 The `hopscotch` provider sends chat and tool calls to [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model`, such as `z-ai/glm-5.3` or `anthropic/claude-sonnet-5-5`.
+
+<Warning>
+  What Hopscotch logs and what an upstream provider keeps are separate. Hopscotch [states](https://docs.hopscotchlabs.ai/manage/data-and-privacy.md) that it records metadata about a request, not its content, with one exception: prompts it refuses under its rules on child sexual abuse material and non-consensual intimate imagery are kept, encrypted, for one year. Requiring zero data retention from upstream providers is a setting that Hopscotch's [docs](https://docs.hopscotchlabs.ai/manage/zero-data-retention.md) say "is off until set", and they describe it as "a record we keep, not a test we run". Set it before sending private sources if you need it.
+</Warning>
 
 **Variables**
 

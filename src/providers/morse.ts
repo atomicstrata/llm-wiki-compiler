@@ -1,7 +1,7 @@
 /**
  * Morse LLM provider implementation.
  *
- * Morse is a private inference API with an OpenAI-compatible chat completions
+ * Morse offers what it calls a private inference API with an OpenAI-compatible chat completions
  * endpoint whose catalogue includes uncensored open-weight models. Embeddings
  * are not wired up for this provider in llmwiki, so `embed()` fails closed.
  */

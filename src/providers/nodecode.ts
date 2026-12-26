@@ -2,7 +2,7 @@
  * Nodecode LLM provider implementation.
  *
  * Nodecode exposes an OpenAI-compatible chat completions API serving
- * `nodecode-cyber-v1` with memory-only zero data retention. The API does not
+ * `nodecode-cyber-v1`; Nodecode states that it keeps no prompts or responses. The API does not
  * expose an embeddings endpoint, so `embed()` and `embedBatch()` fail closed.
  */
 
