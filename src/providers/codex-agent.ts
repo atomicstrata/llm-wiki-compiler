@@ -15,7 +15,8 @@ import { openFileNoFollow } from "../utils/no-follow-open.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { LLMMessage, LLMProvider, LLMTool } from "../utils/provider.js";
-import { registerCodexProcess, removeCodexCwd, signalCodexTree } from "./codex-agent-lifecycle.js";
+import { registerCodexProcess, removeCodexCwd } from "./codex-agent-lifecycle.js";
+import { signalTree } from "../utils/process-tree.js";
 import { dropNullOptionals, toStrictSchema } from "./codex-strict-schema.js";
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -226,9 +227,9 @@ function runCodex(
     function terminate(reason: TerminationReason): void {
       if (state.reason) return;
       state.reason = reason;
-      signalCodexTree(child, "SIGTERM");
+      signalTree(child, "SIGTERM");
       state.forceTimer = setTimeout(
-        () => signalCodexTree(child, "SIGKILL"),
+        () => signalTree(child, "SIGKILL"),
         options.terminateGraceMs,
       );
     }

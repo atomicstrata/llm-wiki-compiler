@@ -100,6 +100,42 @@ describe("renderDoclingDocument", () => {
     expect(content).toBe(EXPECTED.replace("- North pier\n2. South pier", "- [25] North pier\n- (a) South pier"));
   });
 
+  it("keeps a table on its own page when its caption is on another", () => {
+    const other = doclingDocument();
+    (other.tables as { prov: object[] }[])[0]!.prov = [{ page_no: 2 }];
+    const [first, second] = renderDoclingDocument(JSON.stringify(other)).content.split("-- 1 of 3 --");
+    expect(first).toContain("Table 1. Costs by year");
+    expect(first).not.toContain("| Item |");
+    expect(second!.split("-- 2 of 3 --")[0]).toContain("| Item | 2025 | 2026 |");
+  });
+
+  it.each([["missing", { "1": {}, "3": {}, "4": {} }], ["repeated", { "1": {}, "2": {}, "02": {} }]])("refuses a list of pages with one %s", (_name, pages) => {
+    expect(() => renderDoclingDocument(JSON.stringify({ ...doclingDocument(), pages }))).toThrow("its pages are not numbered 1 to 3");
+  });
+
+  it("refuses a table without a page instead of giving it the page before", () => {
+    const other = doclingDocument();
+    (other.tables as { prov: object[] }[])[0]!.prov = [];
+    expect(() => renderDoclingDocument(JSON.stringify(other))).toThrow("a table does not say which page it is on");
+  });
+
+  it("refuses a table that runs over pages, because its rows do not say which page they are on", () => {
+    const other = doclingDocument();
+    (other.tables as { prov: object[] }[])[0]!.prov = [{ page_no: 1 }, { page_no: 2 }];
+    expect(() => renderDoclingDocument(JSON.stringify(other))).toThrow("a table runs over pages 1 and 2");
+  });
+
+  it.each([
+    ["one table of 100,000 by 100,000 places", [{ num_rows: 100_000, num_cols: 100_000, table_cells: [tableCell(0, 0, "one")] }]],
+    ["a table of many rows without columns", [{ num_rows: 100_000_000, num_cols: 0, table_cells: [] as object[] }]],
+    ["tables that are too large together", [0, 1].map(() => ({ num_rows: 600, num_cols: 1000, table_cells: [tableCell(0, 0, "one")] }))],
+    ["a long text repeated over a wide cell", [{ num_rows: 1, num_cols: 6000, table_cells: [tableCell(0, 0, "x".repeat(10_000), 6000)] }]],
+  ])("refuses %s before building it", (_name, tables) => {
+    const other = doclingDocument();
+    tables.forEach((data, index) => { (other.tables as { data: object }[])[index]!.data = data; });
+    expect(() => renderDoclingDocument(JSON.stringify(other))).toThrow("its tables are too large");
+  });
+
   it("says when nothing on any page could be read", () => {
     const blank = { ...doclingDocument(), texts: [], groups: [], pictures: [], body: { self_ref: "#/body", label: "", children: [{ $ref: "#/tables/1" }] } };
     expect(renderDoclingDocument(JSON.stringify(blank)).hasText).toBe(false);

@@ -6,30 +6,38 @@
  */
 
 import { afterEach, describe, expect, it } from "bun:test";
-import { readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { managedTempRoots } from "./fixtures/managed-temp-roots.js";
 import { exec } from "./fixtures/run-cli.js";
+import { withPrivateTempFolder } from "../src/utils/private-temp-folder.js";
+import { withQuiet } from "../src/utils/output.js";
 
 const MODULE = path.resolve(import.meta.dirname, "../src/utils/private-temp-folder.ts");
 const roots = managedTempRoots();
 afterEach(() => roots.cleanup());
 
-/** Interrupt a process holding two nested folders, after `before` has run in it. */
-async function interruptNested(before: string): Promise<{ output: string; signal?: string; left: string[] }> {
+/** Puts a file in `folder` that cannot be removed until its own folder is unlocked. */
+const LOCKED = `mkdirSync(folder + "/kept"); writeFileSync(folder + "/kept/copy", ""); chmodSync(folder + "/kept", 0o500);`;
+
+/** Interrupt a process holding two nested folders, after `before` has run in it and `inside` in the inner one. */
+async function interruptNested(before: string, inside = ""): Promise<{ output: string; signal?: string; left: string[] }> {
   const temporary = await roots.create("private-temp");
   const script = path.join(await roots.create("private-temp-script"), "run.ts");
   await writeFile(script, `import { withPrivateTempFolder } from ${JSON.stringify(MODULE)};
 ${before}
-await withPrivateTempFolder("llmwiki-outer-", () => withPrivateTempFolder("llmwiki-inner-", (_folder, interrupted) => {
-  interrupted.addEventListener("abort", () => console.log("stopped"));
+await withPrivateTempFolder("llmwiki-outer-", () => withPrivateTempFolder("llmwiki-inner-", (folder, hold) => {
+  ${inside}
+  hold({ stop: async () => console.log("stopped"), kill() {} });
   setInterval(() => {}, 1000);
   process.kill(process.pid, "SIGINT");
   return new Promise(() => {});
 }));`);
   const run = await exec(process.execPath, [script], { env: { ...process.env, TMPDIR: temporary } })
     .catch((error: { stdout: string; signal: string }) => error);
-  return { output: run.stdout, signal: "signal" in run ? run.signal : undefined, left: (await readdir(temporary)).filter((name) => name.startsWith("llmwiki-")) };
+  const left = (await readdir(temporary)).filter((name) => name.startsWith("llmwiki-"));
+  for (const name of left) await chmod(path.join(temporary, name, "kept"), 0o700);
+  return { output: run.stdout, signal: "signal" in run ? run.signal : undefined, left };
 }
 
 describe.skipIf(process.platform === "win32")("withPrivateTempFolder when interrupted", () => {
@@ -42,7 +50,27 @@ describe.skipIf(process.platform === "win32")("withPrivateTempFolder when interr
     expect(await interruptNested(ending)).toEqual({ output: "stopped\nown ending\n", signal: undefined, left: [] });
   });
 
+  it.skipIf(process.getuid?.() === 0)("still ends as an interrupted program does when a folder cannot be removed, and names it", async () => {
+    const { output, signal, left } = await interruptNested(`import { chmodSync, mkdirSync, writeFileSync } from "node:fs";`, LOCKED);
+    expect(signal).toBe("SIGINT");
+    expect(left).toEqual([expect.stringMatching(/^llmwiki-inner-/)]);
+    expect(output).toContain(left[0]!);
+  });
+
   it("cleans up before a program's own handler exits at once", async () => {
     expect(await interruptNested(`process.once("SIGINT", () => process.exit(0));`)).toEqual({ output: "stopped\n", signal: undefined, left: [] });
   });
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("reports why the work failed even when the folder cannot be removed", async () => {
+  let kept = "";
+  await expect(withQuiet(() => withPrivateTempFolder("llmwiki-locked-", async (folder) => {
+    kept = path.join(folder, "kept");
+    await mkdir(kept);
+    await writeFile(path.join(kept, "copy"), "");
+    await chmod(kept, 0o500);
+    throw new Error("the work failed");
+  }))).rejects.toThrow("the work failed");
+  await chmod(kept, 0o700);
+  await rm(path.dirname(kept), { recursive: true });
 });

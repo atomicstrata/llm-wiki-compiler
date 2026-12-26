@@ -90,6 +90,34 @@ describe.skipIf(process.platform === "win32")("ingest --pdf-reader docling", () 
     expect((await readdir(temporary)).filter((name) => name.startsWith("llmwiki-"))).toEqual([]);
   });
 
+  it("waits for a slow Docling to stop, stops what it started, and only then removes the copy", async () => {
+    const temporary = await roots.create("docling-reader-tmp");
+    // The helper ignores the request to stop and keeps making its folder again; Docling itself writes once more before it ends.
+    // Both would end with the test's own folder, so a failure here leaves nothing running.
+    const helper = `(trap '' TERM; exec 2>/dev/null; while [ -d '${bin}' ]; do mkdir -p "$TMPDIR/helper"; done) & echo $! > '${bin}/helper'`;
+    const slow = `trap 'sleep 0.3; echo late > "$TMPDIR/late.pdf" && echo wrote > "${bin}/late"; exit 0' TERM`;
+    await standIn(`${helper}\n${slow}\nkill -INT "$PPID"\nwhile [ -d '${bin}' ]; do sleep 0.05; done`);
+    const run = exec(process.execPath, [...CLI_RUNTIME_FLAGS, CLI, "ingest", pdf, "--pdf-reader", "docling"], { cwd: root, env: { ...process.env, TMPDIR: temporary } });
+    await expect(run).rejects.toMatchObject({ signal: "SIGINT" });
+    expect(await readFile(path.join(bin, "late"), "utf8")).toBe("wrote\n");
+    const helperId = Number(await readFile(path.join(bin, "helper"), "utf8"));
+    expect(() => process.kill(helperId, 0)).toThrow("ESRCH");
+    expect((await readdir(temporary)).filter((name) => name.startsWith("llmwiki-"))).toEqual([]);
+  });
+
+  it("stops what a failed Docling left running before it removes the copy", async () => {
+    await standIn(`(exec 2>/dev/null; while [ -d '${bin}' ]; do mkdir -p "$TMPDIR/helper"; done) & echo $! > '${bin}/helper'\nexit 1`);
+    await expect(ingest()).rejects.toThrow("exit code 1");
+    const helperId = Number(await readFile(path.join(bin, "helper"), "utf8"));
+    expect(() => process.kill(helperId, 0)).toThrow("ESRCH");
+    await expect(readdir((await readFile(path.join(bin, "folder"), "utf8")).trim())).rejects.toThrow("ENOENT");
+  });
+
+  it("refuses a result too large to read", async () => {
+    await standIn(`dd if=/dev/zero of="$2" bs=1 count=0 seek=209715201 2>/dev/null`);
+    await expect(ingest()).rejects.toThrow("Docling's output is over 200 MiB");
+  });
+
   it("refuses when Docling reports success but writes nothing", async () => {
     await standIn("exit 0");
     await expect(ingest()).rejects.toThrow("Docling's output could not be read");

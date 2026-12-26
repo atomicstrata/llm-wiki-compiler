@@ -69,31 +69,57 @@ const NUMBERED_MARKER = /^\d+[.)]$/;
 /** A printed bullet; any other marker, such as "[25]" or "(a)", is part of what the item says. */
 const BULLET_MARKER = /^[^\p{L}\p{N}]*$/u;
 
+/** Most places, and most characters with repeated cells counted each time, in all tables of a document. Real tables have hundreds of places. */
+const MAX_TABLE_PLACES = 1_000_000;
+const MAX_TABLE_CHARACTERS = 50_000_000;
+
+/** Counts what tables will take before they are built, because a small file can declare an enormous one. */
+class TableBudget {
+  #places = 0;
+  #characters = 0;
+
+  /** @throws When all tables so far would pass a limit. */
+  add(places: number, characters: number): void {
+    this.#places += places;
+    this.#characters += characters;
+    if (this.#places > MAX_TABLE_PLACES || this.#characters > MAX_TABLE_CHARACTERS) throw new Error("its tables are too large");
+  }
+}
+
 const oneLine = (text: string): string => text.trim().replace(/\s*\n\s*/g, " ");
+
+/** How many places of the table a cell covers. @throws When it covers none, or lies outside. */
+function placesOf(cell: Table["table_cells"][number], { num_rows, num_cols }: Table): number {
+  const rows = cell.end_row_offset_idx - cell.start_row_offset_idx;
+  const columns = cell.end_col_offset_idx - cell.start_col_offset_idx;
+  const isInside = rows > 0 && cell.end_row_offset_idx <= num_rows && columns > 0 && cell.end_col_offset_idx <= num_cols;
+  if (!isInside) throw new Error("a table value lies outside its table");
+  return rows * columns;
+}
 
 /**
  * The texts of a table by row and column. A wide or tall cell is repeated in each
  * place it covers. Docling's own `grid` is not used: when two cells share a place
  * it keeps one of them, and a value would be lost.
  */
-function gridOf({ num_rows, num_cols, table_cells }: Table): string[][] {
-  const rows = Array.from({ length: num_rows }, () => Array.from({ length: num_cols }, () => ""));
-  for (const cell of table_cells) {
+function gridOf(table: Table, budget: TableBudget): string[][] {
+  // A row takes room even without columns.
+  budget.add(table.num_rows * Math.max(1, table.num_cols), 0);
+  const rows = Array.from({ length: table.num_rows }, () => Array.from({ length: table.num_cols }, () => ""));
+  for (const cell of table.table_cells) {
     const text = oneLine(cell.text).replace(/\|/g, "\\|");
     if (text === "") continue;
-    const isInside = cell.start_row_offset_idx < cell.end_row_offset_idx && cell.end_row_offset_idx <= num_rows
-      && cell.start_col_offset_idx < cell.end_col_offset_idx && cell.end_col_offset_idx <= num_cols;
-    if (!isInside) throw new Error("a table value lies outside its table");
+    budget.add(0, text.length * placesOf(cell, table));
     for (const row of rows.slice(cell.start_row_offset_idx, cell.end_row_offset_idx)) {
-      for (let column = cell.start_col_offset_idx; column < cell.end_col_offset_idx; column++) row[column] = `${row[column]} ${text}`.trim();
+      for (let column = cell.start_col_offset_idx; column < cell.end_col_offset_idx; column++) row[column] = row[column] ? `${row[column]} ${text}` : text;
     }
   }
   return rows;
 }
 
 /** A Markdown table, or undefined when no cell holds any text. */
-function tableText(table: Table): string | undefined {
-  const rows = gridOf(table);
+function tableText(table: Table, budget: TableBudget): string | undefined {
+  const rows = gridOf(table, budget);
   if (!rows.some((row) => row.some((text) => text !== ""))) return undefined;
   const line = (texts: string[]): string => `| ${texts.join(" | ")} |`;
   const [header, ...body] = rows;
@@ -153,6 +179,7 @@ class BlockReader {
   readonly #seen = new Set<string>();
   /** Items whose text a table cell already gave. */
   readonly #inCell = new Set<Item>();
+  readonly #budget = new TableBudget();
   #page = 1;
 
   constructor(document: DoclingDocument) {
@@ -185,10 +212,15 @@ class BlockReader {
   }
 
   #writeTable(item: Item, table: Table): void {
-    // Captions are printed before what they describe; Docling lists them among its children.
+    const page = item.prov[0]?.page_no;
+    if (page === undefined) throw new Error("a table does not say which page it is on");
+    const other = item.prov.find(({ page_no }) => page_no !== page)?.page_no;
+    if (other !== undefined) throw new Error(`a table runs over pages ${page} and ${other}, and does not say which rows are on which`);
+    // Captions are printed before what they describe; Docling lists them among its children. One may be on another page.
     this.#readChildren(item, (child) => child.label === "caption");
+    this.#page = page;
     for (const { ref, text } of table.table_cells) if (ref !== undefined) this.#skipTextOfCell(` ${oneLine(text)} `, ref.$ref);
-    this.#write(tableText(table) ?? UNREADABLE_TABLE, false);
+    this.#write(tableText(table, this.#budget) ?? UNREADABLE_TABLE, false);
   }
 
   #writeText(item: Item): void {
@@ -224,8 +256,9 @@ function pageText(blocks: readonly Block[], page: number, pages: number): string
 
 /** Write a checked document page by page. */
 function render(document: DoclingDocument): RenderedDocument {
-  const { blocks } = new BlockReader(document);
   const pages = Object.keys(document.pages).length;
+  for (let page = 1; page <= pages; page++) if (!(String(page) in document.pages)) throw new Error(`its pages are not numbered 1 to ${pages}`);
+  const { blocks } = new BlockReader(document);
   const byPage = Array.from({ length: pages }, (): Block[] => []);
   for (const block of blocks) {
     const page = byPage[block.page - 1];
