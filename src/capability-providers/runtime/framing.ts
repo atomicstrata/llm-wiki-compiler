@@ -14,6 +14,7 @@ import { canonicalBytes } from "../../profile/templates/signing/canonical.js";
 import { parseBoundedUniqueJson } from "../../profile/templates/signing/json.js";
 
 const LENGTH_PREFIX_BYTES = 4;
+const EMPTY = Buffer.alloc(0);
 
 /** Typed transport violation; the protocol layer maps it to provider-protocol-invalid. */
 export class ProviderFramingError extends Error {
@@ -55,13 +56,16 @@ export function createFrameDecoder(): FrameDecoderV1 {
 
 /** Stateful pull decoder for one stream direction; never buffers beyond one frame. */
 class FrameDecoder implements FrameDecoderV1 {
-  private residual: Buffer = Buffer.alloc(0);
+  /** Received bytes; those not yet consumed are `start` to `end`, the rest is room to append. */
+  private buffer: Buffer = EMPTY;
+  private start = 0;
+  private end = 0;
   private streamBytes = 0;
   private frameCount = 0;
 
   /** Append bytes and return every frame that became complete, in order. */
   push(chunk: Buffer): DecodedFrameV1[] {
-    this.residual = this.residual.length === 0 ? Buffer.from(chunk) : Buffer.concat([this.residual, chunk]);
+    this.append(chunk);
     const frames: DecodedFrameV1[] = [];
     for (let frame = this.takeFrame(); frame !== null; frame = this.takeFrame()) frames.push(frame);
     return frames;
@@ -69,20 +73,45 @@ class FrameDecoder implements FrameDecoderV1 {
 
   /** True when a partial frame remains; a closed stream with pending bytes is truncated. */
   hasPendingBytes(): boolean {
-    return this.residual.length > 0;
+    return this.end > this.start;
+  }
+
+  /**
+   * Copy a chunk in behind the pending bytes. The buffer doubles when it is
+   * full, so a frame costs linear time however finely the provider splits it,
+   * and memory follows the bytes received, not the length a prefix declares.
+   */
+  private append(chunk: Buffer): void {
+    const pending = this.end - this.start;
+    if (pending === 0) {
+      this.buffer = Buffer.from(chunk);
+      this.start = 0;
+      this.end = chunk.length;
+      return;
+    }
+    if (this.end + chunk.length > this.buffer.length) {
+      const needed = pending + chunk.length;
+      const target = needed * 2 > this.buffer.length ? Buffer.allocUnsafe(needed * 2) : this.buffer;
+      this.buffer.copy(target, 0, this.start, this.end);
+      this.buffer = target;
+      this.start = 0;
+      this.end = pending;
+    }
+    this.end += chunk.copy(this.buffer, this.end);
   }
 
   private takeFrame(): DecodedFrameV1 | null {
-    if (this.residual.length < LENGTH_PREFIX_BYTES) return null;
-    const declaredLength = this.residual.readUInt32BE(0);
+    const pending = this.end - this.start;
+    if (pending < LENGTH_PREFIX_BYTES) return null;
+    const declaredLength = this.buffer.readUInt32BE(this.start);
     if (declaredLength === 0) throw new ProviderFramingError("provider protocol frame declared zero length");
     if (declaredLength > MAX_PROTOCOL_FRAME_BYTES) {
       throw new ProviderFramingError("provider protocol frame declared length exceeds the frame cap");
     }
     const wireByteLength = LENGTH_PREFIX_BYTES + declaredLength;
-    if (this.residual.length < wireByteLength) return null;
-    const body = this.residual.subarray(LENGTH_PREFIX_BYTES, wireByteLength);
-    this.residual = this.residual.subarray(wireByteLength);
+    if (pending < wireByteLength) return null;
+    const body = this.buffer.subarray(this.start + LENGTH_PREFIX_BYTES, this.start + wireByteLength);
+    this.start += wireByteLength;
     this.account(wireByteLength);
     return Object.freeze({ value: decodeBody(body), wireByteLength });
   }
