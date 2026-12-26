@@ -203,7 +203,8 @@ export function findReconciliationSlugs(
 /**
  * What a run asked reconciliation to rebuild, and what it actually committed.
  *
- * `pending` is the set computed for this run; `replaced` is the set whose page
+ * `pending` is the set computed for this run, with the pages that were to get
+ * new metadata only; `replaced` is the set whose page
  * reached `writtenPages`. A pending slug missing from `replaced` stays frozen
  * so a later compile tries again.
  */

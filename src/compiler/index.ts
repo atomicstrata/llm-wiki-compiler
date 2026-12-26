@@ -445,8 +445,10 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   if (orphanCandidates.size > 0) {
     await steps.orphanFrozen(root, draft, orphanCandidates);
   }
+  // A page whose new metadata did not go live keeps the old, which its source's saved extraction no longer shows.
+  const refreshed = generation.pages.filter((entry) => entry.refresh).map((entry) => entry.slug);
   persistFrozenSlugs(draft, frozenSlugs, extractions, {
-    pending: reconciliationSlugs,
+    pending: new Set([...reconciliationSlugs, ...refreshed]),
     replaced: written,
   });
   // Seed + resolution route through the SAME executor batches as the

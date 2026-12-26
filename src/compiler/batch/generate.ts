@@ -61,6 +61,8 @@ export interface GeneratedPageV1 {
   readonly isNew: boolean;
   /** A page existed at its path before this run generated it. */
   readonly existed: boolean;
+  /** There was no page whose metadata could be replaced. */
+  readonly unchanged?: true;
 }
 
 /** What one generation phase works over. */
@@ -142,7 +144,8 @@ async function publish(run: BatchRun, results: readonly GeneratedResult[]): Prom
 /** Record one generated page's outcome, counters and report lines. */
 async function recordOutcome(run: BatchRun, result: GeneratedResult, published: Published): Promise<void> {
   const error = result.outcome.error ?? published.skipped.get(result.slug);
-  const outcome: GeneratedPageV1 = { written: published.written.has(result.slug), isNew: result.entry.concept.is_new, existed: result.existed, ...(error === undefined ? {} : { error }) };
+  const outcome: GeneratedPageV1 = { written: published.written.has(result.slug), isNew: result.entry.concept.is_new, existed: result.existed,
+    ...(result.outcome.unchanged ? { unchanged: true } : {}), ...(error === undefined ? {} : { error }) };
   await run.put(`gr:${result.slug}`, outcome);
   if (outcome.written) { run.counters.pagesWritten += 1; await report(run, { kind: "page", slug: result.slug, created: !result.existed }); }
   if (error !== undefined) { run.counters.pageErrors += 1; await report(run, { kind: "error", slug: result.slug, message: error }); }

@@ -14,6 +14,7 @@ import { generateAnswer } from "../../src/commands/query.js";
 import { BatchRun } from "../../src/compiler/batch/run-store.js";
 import { listCandidates } from "../../src/compiler/candidates.js";
 import { parseFrontmatter } from "../../src/utils/markdown.js";
+import * as planner from "../../src/trust/planner.js";
 import { readState, writeState } from "../../src/utils/state.js";
 import { DeterministicProvider, withProvider } from "../helpers/deterministic-provider.js";
 import { EMBEDDINGS_OFF, compileUnderTestProvider, makeTwin, sourceNaming, stubDeterministicProvider, TWIN_CASE_TIMEOUT_MS, useTwinFixture, type Twin } from "./helpers.js";
@@ -77,6 +78,24 @@ async function interruptAfterPages(root: string, kind: "plain" | "segmented"): P
   failing.mockRestore();
 }
 
+/** Ways in which the new metadata of Beta's own page does not get written; each returns how to end it. */
+const REFUSALS = {
+  "it lost its title": async (root: string) => {
+    await writeFile(path.join(root, "wiki/concepts/beta-only.md"), (await page(root, "beta-only")).replace(/^title: .*\n/m, ""));
+    return () => {};
+  },
+  "the write was refused": async () => {
+    const plan = planner.planPageMutation;
+    const spy = vi.spyOn(planner, "planPageMutation").mockImplementation(async (input) => {
+      const result = await plan(input);
+      return input.target.slug === "beta-only" ? { ...result, decision: "deny", planned: [] } : result;
+    });
+    return () => spy.mockRestore();
+  },
+};
+/** The pages that wait for a later compile. */
+const waiting = async (root: string) => (await readState(root)).frozenSlugs;
+
 describe.each(["plain", "segmented"] as const)("after a removal, the %s compile", (kind) => {
   /** Alpha is compiled first, then Beta, whose saved extraction repeats Alpha's claim; then Alpha goes. */
   async function removeAlpha(others: Readonly<Record<string, string>> = {}): Promise<string> {
@@ -138,6 +157,26 @@ describe.each(["plain", "segmented"] as const)("after a removal, the %s compile"
     expect((await stat(path.join(root, "wiki/concepts/beta-only.md"))).mtimeMs).toBe(mtimeMs);
   }, TWIN_CASE_TIMEOUT_MS);
 
+  it.each(Object.keys(REFUSALS) as (keyof typeof REFUSALS)[])("tries one of those pages again when %s", async (refusal) => {
+    const root = await removeAlpha();
+    const end = await REFUSALS[refusal](root);
+    await compile(root);
+    end();
+    expect(await placesWithClaim(root)).toContain("wiki/concepts/beta-only.md");
+    expect(await shared(root)).not.toContain(SENTINEL);
+    expect(await waiting(root)).toEqual(["beta-only"]);
+    expect(await compile(root)).toEqual([]);
+    expect(await placesWithClaim(root)).toEqual([]);
+    expect(await waiting(root)).toEqual([]);
+  }, TWIN_CASE_TIMEOUT_MS);
+
+  it("does not wait for one of those pages that is gone", async () => {
+    const root = await removeAlpha();
+    await unlink(path.join(root, "wiki/concepts/beta-only.md"));
+    await compile(root);
+    expect(await waiting(root)).toEqual([]);
+  }, TWIN_CASE_TIMEOUT_MS);
+
   it("keeps a tag that any of the page's sources supports", async () => {
     const root = await removeAlpha({ "delta.md": sourceNaming("Delta", "Beta Only") });
     const file = path.join(root, "wiki/concepts/beta-only.md");
@@ -158,6 +197,12 @@ describe.each(["plain", "segmented"] as const)("after a removal, the %s compile"
     expect(held.sources).toEqual(["beta.md"]);
     expect(JSON.stringify(held)).not.toContain(SENTINEL);
     expect((await readState(root)).sources["beta.md"]!.concepts).toEqual(["shared-idea", "beta-only"]);
+    // A held page is not live, so the live one still waits.
+    expect(await waiting(root)).toEqual(["shared-idea", "beta-only"]);
+    await unlink(path.join(root, ".llmwiki/config.json"));
+    await compile(root);
+    expect(await placesWithClaim(root)).toEqual([]);
+    expect(await waiting(root)).toEqual([]);
   }, TWIN_CASE_TIMEOUT_MS);
 
   it("writes a page again from its sources when another of them is extracted afresh", async () => {
