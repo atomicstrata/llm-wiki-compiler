@@ -170,6 +170,44 @@ describe("transcript ingest", () => {
     expect(result.content).toContain("Bob: Thanks for having me.");
   });
 
+  it("reads VTT voice tags as speakers and removes the other cue markup", async () => {
+    const vtt = [
+      "WEBVTT",
+      "",
+      "00:00:01.000 --> 00:00:04.000 align:start position:0%",
+      "<v Alice Smith>Welcome to <i>the</i> show.</v>",
+      "<v.loud Bob>Thanks &amp; hello.</v>",
+      "",
+      "00:05.000 --> 00:08.000",
+      "so<00:05.500><c> today</c><00:06.000><c.yellow.bg_blue> we</c>",
+      "",
+      "00:09.000 --> 00:10.000",
+      "Write &lt;i&gt; if a < b, or List<int>.",
+    ].join("\r\n");
+    const filePath = await makeTempFile("meeting.vtt", vtt);
+
+    expect((await ingestTranscript(filePath)).content).toBe(
+      [
+        "**[00:00:01.000 --> 00:00:04.000]**",
+        "Alice Smith: Welcome to the show.",
+        "Bob: Thanks & hello.",
+        "",
+        "**[00:05.000 --> 00:08.000]**",
+        "so today we",
+        "",
+        "**[00:09.000 --> 00:10.000]**",
+        "Write <i> if a < b, or List<int>.",
+      ].join("\n"),
+    );
+  });
+
+  it("leaves out a VTT line that holds only markup", async () => {
+    const vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\n<c> </c>\nHello";
+    const filePath = await makeTempFile("blank.vtt", vtt);
+
+    expect((await ingestTranscript(filePath)).content).toBe("**[00:01.000 --> 00:02.000]**\nHello");
+  });
+
   it("parses SRT preserving timestamps and skipping sequence numbers", async () => {
     const srt = [
       "1",
