@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
 - Add an optional dedicated extraction route (`LLMWIKI_EXTRACTION_MODEL`, `LLMWIKI_EXTRACTION_BASE_URL`, `LLMWIKI_EXTRACTION_API_KEY`, all three or none). Only concept extraction uses it; page writing and embeddings keep their own provider and keys, and the extraction request does not inherit SDK custom headers, admin key, organization or project settings, or `LLMWIKI_OPENAI_EXTRA_BODY`. A partial set fails before any request. The endpoint receives the concept schema as a non-strict JSON `response_format`, and llmwiki validates the reply locally; a refused, truncated or schema-invalid reply fails without retry or fallback. The extraction reuse fingerprint covers the route's model and base URL, never the key, and the active concept budget. With none set, behavior is unchanged.
 
+### Providers
+
+- **Sidehop provider.** `LLMWIKI_PROVIDER=sidehop` sends chat and tool calls to
+  Sidehop's OpenAI-compatible API for open and uncensored models using
+  `SIDEHOP_API_KEY`, with `glm-5.3` as the default model. `LLMWIKI_MODEL`
+  overrides it. Sidehop has no embeddings endpoint; disable embedding refreshes
+  or choose a separate embedding provider.
+
 ### Viewer
 
 - A source ingested with `--keep-original` now links to its original file. A PDF

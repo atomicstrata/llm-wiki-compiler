@@ -106,6 +106,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "sidehop",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -152,6 +153,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // compile's extraction pass sends `tool_choice: required`; this default accepts
+  // it, while some Sidehop models only accept `auto`.
+  sidehop: "glm-5.3",
 };
 
 /** Default Ollama API base URL. */
@@ -183,6 +187,9 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
+
+/** Sidehop OpenAI-compatible API base URL. */
+export const SIDEHOP_BASE_URL = "https://api.sidehop.com/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).
