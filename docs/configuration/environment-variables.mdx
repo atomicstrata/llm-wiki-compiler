@@ -399,6 +399,12 @@ Non-numeric, zero, or negative values are silently ignored and the next source i
 
 ---
 
+## Query
+
+| Variable | Default | Description |
+|---|---|---|
+| `LLMWIKI_QUERY_PAGE_LIMIT` | `5` | Most wiki pages `llmwiki query`, SDK `wiki.query` and MCP `query_wiki` read for one answer. An integer from `1` to `50`; anything else stops the query with an error naming the variable. Blank means the default. `llmwiki query --pages` and the SDK `pageLimit` option override it. Above `5`, retrieval also gathers more candidates to fill it, and the query warns: each extra page is sent to the model as input, so a question can cost more and get closer to the model's context limit. Does not affect `search`. See [page limit](/cli/query#page-limit) |
+
 ## Compile
 
 | Variable | Default | Description |
