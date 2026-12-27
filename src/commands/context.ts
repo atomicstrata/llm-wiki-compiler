@@ -197,9 +197,21 @@ function appendPrimaryPage(lines: string[], page: ContextPrimary): void {
     lines.push("");
     lines.push(page.summary);
   }
+  appendPassages(lines, page);
   appendCitations(lines, page);
   appendSourceWindows(lines, page);
   lines.push("");
+}
+
+/** The page's passages that semantic search found, best first, each quoted under its own line. */
+function appendPassages(lines: string[], page: ContextPrimary): void {
+  for (const chunk of page.chunks) appendQuote(lines, "Passage:", chunk.text);
+}
+
+/** `label`, then `text` as a Markdown quote, so that a heading in the text cannot pass for one of the pack's own. */
+function appendQuote(lines: string[], label: string, text: string): void {
+  lines.push("", label, "");
+  for (const line of text.split(/\r?\n/)) lines.push(`> ${line}`);
 }
 
 /** `Sources: a.md:1-3, b.md` line — omitted when no citations exist. */
@@ -220,13 +232,7 @@ function renderCitation(citation: ContextPrimary["citations"][number]): string {
 
 /** `> source.md:1-3` quoted blocks for each materialized source window. */
 function appendSourceWindows(lines: string[], page: ContextPrimary): void {
-  if (page.sourceWindows.length === 0) return;
-  for (const window of page.sourceWindows) {
-    lines.push("");
-    lines.push(`From \`${window.file}:${window.start}-${window.end}\`:`);
-    lines.push("");
-    for (const line of window.text.split(/\r?\n/)) lines.push(`> ${line}`);
-  }
+  for (const window of page.sourceWindows) appendQuote(lines, `From \`${window.file}:${window.start}-${window.end}\`:`, window.text);
 }
 
 /** Page ID is `<directory>/<slug>`; pull the slug out for the filename hint. */

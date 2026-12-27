@@ -182,7 +182,7 @@ function toSourceId(ref: string): string | null {
  *   cannot tell which pages came from which source, so it must refuse rather
  *   than guess.
  */
-async function readStateFailClosed(steps: SourceRemovalSteps): Promise<WikiState> {
+export async function readStateFailClosed(steps: SourceRemovalSteps): Promise<WikiState> {
   const classified = await steps.readStateClassified();
   if (classified.status === "too-new") {
     throw new StateTooNewError(classified.state.version as number);

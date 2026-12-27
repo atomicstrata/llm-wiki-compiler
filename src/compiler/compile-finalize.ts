@@ -20,6 +20,7 @@
  * stage timings.
  */
 
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import path from "path";
 import type { CompileStateDraft } from "./compile-state-draft.js";
 import type { SchemaConfig } from "../schema/index.js";
@@ -224,6 +225,7 @@ async function finalizeWikiWith(
     .map((entry) => entry.slug);
   const allChangedSlugs = [...conceptChangedSlugs, ...seedSlugs];
   const allNewSlugs = [...conceptNewSlugs, ...seedSlugs];
+  expectWork("updating-index", 1);
 
   if (allChangedSlugs.length > 0) {
     output.status("🔗", output.info("Resolving interlinks..."));
@@ -261,6 +263,7 @@ async function finalizeWikiWith(
 
   await steps.generateIndex(root);
   await steps.generateMOC(root);
+  workDone("updating-index");
   if (embeddings) await timeStage("compile.embeddings", () => steps.refreshEmbeddings(root, conceptPageIds(allChangedSlugs)));
 }
 
