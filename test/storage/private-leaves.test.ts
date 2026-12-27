@@ -23,7 +23,7 @@ import { codeBeneathFile } from "../fixtures/platform-file-errors.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/** The handle operations ("stat", "readFile", "close") the opened handle should fail at. */
+/** The handle operations ("stat", "read", "readFile", "close") the opened handle should fail at. */
 const failing = new Set<string>();
 
 // Copy the real modules first: vi.mock patches them in place, so a later read would see the mock.
@@ -114,9 +114,9 @@ describe("readPrivateLeafText, the marker read: never rejects", () => {
   it("turns a failing stat or read into unavailable and ignores a failing close", async () => {
     failing.add("close");
     expect(await readPrivateLeafText(at("leaf.json"), 64)).toEqual({ kind: "ok", body: TEXT });
-    failing.add("readFile");
+    failing.add("read");
     expect(await readPrivateLeafText(at("leaf.json"), 64)).toEqual({ kind: "unavailable" });
-    failing.delete("readFile"); failing.add("stat");
+    failing.delete("read"); failing.add("stat");
     expect(await readPrivateLeafText(at("leaf.json"), 64)).toEqual({ kind: "unavailable" });
   });
 });

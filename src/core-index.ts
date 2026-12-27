@@ -42,13 +42,18 @@ export type { CreateWikiOptions, SdkCompileOptions, SdkCompileDryRunOptions, Con
 export type { IngestResult, CompileResult, QueryResult } from "./utils/types.js";
 export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-types.js";
 export type { IngestTextInput } from "./commands/ingest.js";
+export { SDK_FEATURES } from "./sdk/features.js";
+export type { CompileProgress, CompileStep } from "./utils/compile-progress.js";
+export { PromptLimitError } from "./utils/prompt-limit.js";
+export type { LeftOutOfPrompt, LeftOutPart, LimitedPrompt, OversizedPrompt } from "./utils/prompt-limit.js";
 export type { LintSummary } from "./linter/types.js";
 export type { TieredLintReportV1, LintTierV1 } from "./linter/tiers.js";
 export type { ContextPack } from "./context/types.js";
 export type { EvalReport } from "./eval/types.js";
 export type { WikiStatus } from "./status/collect.js";
 export type { PageRecord } from "./pages/read.js";
-export type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
+export type { RemoveSourceResult } from "./sources/remove-source.js";
+export type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "./sources/store.js";
 export { AttestationRefusedError } from "./sources/attest.js";
 export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "./sources/attest.js";
 export type { WriteStatus } from "./utils/types.js";
@@ -208,4 +213,4 @@ export { openFederation, type OpenFederationOptions } from "./portable/federatio
 export { FEDERATION_CAPABILITY, FEDERATION_LIMITS, FEDERATION_PROTOCOL_V2 } from "./portable/federation/contracts.js";
 export type * from "./portable/federation/contracts.js";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "./compiler/batch/contracts.js";
-export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, DryRunSectionsV1, SectionedSourceV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";

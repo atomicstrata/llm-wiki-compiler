@@ -22,9 +22,14 @@
  * immediately with a clear error message.
  */
 
+import { removeSource } from "../sources/remove-source.js";
+import { assertProgressCallback, captureCompileOptions } from "../utils/compile-progress.js";
 import path from "node:path";
 import { locationIsNonDirectorySync } from "../storage/disk-locations.js";
 import { withQuiet } from "../utils/output.js";
+import { assertSectionOptions } from "../compiler/source-sections.js";
+import { assertPromptLimit } from "../utils/prompt-limit.js";
+import { assertRecordTime } from "../utils/record-time.js";
 import { ingestSource, ingestTextSource } from "../commands/ingest.js";
 import { compileAndReport } from "../compiler/index.js";
 import { readReport } from "../compiler/batch/report.js";
@@ -44,7 +49,7 @@ import {
 import { collectStatus } from "../status/collect.js";
 import { pickSearchRefs, loadSelectedRefs } from "../search/retrieval.js";
 import { getPage } from "../pages/list.js";
-import { getSource } from "../sources/store.js";
+import { getSource, getSourceOriginal } from "../sources/store.js";
 import { attestPageSources } from "../sources/attest.js";
 import { deleteSourceRouted, routedListPages, routedListSources } from "../catalog/routes.js";
 import { withCooperativeWriterLock } from "../operation-bundles/registered-project-lock.js";
@@ -108,18 +113,25 @@ export async function initWikiCore(options: InitWikiOptions): Promise<WikiCore> 
 /** The compile members of the core at `root`: the compile itself, its keyless dry run, and the read-only page of a batch run's report. */
 function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport" | "compileDryRun"> {
   return {
-    compile: (opts: SdkCompileOptions = {}) =>
-      runQuiet(async () => {
+    compile: (given: SdkCompileOptions = {}) => {
+      // Read once, before anything is awaited: the caller may change its object meanwhile.
+      const opts = captureCompileOptions(given);
+      return runQuiet(async () => {
         // A project blocked by its expected scale refuses before the provider check; the lock rechecks.
         await assertScaleReady(root);
         // An option this project's compile body does not support refuses before the provider check too.
         await assertCompileOptionsRoutable(root, opts);
         // An invalid budget or rebuild selection refuses before the provider check too (the compile re-checks them).
         assertConceptBudget(opts.maxConceptsPerSource);
+        assertRecordTime("compiledAt", opts.compiledAt);
+        assertProgressCallback(opts.onProgress);
+        assertPromptLimit(opts.maxPromptBytes);
+        assertSectionOptions(opts);
         await checkedRebuildSources(root, opts.rebuildSources);
         ensureCompileProviderAvailable(opts.embeddings !== false);
         return compileAndReport(root, opts);
-      }),
+      });
+    },
     compileReport: (runId, opts = {}) => runQuiet(() => readReport(root, runId, opts.cursor)),
     compileDryRun: (opts = {}) => runQuiet(() => compileDryRun(root, opts)),
   };
@@ -137,7 +149,8 @@ export function createWikiCoreAtRoot(root: string, options: CreateWikiOptions): 
     operations: buildOperationsFacade(root, runQuiet, options),
     scale: buildScaleFacade(root, runQuiet),
     catalog: buildCatalogFacade(root, runQuiet),
-    ingest: ({ source, allowedPrivateOrigins }) => runQuiet(() => ingestSource(root, source, allowedPrivateOrigins)),
+    ingest: ({ source, allowedPrivateOrigins, ingestedAt, maxSourceChars }) =>
+      runQuiet(() => ingestSource(root, source, allowedPrivateOrigins, { ingestedAt, maxSourceChars })),
 
     ingestText: (input) => runQuiet(() => ingestTextSource(root, input)),
 
@@ -166,8 +179,13 @@ export function createWikiCoreAtRoot(root: string, options: CreateWikiOptions): 
 
     getSource: (id) => runQuiet(() => getSource(root, id)),
 
+    getSourceOriginal: (id) => runQuiet(() => getSourceOriginal(root, id)),
+
     // Under the project lock on every project; the gated lock once registered.
     deleteSource: (id) => runQuiet(() => withCooperativeWriterLock(root, "source delete", () => deleteSourceRouted(root, id))),
+
+    // Takes the same lock itself.
+    removeSource: (id) => runQuiet(() => removeSource(root, id)),
 
     // Takes the project mutation lock itself, so no extra gate here.
     attestPageSources: (input) => runQuiet(() => attestPageSources(root, input)),

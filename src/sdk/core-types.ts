@@ -7,6 +7,7 @@
  * types are imported directly from their owning modules so consumers
  * who need deeper access can follow the same import path.
  */
+import type { OnCompileProgress } from "../utils/compile-progress.js";
 import type { PackProviderInvocationV1 } from "../operations-packs/runtime/runner-input.js";
 import type { SdkOperationOptions, WikiOperationSurface } from "./operations-facade.js";
 import type { WikiScaleSurface } from "./scale-facade.js";
@@ -28,7 +29,8 @@ import type { Page, PageRef, ListPagesOptions, ListPagesResult } from "../pages/
 import type { PageRecord } from "../pages/read.js";
 import type { SelectedPageRef, SearchWarning } from "../search/retrieval.js";
 import type { JsonExportDocument, ExportJsonOptions } from "../export/json-export.js";
-import type { SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
+import type { RemoveSourceResult } from "../sources/remove-source.js";
+import type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "../sources/store.js";
 import type { AttestPageSourcesInput, AttestPageSourcesResult } from "../sources/attest.js";
 import type { OkfExportReport } from "../export/okf/run.js";
 import type { OkfImportReport } from "../import/run.js";
@@ -302,10 +304,40 @@ export interface SdkCompileOptions {
    * provider check and before any effect.
    */
   rebuildSources?: readonly string[];
+  /**
+   * The time to record in this compile's pages, index, state and embeddings,
+   * instead of the current time, in the form `Date.prototype.toISOString`
+   * writes. Pages and the index are shown to the model, so with a fixed time a
+   * second attempt from the same files sends the same requests, given the same
+   * answers. Any other form rejects before any effect. `log.md` keeps the real time.
+   */
+  compiledAt?: string;
+  /**
+   * The most one model request of this compile may hold, in UTF-8 bytes: the
+   * system text, the messages and the tool as JSON. Context is left out first
+   * and source text last; the result's `leftOut` lists it. A source whose own
+   * request cannot fit refuses the compile. Omitted means no such limit. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  maxPromptBytes?: number;
+  /**
+   * Read a source longer than this many UTF-8 bytes in sections of at most that
+   * size, one request each, instead of whole; at least 1,000. A page is then
+   * written from the sections that name its concept. Omitted means every source
+   * is read whole. Refused together with `maxConceptsPerSource`. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  sectionBytes?: number;
+  /**
+   * Called with the current step and its counts as the compile proceeds. A
+   * step's `finished` and `total` never go down. It is not awaited, and an
+   * error in it is ignored. Not called for a segmented batch compile.
+   */
+  onProgress?: OnCompileProgress;
 }
 
 /** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
-export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency">;
+export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency" | "onProgress" | "maxPromptBytes">;
 
 /** Options for `getContextPack`. Maps onto the subset of BuildContextPackOptions needed externally. */
 export interface ContextPackOptions {
@@ -353,7 +385,13 @@ export interface WikiCore {
    * `compile`. Untrusted or adversarially crafted content in sources is therefore a
    * prompt-injection vector into page generation.
    */
-  ingest(input: { source: string; allowedPrivateOrigins?: readonly string[] }): Promise<IngestResult>;
+  ingest(input: {
+    source: string; allowedPrivateOrigins?: readonly string[];
+    /** See {@link IngestTextInput.ingestedAt}. */
+    ingestedAt?: string;
+    /** See {@link IngestTextInput.maxSourceChars}. */
+    maxSourceChars?: number;
+  }): Promise<IngestResult>;
   /**
    * Ingest raw text as a new source document. Requires no LLM credentials.
    *
@@ -421,6 +459,8 @@ export interface WikiCore {
    */
   query(question: string, options?: {
     save?: boolean; review?: boolean; debug?: boolean; pageScope?: readonly string[];
+    /** Most pages to ground on, 1 to 50; omitted = `LLMWIKI_QUERY_PAGE_LIMIT`, else 5. */
+    pageLimit?: number;
     /** On an embedding error, `fallback` (default) degrades with an `embedding-degraded` warning; `throw` rejects. */
     embeddingFailure?: "throw" | "fallback";
     /** Accepted for compatibility: `pageIds` and `refs` always name only pages shown to the model. */
@@ -434,10 +474,26 @@ export interface WikiCore {
   listSources(options?: ListSourcesOptions): Promise<ListSourcesResult>;
   /** Fetch a single source record by its basename id (e.g. "note.md"); returns null if absent. Always includes body. No LLM required. */
   getSource(id: string): Promise<SourceRecord | null>;
+  /**
+   * Fetch the file a source was converted from, with that source, when it was
+   * ingested with `--keep-original`; returns null if absent or none was kept.
+   * Rejects when the kept copy is missing or has changed. No LLM required.
+   */
+  getSourceOriginal(id: string): Promise<SourceOriginal | null>;
   /** Delete the source file for the given id (the id is the `IngestResult.filename`, e.g. "note.md").
    *  Returns true if deleted, false if not found. The compiled page in `wiki/` is NOT removed
    *  immediately — reconciliation happens on the next `compile()`. No LLM required. */
   deleteSource(id: string): Promise<boolean>;
+  /**
+   * Remove a source and everything compiled from it now: its kept originals,
+   * the pages it owns or shares, their vectors and index entries, and the
+   * proposals made only from it. The next `compile()` writes the shared pages
+   * again from their other sources. Returns null if the source and everything
+   * compiled from it are already gone, so calling it again finishes a removal
+   * that was interrupted. No LLM or
+   * embedding provider is called.
+   */
+  removeSource(id: string): Promise<RemoveSourceResult | null>;
   /**
    * Record a caller's attestation that an AUTHORED default-profile concept page
    * was written from exact source versions, so `status()`, `exportJson()` and the

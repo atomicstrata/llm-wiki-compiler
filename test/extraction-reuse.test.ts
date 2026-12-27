@@ -108,13 +108,53 @@ describe("unchanged extraction reuse", () => {
     expect(provider.toolCall).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps deletion reconciliation on the fresh-extraction path", async () => {
+  it("rebuilds only the shared page after a deletion, without extracting again, and keeps the other page's text", async () => {
     const provider = await seed();
+    const betaPage = async () => parseFrontmatter(await readFile(path.join(ctx.dir, "wiki/concepts/beta.md"), "utf8"));
+    const { body } = await betaPage();
+    await rm(path.join(ctx.dir, "sources/alpha.md"));
+    expect((await compileAndReport(ctx.dir)).errors).toEqual([]);
+    expect(provider.toolCall).toHaveBeenCalledTimes(0);
+    expect(provider.complete).toHaveBeenCalledTimes(1);
+    expect(provider.complete.mock.calls[0][0]).not.toContain("Alpha evidence");
+    const shared = parseFrontmatter(await readFile(path.join(ctx.dir, "wiki/concepts/shared.md"), "utf8"));
+    expect(shared.meta.sources).toEqual(["beta.md"]);
+    const beta = await betaPage();
+    expect(beta.body).toBe(body);
+    expect(beta.meta.summary).toBe("Supported content about the Shared subject.");
+  });
+
+  it("tries a shared page again, still without extraction, when its rebuild failed", async () => {
+    const provider = await seed();
+    await rm(path.join(ctx.dir, "sources/alpha.md"));
+    provider.complete.mockResolvedValueOnce("");
+    expect((await compileAndReport(ctx.dir)).errors.length).toBeGreaterThan(0);
+    expect((await readState(ctx.dir)).frozenSlugs).toEqual(["shared"]);
+    expect((await compileAndReport(ctx.dir)).errors).toEqual([]);
+    expect(provider.toolCall).toHaveBeenCalledTimes(0);
+    expect((await readState(ctx.dir)).frozenSlugs).toEqual([]);
+    expect(await readFile(path.join(ctx.dir, "wiki/concepts/shared.md"), "utf8")).not.toContain("alpha.md");
+  });
+
+  it.each(["alpha", "shared", "beta", "no-such-page"])("extracts again after a deletion when the saved result contradicts a page (%s)", async (slug) => {
+    const provider = await seed();
+    const state = await readState(ctx.dir);
+    state.sources["beta.md"].extraction!.concepts[0].contradictedBy = [{ slug, reason: "Alpha says otherwise." }];
+    await writeState(ctx.dir, state);
     await rm(path.join(ctx.dir, "sources/alpha.md"));
     await compileAndReport(ctx.dir);
     expect(provider.toolCall).toHaveBeenCalledTimes(1);
-    const shared = await readFile(path.join(ctx.dir, "wiki/concepts/shared.md"), "utf8");
-    expect(shared).not.toContain("alpha.md");
+    expect(await readFile(path.join(ctx.dir, "wiki/concepts/shared.md"), "utf8")).not.toContain("Alpha says otherwise.");
+  });
+
+  it("extracts again after a deletion when the saved result is malformed", async () => {
+    const provider = await seed();
+    const state = await readState(ctx.dir);
+    state.sources["beta.md"].extraction!.concepts = [null as never];
+    await writeState(ctx.dir, state);
+    await rm(path.join(ctx.dir, "sources/alpha.md"));
+    expect((await compileAndReport(ctx.dir)).errors).toEqual([]);
+    expect(provider.toolCall).toHaveBeenCalledTimes(1);
   });
 
   it("does not reuse snapshots or advance state during reviewed staging", async () => {
@@ -126,13 +166,14 @@ describe("unchanged extraction reuse", () => {
     expect(await readFile(path.join(ctx.dir, ".llmwiki/state.json"), "utf8")).toBe(before);
   });
 
-  it("re-extracts retry owners even when a valid snapshot exists", async () => {
+  it("rebuilds a page marked for retry from its owners' saved extractions", async () => {
     const provider = await seed();
     const state = await readState(ctx.dir);
     state.frozenSlugs = ["shared"];
     await writeState(ctx.dir, state);
     await compileAndReport(ctx.dir);
-    expect(provider.toolCall).toHaveBeenCalledTimes(2);
+    expect(provider.toolCall).toHaveBeenCalledTimes(0);
+    expect(provider.complete).toHaveBeenCalledTimes(1);
     expect((await readState(ctx.dir)).frozenSlugs).toEqual([]);
   });
 });

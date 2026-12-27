@@ -30,6 +30,7 @@ import {
   deleteSource, deleteSourceFrom, diskSourceStoreLeaves, getSource, getSourceFrom, listSources, listSourcesFrom, sourceFileMissing,
   sourceFileMissingFrom, type SourceStoreLeaves,
 } from "../../src/sources/store.js";
+import * as diskLocalReads from "../../src/storage/disk-local-reads.js";
 import * as diskLocations from "../../src/storage/disk-locations.js";
 import * as diskGuardedLeaves from "../../src/storage/disk-guarded-leaves.js";
 import * as pathConfine from "../../src/utils/path-confine.js";
@@ -185,18 +186,19 @@ describe("no ambient reads from the bodies; the root forms reach the incumbents 
     await writeFile(path.join(root, "sources", "a.md"), "a\n");
     const sourcesDir = vi.spyOn(pathConfine, "resolveSourcesDir");
     const readText = vi.spyOn(diskLocations, "readLocationText");
+    const readSource = vi.spyOn(diskLocalReads, "readConfinedPageThrough");
     const write = vi.spyOn(diskGuardedLeaves, "writeLeafAtomicUnconfined");
     const candidatesDir = vi.spyOn(candidateStorePaths, "resolveConfinedCandidatesDir");
     const none = async () => { throw new Error("not asked"); };
     await getSourceFrom({ sourcesDir: async () => null, listIds: none, regularFile: none, readText: none, removeLeaf: none, probeNoFollow: none }, "a.md");
     await listRuleCandidatesFrom({ readText: none, writeText: none, listFileIds: async () => null, archive: none });
     await writeRuleCandidateFrom({ readText: none, writeText: async () => "x", listFileIds: none, archive: none }, candidate("Delta rule"));
-    expect([sourcesDir, readText, write, candidatesDir].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    expect([sourcesDir, readText, readSource, write, candidatesDir].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0, 0]);
     expect((await getSource(root, "a.md"))?.id).toBe("a.md");
     const target = await writeRuleCandidate(root, candidate("Delta rule"));
     await listRuleCandidates(root);
     expect(sourcesDir.mock.calls).toEqual([[root]]);
-    expect(readText.mock.calls.some(([file]) => file === path.join(root, "sources", "a.md"))).toBe(true);
+    expect(readSource.mock.calls.map(([file]) => file)).toEqual([path.join(root, "sources", "a.md")]);
     expect(write.mock.calls.map(([leaf]) => leaf)).toEqual([target]);
     expect(candidatesDir.mock.calls).toEqual([[root, ".llmwiki/rule-candidates"]]);
   });

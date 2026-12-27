@@ -49,6 +49,9 @@ const PUBLIC_RUNTIME_EXPORTS: Readonly<Record<string, string>> = {
   // The host execution API exposes the runner and its stable refusal type.
   CompilerOperationError: "function",
   runCompilerOperation: "function",
+  // What an SDK host checks before it relies on an option.
+  PromptLimitError: "function",
+  SDK_FEATURES: "object",
   // D-ENSURE-CODE (P6.3d): a companion publishes an experiment program with the SAME
   // create-only, durable, confined write the platform uses — the primitive and its two
   // typed refusals are public so the companion never hand-rolls a weaker one.

@@ -63,7 +63,7 @@ function registerIngestTool(server: McpServer, root: string): void {
       inputSchema: {
         source: z
           .string()
-          .describe("URL (http/https) or absolute path to a .md/.txt file"),
+          .describe("URL (http/https) or absolute path to a local file, such as .md, .txt, .pdf or .xlsx"),
       },
     },
     async ({ source }) => withQuiet(async () => {

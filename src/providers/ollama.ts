@@ -1,13 +1,14 @@
 /**
  * Ollama LLM provider implementation.
  *
- * Extends OpenAIProvider for embeddings and other OpenAI-compatible calls.
+ * Extends OpenAICompatibleGateway for embeddings and other OpenAI-compatible calls.
  * Structured tool calls use Ollama's native `/api/chat` endpoint with
  * JSON-schema `format`, derived from `OLLAMA_HOST`.
  */
 
 import type { LLMMessage, LLMTool } from "../utils/provider.js";
-import { OpenAIProvider, readTimeoutEnv } from "./openai.js";
+import { readTimeoutEnv } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import {
   EMBEDDING_MODELS,
   OLLAMA_DEFAULT_HOST,
@@ -126,7 +127,7 @@ async function postNativeChat(
 }
 
 /** Ollama-backed LLM provider using native structured output for tool calls. */
-export class OllamaProvider extends OpenAIProvider {
+export class OllamaProvider extends OpenAICompatibleGateway {
   private readonly nativeBaseUrl: string;
   private readonly timeoutMs: number;
 

@@ -267,13 +267,13 @@ describe("search UI — input wires up and renders results", () => {
       }
       return null;
     };
-    const { dom } = await mountViewerDom(responder);
+    const { dom, flush } = await mountViewerDom(responder);
     await typeIntoSearch(dom, "alpha", 250);
     const link = dom.window.document.querySelector(
       "a[data-search-result]",
     ) as HTMLAnchorElement;
     link.click();
-    await new Promise<void>((r) => setTimeout(r, 50));
+    await flush();
     expect(dom.window.location.hash).toBe("#/concepts/alpha");
     const main = dom.window.document.querySelector("[data-main-pane]") as HTMLElement;
     expect(main.textContent).toContain("Alpha");

@@ -13,7 +13,7 @@
  * and validate that repaired line references are within the source's range.
  */
 
-import { splitCitationMarker } from "../utils/markdown.js";
+import { parseCitationLineRanges, splitCitationMarker } from "../utils/markdown.js";
 
 /** Regex matching `^[...]` citation markers — same pattern as the viewer uses. */
 const MARKER_PATTERN = /\^\[([^\]\n]+)\]/g;
@@ -29,42 +29,75 @@ const BARE_LINE_RANGE_PATTERN = /^\d+(?:-\d+)?(?:\s*,\s*\d+(?:-\d+)?)*$/;
 /** Regex matching a numbered line as emitted by buildBudgetedCombinedContent: ` N | text`. */
 const NUMBERED_LINE_PATTERN = /^\s*(\d+)\s*\|/;
 
+/** Consecutive source lines the LLM was shown. */
+interface ShownLines { first: number; last: number }
+
+/** Regex matching the header each source's text stands under. A line of the text itself starts with its number. */
+const SOURCE_HEADER_PATTERN = /^--- SOURCE: (.*) ---$/;
+
+/** Per source file, the runs of consecutive lines the LLM received. */
+type ShownSources = ReadonlyMap<string, readonly ShownLines[]>;
+
 /**
- * Return the highest line number present in `combinedContent` (the numbered
- * source text the LLM received). Returns 0 when no numbered lines are found.
+ * The runs of consecutive line numbers of each source in `combinedContent`
+ * (the numbered source text the LLM received). A whole source is one run; one
+ * read in sections has a run for each part the page was given.
  */
-function maxLineNumber(combinedContent: string): number {
-  let max = 0;
+function shownSources(combinedContent: string): ShownSources {
+  const shown = new Map<string, ShownLines[]>();
+  let runs: ShownLines[] = [];
+  shown.set("", runs);
   for (const line of combinedContent.split("\n")) {
+    const header = SOURCE_HEADER_PATTERN.exec(line);
+    if (header) shown.set(header[1]!, runs = shown.get(header[1]!) ?? []);
     const m = NUMBERED_LINE_PATTERN.exec(line);
-    if (m) {
-      const n = Number(m[1]);
-      if (n > max) max = n;
-    }
+    if (!m) continue;
+    const n = Number(m[1]);
+    const run = runs.at(-1);
+    if (run && n === run.last + 1) run.last = n;
+    else runs.push({ first: n, last: n });
   }
-  return max;
+  return shown;
+}
+
+/** Whether the LLM received every line from `start` to `end`. */
+function wasShown(start: number, end: number, shown: readonly ShownLines[]): boolean {
+  return shown.some(({ first, last }) => first <= start && end <= last);
 }
 
 /**
- * Return true when every part of a bare line entry is valid within [1, maxLine].
+ * Return true when every part of a bare line entry lies within one run of shown lines.
  *
  * An entry may be a single number ("81"), a hyphen range ("81-90"), or a
  * comma list kept together by `splitCitationMarker` ("81, 90" or "1-5, 12").
  * Each comma-separated segment is validated individually:
- * - Hyphen range `A-B`: requires A >= 1, A <= B, B <= maxLine (rejects backward).
- * - Single number `N`: requires 1 <= N <= maxLine.
+ * - Hyphen range `A-B`: requires A <= B (rejects backward) and both in the same
+ *   run, so a range never spans lines the LLM did not see.
+ * - Single number `N`: requires N in a run.
  */
-function rangeIsValid(entry: string, maxLine: number): boolean {
+function rangeIsValid(entry: string, shown: readonly ShownLines[]): boolean {
   const segments = entry.split(/\s*,\s*/);
   return segments.every((seg) => {
     const dashParts = seg.split("-").map((p) => Number(p.trim()));
-    if (dashParts.length === 2) {
-      const [start, end] = dashParts;
-      return start >= 1 && start <= end && end <= maxLine;
-    }
-    const n = Number(seg.trim());
-    return n >= 1 && n <= maxLine;
+    const [start, end = start] = dashParts;
+    return start <= end && wasShown(start, end, shown);
   });
+}
+
+/** What a page's citations are checked against. */
+interface CitableSources {
+  readonly sourceFiles: string[];
+  readonly shown: ShownSources;
+  /** The sources of which the LLM received only the parts that name the concept. */
+  readonly partFiles: ReadonlySet<string>;
+}
+
+/** An entry that names a source of the page. Lines it gives of a source shown in parts must be lines the LLM saw; else only the file stays. */
+function checkedFileEntry(entry: string, file: string, { shown, partFiles }: CitableSources): string {
+  if (!partFiles.has(file)) return entry;
+  // Null is not a valid citation; the linter reports it, as for any source.
+  const ranges = parseCitationLineRanges(entry) ?? [];
+  return ranges.every(({ start, end }) => wasShown(start, end, shown.get(file) ?? [])) ? entry : file;
 }
 
 /**
@@ -79,24 +112,24 @@ function rangeIsValid(entry: string, maxLine: number): boolean {
  */
 function normalizeEntry(
   entry: string,
-  sourceFiles: string[],
-  maxLine: number,
+  citable: CitableSources,
   dropUnknownSourceEntries: boolean,
 ): string | null {
+  const { sourceFiles, shown } = citable;
   const trimmed = entry.trim();
   if (trimmed.length === 0) return null;
 
   // Split off the file token: everything before the first `:` or `#`.
   const fileToken = trimmed.split(/[:#]/)[0].trim();
 
-  // Case 1: valid filename — keep as-is.
-  if (sourceFiles.includes(fileToken)) return trimmed;
+  // Case 1: valid filename — keep, without lines the LLM was not shown.
+  if (sourceFiles.includes(fileToken)) return checkedFileEntry(trimmed, fileToken, citable);
 
   // Case 2: bare line reference — purely digits/range, no filename component.
   if (BARE_LINE_RANGE_PATTERN.test(trimmed)) {
     // Single source: repair if the line is in range, drop if hallucinated.
     if (sourceFiles.length === 1) {
-      if (!rangeIsValid(trimmed, maxLine)) return null;
+      if (!rangeIsValid(trimmed, [...shown.values()].flat())) return null;
       return `${sourceFiles[0]}:${trimmed}`;
     }
     // Multi-source: ambiguous — drop (can't know which source the LLM meant).
@@ -140,6 +173,7 @@ function rebuildMarker(entries: string[]): string | null {
  * @param sourceFiles - Valid source filenames for this page (basenames only).
  * @param combinedContent - The numbered combined-source text the LLM received.
  * @param dropUnknownSourceEntries - Remove citations outside sourceFiles.
+ * @param partFiles - Sources the LLM received only parts of: a citation of other lines keeps only the file.
  * @returns The normalised body string.
  */
 export function normalizeCitations(
@@ -147,14 +181,15 @@ export function normalizeCitations(
   sourceFiles: string[],
   combinedContent: string,
   dropUnknownSourceEntries = false,
+  partFiles: ReadonlySet<string> = new Set(),
 ): string {
-  const maxLine = maxLineNumber(combinedContent);
+  const citable = { sourceFiles, shown: shownSources(combinedContent), partFiles };
   MARKER_PATTERN.lastIndex = 0;
 
   return body.replace(MARKER_PATTERN, (fullMatch, inner: string) => {
     const entries = splitCitationMarker(inner)
       .map((entry) => normalizeEntry(
-        entry, sourceFiles, maxLine, dropUnknownSourceEntries,
+        entry, citable, dropUnknownSourceEntries,
       ));
     const rebuilt = rebuildMarker(entries as string[]);
     if (rebuilt === null) {
@@ -175,18 +210,21 @@ export function normalizeCitations(
  * @param sourceFiles - Valid source filenames for this page.
  * @param combinedContent - Numbered source text supplied to the LLM.
  * @param dropUnknownSourceEntries - Remove citations outside sourceFiles.
+ * @param partFiles - Sources the LLM received only parts of: a citation of other lines keeps only the file.
  */
 export function normalizeCitationsInBody(
   body: string,
   sourceFiles: string[],
   combinedContent: string,
   dropUnknownSourceEntries = false,
+  partFiles: ReadonlySet<string> = new Set(),
 ): string {
   const withSentinels = normalizeCitations(
     body,
     sourceFiles,
     combinedContent,
     dropUnknownSourceEntries,
+    partFiles,
   );
   // Remove sentinels and the optional preceding space.
   return withSentinels.replace(/ ?\x00REMOVED\x00/g, "");

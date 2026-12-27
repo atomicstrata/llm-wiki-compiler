@@ -82,10 +82,11 @@ export async function compileDelta(
   root: string,
   options: CompileDeltaOptions = {},
 ): Promise<CompileDeltaResult> {
+  const called = { ...options };
   if (await compileStateSegmented(root)) {
     throw new BatchCompileError("compile_batch_unsupported_option", "compileDelta is not available on a segmented project; run compile() and page compileReport(runId) instead");
   }
-  const result = await compileAndReport(root, options);
+  const result = await compileAndReport(root, called);
   const changedSlugSet = new Set(result.pages);
 
   // `result.pages` are concept/seed slugs, all written under wiki/concepts.

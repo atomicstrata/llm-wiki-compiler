@@ -114,6 +114,9 @@ const MODULE_ORDER = [
   "viewer-health-lint.js",
   "viewer-pipeline-model.js",
   "viewer-connections.js",
+  // Imported by viewer-access-detail.js, which sorts before them.
+  "viewer-pdf-pages.js",
+  "viewer-sheet-rows.js",
 ];
 
 /** Match `import { a, b } from "./viewer-x.js";` including multi-line forms. */
@@ -239,6 +242,7 @@ interface GraphHandle {
 export interface MountResult {
   dom: JSDOM;
   fetchMock: ReturnType<typeof vi.fn>;
+  /** Settle pending work, including a hash navigation the viewer has not been told about yet. */
   flush(): Promise<void>;
   /** Spy backing the stubbed graph handle's `fit()` — observable from the test. */
   graphFitMock: ReturnType<typeof vi.fn>;
@@ -381,6 +385,7 @@ async function mount(options: MountOptions): Promise<MountResult> {
   (dom.window as unknown as { fetch: typeof fetchMock }).fetch = fetchMock;
   dom.window.eval("window.__viewerModules = {};");
   const { graphFitMock, resolveGraphHandle } = setupGraphStub(dom.window, graphHandle);
+  const flush = navigationAwareFlush(dom.window);
   beforeBoot?.(dom.window);
   dom.window.eval(await readFile(THEME_BOOT_PATH, "utf-8"));
   await registerThemeModule(dom.window);
@@ -391,8 +396,29 @@ async function mount(options: MountOptions): Promise<MountResult> {
     dom.window.eval(moduleToRegistryScript(source, `./${name}`));
   }
   dom.window.eval(rewriteImports(entrySrc));
-  await flushMicrotasks();
-  return { dom, fetchMock, flush: flushMicrotasks, graphFitMock, resolveGraphHandle };
+  await flush();
+  return { dom, fetchMock, flush, graphFitMock, resolveGraphHandle };
+}
+
+/**
+ * Build the mount's `flush()`: settle, and if the hash has changed without its
+ * `hashchange` having fired yet, wait for that event and settle again.
+ *
+ * JSDOM changes the hash and fires the event in separate timer steps, so a
+ * fixed delay alone can end between them on a stalled machine, before the
+ * viewer has rendered the new route. A hash set with `history.replaceState`
+ * never fires `hashchange`, so do not follow one with this `flush()`.
+ */
+function navigationAwareFlush(win: JSDOM["window"]): () => Promise<void> {
+  let announcedHash = win.location.hash;
+  win.addEventListener("hashchange", () => { announcedHash = win.location.hash; });
+  return async () => {
+    await flushMicrotasks();
+    while (win.location.hash !== announcedHash) {
+      await new Promise<void>((resolve) => win.addEventListener("hashchange", () => resolve(), { once: true }));
+      await flushMicrotasks();
+    }
+  };
 }
 
 /**

@@ -56,7 +56,7 @@ import { verbose } from "../utils/output.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runExtractionPhases } from "./extraction-phase.js";
-import { withExtractionSnapshot } from "./extraction-snapshot.js";
+import { extractionSourceHash, withExtractionSnapshot, withSavedConcepts } from "./extraction-snapshot.js";
 import {
   finalizeUnchangedCompile, seedThenFinalize, type UnchangedCompilePreparation,
 } from "./compile-finalize.js";
@@ -65,6 +65,7 @@ import {
   printChangesSummary,
   reportFrozenSlugs,
   summarizeCompile,
+  reportLeftOut,
 } from "./compile-report.js";
 import type { ChangeBuckets, MergedConcept, PageGenerationResult } from "./types.js";
 import type {
@@ -73,6 +74,10 @@ import type {
   SourceChange,
   SourceState,
 } from "../utils/types.js";
+import { assertProgressCallback, withCompileProgress } from "../utils/compile-progress.js";
+import { assertSectionOptions, withSections } from "./source-sections.js";
+import { assertPromptLimit, withPromptLimit } from "../utils/prompt-limit.js";
+import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { reconcileCatalogIfIndexed } from "../catalog/routes.js";
 import type { BatchRunOptions } from "./batch/contracts.js";
@@ -163,14 +168,29 @@ export async function compileAndReport(
   root: string,
   options: CompileOptions & BatchRunOptions = {},
 ): Promise<CompileResult> {
+  // Copied before the first wait, so the time that is recorded and the one a batch run is bound to are the same.
+  const called = { ...options };
+  // An invalid time refuses here, before any effect; one compile records one given time throughout.
+  return withCompileTime(called.compiledAt, () => compileChecked(root, called));
+}
+
+/** {@link compileAndReport} inside its recorded time. */
+async function compileChecked(root: string, options: CompileOptions & BatchRunOptions): Promise<CompileResult> {
   // An invalid concept budget refuses before any lock, page, state or run effect.
   assertConceptBudget(options.maxConceptsPerSource);
+  assertProgressCallback(options.onProgress);
+  assertPromptLimit(options.maxPromptBytes);
+  assertSectionOptions(options);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
   const rebuildSources = await checkedRebuildSources(root, options.rebuildSources);
   const checked = rebuildSources === undefined ? options : { ...options, rebuildSources };
   // A project whose segmented compile state is the authority compiles through the bounded batch body.
   if (await routesToBatch(root, checked)) return compileBatch(root, checked);
-  return runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked));
+  const result = await withPromptLimit(options.maxPromptBytes, () =>
+    withSections(options.sectionBytes, () =>
+      withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked)))));
+  reportLeftOut(result.leftOut ?? []);
+  return result;
 }
 
 /**
@@ -263,7 +283,6 @@ async function commitLivePageWrites(
  * A source whose concepts are all held records hash + empty concepts list.
  */
 async function persistExtractionStates(
-  access: CompileAccess,
   draft: CompileStateDraft,
   extractions: ExtractionResult[],
   writtenPages: MergedConcept[],
@@ -275,6 +294,7 @@ async function persistExtractionStates(
   for (const result of extractions) {
     // Reused contributors keep their complete committed ownership, including
     // concepts outside this run's page set and shared pages held for review.
+    if (result.cleaned) draft.setSource(result.sourceFile, withSavedConcepts(draft.read().sources[result.sourceFile], result.concepts));
     if (result.reused || result.failed) continue;
     const liveSlugs = new Set(liveSlugsForSource.get(result.sourceFile) ?? []);
     // A slug held for another attempt is still OWNED by the source that
@@ -287,7 +307,7 @@ async function persistExtractionStates(
       if (retained.has(slug)) liveSlugs.add(slug);
     }
     await persistSourceStateFiltered(
-      draft, await access.hashSource(result.sourceFile), result.sourceFile, result.concepts, liveSlugs,
+      draft, extractionSourceHash(result.sourceContent), result.sourceFile, result.concepts, liveSlugs,
     );
     draft.setSource(result.sourceFile, withExtractionSnapshot(
       draft.read().sources[result.sourceFile], result, liveSlugsForSource.get(result.sourceFile),
@@ -319,7 +339,7 @@ async function persistSourceStateFiltered(
   const entry: SourceState = {
     hash,
     concepts: concepts.map((c) => slugify(c.concept)).filter((s) => liveSlugs.has(s)),
-    compiledAt: new Date().toISOString(),
+    compiledAt: recordTime(),
   };
   draft.setSource(sourceFile, entry);
 }
@@ -431,13 +451,15 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   const retained = new Set(
     [...reconciliationSlugs, ...frozenSlugs].filter((slug) => !written.has(slug)),
   );
-  await persistExtractionStates(access, draft, extractions, generation.writtenPages, retained);
+  await persistExtractionStates(draft, extractions, generation.writtenPages, retained);
   const orphanCandidates = new Set([...reconciliationSlugs, ...frozenSlugs]);
   if (orphanCandidates.size > 0) {
     await steps.orphanFrozen(root, draft, orphanCandidates);
   }
+  // A page whose new metadata did not go live keeps the old, which its source's saved extraction no longer shows.
+  const refreshed = generation.pages.filter((entry) => entry.refresh).map((entry) => entry.slug);
   persistFrozenSlugs(draft, frozenSlugs, extractions, {
-    pending: reconciliationSlugs,
+    pending: new Set([...reconciliationSlugs, ...refreshed]),
     replaced: written,
   });
   // Seed + resolution route through the SAME executor batches as the

@@ -107,6 +107,8 @@ export interface LifecycleStorageFileObservation {
   readonly bytes: number;
   readonly dev: number;
   readonly ino: number;
+  /** Exact `<dev>:<ino>` of the open handle; `dev`/`ino` round above 2^53 (NTFS), so only this decides identity. */
+  readonly physicalId: string;
 }
 
 /** Mutable-during-capture facts published as one closed registry observation. */

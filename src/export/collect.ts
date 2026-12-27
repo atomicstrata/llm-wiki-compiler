@@ -8,7 +8,7 @@
  * and slug-normalization helper live in `src/wiki/collect.ts` so both
  * export and viewer callers share one source.
  *
- * ONE BODY, {@link collectExportPagesFrom}, over raw sources
+ * ONE BODY, {@link collectExportWikiFrom}, over raw sources
  * ({@link ExportPageSources}): the two page directories through the existing
  * entity-scan binding, the state record, and the sources directory. The raw
  * page collection, the classified state read and the freshness snapshot are
@@ -42,7 +42,7 @@ import {
   type SourceHashLookup,
 } from "./provenance.js";
 import { attestationSummaryOf, type AttestationSummary } from "../freshness/authored.js";
-import type { ExportPage, PageDirectory, XOkfSnapshot } from "./types.js";
+import type { ExportPage, LinkPage, PageDirectory, XOkfSnapshot } from "./types.js";
 
 export { extractWikilinkSlugs };
 
@@ -277,12 +277,23 @@ export function diskExportPageSources(root: string): ExportPageSources {
   return { scans: diskLocalEntityScans(root), records: diskLocalRecords(root), freshness: diskSourceFreshnessSources(root) };
 }
 
+/** The exported pages, with every page a link can name. */
+export interface ExportWiki {
+  /** The pages to export, sorted by title. */
+  pages: ExportPage[];
+  /**
+   * Every readable page in the order the viewer lists them, including pages
+   * that are not exported: a link to one of those must not reach another page.
+   */
+  linkPages: LinkPage[];
+}
+
 /**
  * {@link collectExportPages} over {@link ExportPageSources}: THE ONE BODY. One
  * step after another: the raw pages; the classified state, then the freshness
  * snapshot over it; then the filters, the decoration and the title sort.
  */
-export async function collectExportPagesFrom(sources: ExportPageSources): Promise<ExportPage[]> {
+export async function collectExportWikiFrom(sources: ExportPageSources): Promise<ExportWiki> {
   const raw = await collectRawWikiPagesFrom(sources.scans);
   const snapshot = await buildFreshnessSnapshotFrom(sources.freshness, await readStateClassifiedFrom(sources.records));
   const sourceHashes = sourceHashLookupFromSnapshot(snapshot);
@@ -291,5 +302,15 @@ export async function collectExportPagesFrom(sources: ExportPageSources): Promis
     .map((page) => toExportPage(page, snapshot, sourceHashes))
     .filter((page) => page.freshnessStatus !== "orphaned");
   pages.sort((a, b) => a.title.localeCompare(b.title));
-  return pages;
+  return { pages, linkPages: raw.map(toLinkPage) };
+}
+
+/** The pages alone of {@link collectExportWikiFrom}, for the formats that draw no link graph. */
+export async function collectExportPagesFrom(sources: ExportPageSources): Promise<ExportPage[]> {
+  return (await collectExportWikiFrom(sources)).pages;
+}
+
+/** What a link needs to know of a page, exported or not. */
+function toLinkPage({ slug, pageDirectory, frontmatter }: RawWikiPage): LinkPage {
+  return { slug, pageDirectory, aliases: readStringArray(frontmatter, "aliases") };
 }

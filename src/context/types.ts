@@ -38,7 +38,10 @@ export type PrimaryReason =
 type NeighborReason = "wikilink" | "relation";
 
 /**
- * Closed v1 enum for top-level `warnings[]` codes. `relation-store-unavailable`
+ * v1 enum for top-level `warnings[]` codes. New codes can be added within v1
+ * (consumers should tolerate an unknown code and treat it as informational).
+ * `partial-match` is emitted only when the pages came from the partial-match
+ * fallback. `relation-store-unavailable`
  * (CLP 4b) is an ADDITIVE value emitted ONLY for a non-default profile whose
  * relation store fails closed (corrupt / too-new / symlink / confinement), so an
  * agent SEES that typed relations are unavailable instead of getting a silently
@@ -94,7 +97,12 @@ type ContextWarningCode =
   // already surface through `snapshot.profile.problems`. Emitted ONLY when such a
   // problem exists; a project with no `artifacts` block or no unresolved ref never
   // emits it, so its serialized pack is unchanged and `version` does NOT bump.
-  | "artifact-ref-unhealthy";
+  | "artifact-ref-unhealthy"
+  // ADDITIVE: strict search found no page, so `primary[]` holds pages from a looser
+  // match on the prompt's content terms. Emitted ONLY by the partial-match
+  // fallback; a pack found by strict, exact or semantic signals never emits it, so
+  // its serialized pack is unchanged and `version` does NOT bump.
+  | "partial-match";
 
 /**
  * Codes for `gaps[]`. `dangling-link`/`page-warning` are the v1 values;
