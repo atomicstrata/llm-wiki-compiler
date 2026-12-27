@@ -163,6 +163,11 @@ export async function countOriginals(root: string, id: string): Promise<Original
   return { copies: kept.length, others };
 }
 
+/** Whether ingest recorded copies for a source, so that {@link removeOriginals} has something to remove. */
+export async function hasKeptRecord(root: string, id: string): Promise<boolean> {
+  return leafPresent(path.join(root, originalsFolder(id)), KEPT_RECORD);
+}
+
 /**
  * Remove every copy ingest made for a source, then the record of them, then the
  * folder if that leaves it empty. Only the very files that were checked go.
@@ -171,7 +176,7 @@ export async function countOriginals(root: string, id: string): Promise<Original
 export async function removeOriginals(root: string, id: string, beforeRemoveForTest?: () => Promise<void>): Promise<void> {
   const { kept, others } = await readFolder(root, id);
   const folder = path.join(root, originalsFolder(id));
-  if (!(await leafPresent(folder, KEPT_RECORD))) return;
+  if (!(await hasKeptRecord(root, id))) return;
   await beforeRemoveForTest?.();
   for (const { name, isUnchanged } of kept) {
     const outcome = await unlinkConfinedLeafMatching(root, path.join(folder, name), folder, isUnchanged);

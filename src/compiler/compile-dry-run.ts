@@ -97,9 +97,10 @@ async function planClassicDryRun(root: string, options: CompileOptions, rebuildS
   }, await journalVerdict(root));
 }
 
-/** Refuse the batch-run options a dry run would otherwise silently ignore. */
+/** Refuse the options a dry run would otherwise silently ignore. */
 function assertPlanOptions(options: CompileOptions & BatchRunOptions): void {
   if (options.batchSize !== undefined || options.restart !== undefined) throw new Error("a dry run plans the next compile; batchSize and restart (--batch-size, --restart) apply only to a real batch run");
+  if (options.maxPromptBytes !== undefined) throw new Error("a dry run sends no request; maxPromptBytes (--max-prompt-bytes) applies only to a real compile");
 }
 
 /**

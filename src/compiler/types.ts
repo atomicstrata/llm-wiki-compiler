@@ -9,6 +9,7 @@
  */
 
 import type { CompilePageWrite } from "./compile-write.js";
+import type { SourceSlice } from "./prompt-budget.js";
 import type {
   ExtractedConcept,
   ReviewedCandidateRef,
@@ -25,8 +26,12 @@ export interface MergedConcept {
   concept: ExtractedConcept;
   sourceFiles: string[];
   combinedContent: string;
+  /** The text of {@link combinedContent} by source, so that a run with a prompt limit can cut it fairly. */
+  sourceSlices?: readonly SourceSlice[];
   /** Rebuild from live sources without feeding the prior page back to the model. */
   rebuild?: boolean;
+  /** Only the page's summary and tags are replaced, without a model call (see `refreshPageMetadata`). Lists every tag its sources support. */
+  refresh?: string[];
   /** Link targets this page may use; identical for every concept page in one compile. */
   linkTargets?: readonly string[];
 }
@@ -65,6 +70,8 @@ export interface PageGenerationResult {
 /** Outcome of generating a single merged concept page. */
 export interface MergedPageOutcome {
   error?: string;
+  /** There is no page to change, so nothing is written or held. */
+  unchanged?: true;
   /**
    * A valid live page to write, deferred to the batched executor apply in
    * {@link generatePagesPhase}. Set ONLY on the live-write branch; the two

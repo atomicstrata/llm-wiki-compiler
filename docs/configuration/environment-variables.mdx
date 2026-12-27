@@ -88,6 +88,8 @@ Either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` satisfies authentication - 
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate base URL for embeddings requests. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for embeddings requests. When unset, embeddings reuse `OPENAI_API_KEY` - set this whenever the embeddings endpoint belongs to someone else |
 
+The OpenAI SDK also reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS` and `OPENAI_ADMIN_KEY` from the environment. These apply only to the `openai` provider, including its separate embeddings endpoint. llmwiki never sends them to another provider, such as a hosted gateway or Ollama.
+
 ## Dedicated concept extraction
 
 Concept extraction can use its own OpenAI-compatible endpoint while a different provider writes pages and answers queries. This is opt-in: with none of these variables set, extraction uses the provider selected by `LLMWIKI_PROVIDER` exactly as before.
@@ -185,7 +187,7 @@ update with `npm install -g @openai/codex@latest`.
 
 | Variable | Required | Description |
 |---|---|---|
-| `ATLASCLOUD_API_KEY` | Yes (for `atlascloud` provider) | API key for the [Atlas Cloud](https://www.atlascloud.ai) gateway. `ATLAS_CLOUD_API_KEY` is accepted as an alternative; whichever is set first in that order wins |
+| `ATLASCLOUD_API_KEY` | Yes (for `atlascloud` provider) | API key for the [Atlas Cloud](https://www.atlascloud.ai) gateway. `ATLAS_CLOUD_API_KEY` is accepted as an alternative; whichever is set first in that order wins. Atlas Cloud's [data retention policy](https://www.atlascloud.ai/data-retention) states that content may be kept for up to seven days and that third-party providers' own practices may apply |
 | `ATLASCLOUD_BASE_URL` | No | Override the API base URL. `ATLAS_CLOUD_BASE_URL` is accepted as an alternative |
 
 Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the default). An override set through `LLMWIKI_MODEL` must be a model Atlas Cloud lists as supporting tools, because `compile` extracts concepts through a tool call.
@@ -196,7 +198,7 @@ Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the defaul
 
 | Variable | Required | Description |
 |---|---|---|
-| `ORCAROUTER_API_KEY` | Yes (for `orcarouter` provider) | API key for the [OrcaRouter](https://www.orcarouter.ai) gateway (`sk-orca-...`). Model names are namespaced by upstream provider (e.g. `openai/gpt-4o-mini`); the default model is `openai/gpt-4o-mini` and `LLMWIKI_MODEL` overrides it |
+| `ORCAROUTER_API_KEY` | Yes (for `orcarouter` provider) | API key for the [OrcaRouter](https://www.orcarouter.ai) gateway (`sk-orca-...`). Model names are namespaced by upstream provider (e.g. `openai/gpt-4o-mini`); the default model is `openai/gpt-4o-mini` and `LLMWIKI_MODEL` overrides it. Routing may use reseller channels unless OrcaRouter's enterprise ["First-party only" policy](https://docs.orcarouter.ai/governance/enterprise/model-policy.md) is on |
 
 ---
 
@@ -204,7 +206,7 @@ Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the defaul
 
 | Variable | Required | Description |
 |---|---|---|
-| `RUNCRATE_API_KEY` | Yes (for `runcrate` provider) | API key for [Runcrate](https://www.runcrate.ai), an AI cloud with an OpenAI-compatible API at `https://api.runcrate.ai/v1`. The default model is `Qwen/Qwen3-235B-A22B-Instruct-2507` and `LLMWIKI_MODEL` overrides it |
+| `RUNCRATE_API_KEY` | Yes (for `runcrate` provider) | API key for [Runcrate](https://www.runcrate.ai), an aggregator of upstream model providers with an OpenAI-compatible API at `https://api.runcrate.ai/v1`. Runcrate [states](https://www.runcrate.ai/security) that each upstream handles requests under its own terms. The default model is `Qwen/Qwen3-235B-A22B-Instruct-2507` and `LLMWIKI_MODEL` overrides it |
 
 An override must be an open model Runcrate lists as supporting tools, because `compile` extracts concepts through a tool call. Embeddings are not wired up for this provider.
 
@@ -214,7 +216,7 @@ An override must be an open model Runcrate lists as supporting tools, because `c
 
 | Variable | Required | Description |
 |---|---|---|
-| `MORSE_API_KEY` | Yes (for `morse` provider) | API key for [Morse](https://trymorse.ai/inference?src=gh-llm-wiki-compiler), a private inference API with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models. The default model is `z-ai/glm-5.3-flash-uncensored` and `LLMWIKI_MODEL` overrides it |
+| `MORSE_API_KEY` | Yes (for `morse` provider) | API key for [Morse](https://trymorse.ai/inference), which calls itself a private inference API, with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models. The default model is `z-ai/glm-5.3-flash-uncensored`, an abliterated, uncensored variant that Morse's catalogue lists with a single provider (`heabsy`, private tier; Morse's [docs](https://trymorse.ai/inference/docs/privacy-tiers) call that tier's upstream retention "a promise, not a proof"). `LLMWIKI_MODEL` overrides it. The CLI warns once per process unless output is quiet when it is unset; the SDK and MCP server do not, so pin it there |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://inference.trymorse.ai/v1/models` lists the catalogue). Embeddings are not wired up for this provider.
 
@@ -224,7 +226,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `NODECODE_API_KEY` | Yes (for `nodecode` provider) | API key (`sk-nc-...`) for [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that it provides memory-only zero data retention; llmwiki has not verified that claim. The default model is `nodecode-cyber-v1` and `LLMWIKI_MODEL` overrides it |
+| `NODECODE_API_KEY` | Yes (for `nodecode` provider) | API key (`sk-nc-...`) for [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that it provides memory-only zero data retention; llmwiki has not verified that claim. The default model is `nodecode-cyber-v1`, which Nodecode [describes](https://nodecode.ai/cyber) as "an abliterated version of DeepSeek V4.1 Flash 1214" that DeepSeek didn't make or release, modified to refuse less. `LLMWIKI_MODEL` overrides it. The CLI warns once per process unless output is quiet when it is unset; the SDK and MCP server do not, so pin it there |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.nodecode.ai/v1/models` lists the available models). Nodecode does not expose an embeddings endpoint.
 
@@ -234,7 +236,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). Chat and tool calls send prompts and source excerpts to that service, not a local desktop app. The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
+| `ATLARA_API_KEY` | Yes (for `atlara` provider) | API key for [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1` (keys at [cloud.atlara.ai](https://cloud.atlara.ai)). Chat and tool calls send prompts and source excerpts to that service, not a local desktop app. Atlara's [terms](https://atlara.ai/terms) say that unless you configure otherwise, another participant's device may serve a request; turn that off per organization or per API key in Atlara before sending private sources. The default model is `DeepSeek-V4.1-Flash` and `LLMWIKI_MODEL` overrides it |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.atlara.ai/v1/models` lists the catalogue; ids are case-sensitive). Embeddings are not wired up for this provider.
 
@@ -244,7 +246,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `HOPSCOTCH_API_KEY` | Yes (for `hopscotch` provider) | API key for [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model` (for example `z-ai/glm-5.3`). The default model is `z-ai/glm-5.3` and `LLMWIKI_MODEL` overrides it |
+| `HOPSCOTCH_API_KEY` | Yes (for `hopscotch` provider) | API key for [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model` (for example `z-ai/glm-5.3`). The default model is `z-ai/glm-5.3` and `LLMWIKI_MODEL` overrides it. Requiring zero data retention from upstream providers is a separate setting that Hopscotch's [docs](https://docs.hopscotchlabs.ai/manage/zero-data-retention.md) say is off until set |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.hopscotchlabs.ai/v1/models` with the key lists the catalogue). Hopscotch has no embeddings endpoint, so embeddings need another provider.
 
@@ -398,6 +400,12 @@ Non-numeric, zero, or negative values are silently ignored and the next source i
 | `LLMWIKI_MAX_SOURCE_CHARS` | `100000` | Characters of a source kept before truncation. Raise it to keep a long PDF or transcript whole; the saved file still records `truncated: true` and `originalChars` when the extract runs past the limit, and the warning names how many characters were dropped. Must be an integer of at least `50`; anything else stops the ingest with an error naming the variable |
 
 ---
+
+## Query
+
+| Variable | Default | Description |
+|---|---|---|
+| `LLMWIKI_QUERY_PAGE_LIMIT` | `5` | Most wiki pages `llmwiki query`, SDK `wiki.query` and MCP `query_wiki` read for one answer. An integer from `1` to `50`; anything else stops the query with an error naming the variable. Blank means the default. `llmwiki query --pages` and the SDK `pageLimit` option override it. Above `5`, retrieval also gathers more candidates to fill it, and the query warns: each extra page is sent to the model as input, so a question can cost more and get closer to the model's context limit. Does not affect `search`. See [page limit](/cli/query#page-limit) |
 
 ## Compile
 

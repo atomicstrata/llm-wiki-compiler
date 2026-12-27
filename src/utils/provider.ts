@@ -35,6 +35,7 @@ import { MorseProvider } from "../providers/morse.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
+import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -274,6 +275,7 @@ function getMorseProvider(): MorseProvider {
       "  Set it with: export MORSE_API_KEY=your_key",
     );
   }
+  warnDefaultModel("morse");
   return new MorseProvider(getModelForProvider("morse"), apiKey);
 }
 
@@ -286,6 +288,7 @@ function getNodecodeProvider(): NodecodeProvider {
       "  Set it with: export NODECODE_API_KEY=your_key",
     );
   }
+  warnDefaultModel("nodecode");
   return new NodecodeProvider(getModelForProvider("nodecode"), apiKey);
 }
 

@@ -36,6 +36,7 @@ import type { SelectedPages } from "./query-selection.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { assertQuerySaveOptions } from "./query-publication.js";
 export { assertQuerySaveOptions } from "./query-publication.js";
+export { assertQueryPageLimit, resolveQueryPageLimit } from "./query-page-limit.js";
 import { buildQueryDocument } from "./query-document.js";
 import { printAnswerCitationReport } from "./query-citation-report.js";
 import { diskQueryAnswerReads, type QueryAnswerReads } from "./query-reads.js";
@@ -155,6 +156,11 @@ interface GenerateAnswerOptions {
    * `pageIds` never names a page outside it. Empty = nothing may ground. Omitted = whole wiki.
    */
   pageScope?: readonly string[];
+  /**
+   * Most pages to ground the answer on, an integer from 1 to 50. Omitted =
+   * `LLMWIKI_QUERY_PAGE_LIMIT`, else 5.
+   */
+  pageLimit?: number;
 }
 
 /**
@@ -196,6 +202,7 @@ export async function generateAnswerFrom(
 
   const selection = await timeStage("query.retrieval", () => reads.select(question, Boolean(options.debug), options.pageScope, {
     embeddingFailure: options.embeddingFailure ?? "fallback",
+    pageLimit: options.pageLimit,
   }));
   // Human/log surfaces use the QUALIFIED pageId so same-slug pages
   // (`concepts/foo` vs `papers/foo`) are distinguishable; the structured
@@ -308,7 +315,7 @@ function warningsField(
 }
 
 /** The options the `query` command accepts. */
-type QueryCommandOptions = { save?: boolean; debug?: boolean; review?: boolean };
+type QueryCommandOptions = { save?: boolean; debug?: boolean; review?: boolean; pageLimit?: number };
 
 /** What `llmwiki query` asks of the project. No member takes a project root. */
 export interface QueryCommandSteps {
@@ -363,6 +370,7 @@ export async function queryCommandWith(
     save: options.save,
     review: options.review,
     debug: options.debug,
+    pageLimit: options.pageLimit,
     onToken: (text) => process.stdout.write(text),
     onPageSelection: (pages, reasoning) => {
       output.status("i", output.dim(`Reasoning: ${reasoning}`));
@@ -388,7 +396,7 @@ export async function queryCommandWith(
 }
 
 /**
- * Show the result's retrieval warnings, such as an embedding fallback or a
+ * Show the result's warnings, such as an embedding fallback, the page limit or a
  * selected page that was dropped from grounding. SDK and MCP callers receive
  * the same warnings as data.
  */

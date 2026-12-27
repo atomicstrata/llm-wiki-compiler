@@ -21,7 +21,7 @@ requires SHA-256 hashes for `wiki/index.md` and the authoritative embedding
 file. It verifies the hashes before model calls and makes no project writes.
 Review and the segmented `local-indexed` layout are outside this operation
 surface. The host owns authorization, callback cancellation and any deadlines.
-A compile also accepts `compiledAt`; see [Repeatable attempts](#repeatable-attempts).
+A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes` and `rebuildSources`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress) and [Limiting request size](#limiting-request-size).
 
 Use the SDK when you are embedding llmwiki in your own tooling: a build script, a CI harness, a REST API, a test suite, or any context where you want structured results and clean composability. Use the CLI when you are working interactively from the terminal. Use the MCP server when you want AI agents to drive the pipeline - see [MCP Integration](/guides/mcp-agent-integration).
 
@@ -250,7 +250,7 @@ Replacement journals the previous manifest and binary files before writing or re
 
 ### Ingest
 
-<ParamField body="wiki.ingest({ source, allowedPrivateOrigins?, ingestedAt? })" type="Promise<IngestResult>">
+<ParamField body="wiki.ingest({ source, allowedPrivateOrigins?, ingestedAt?, maxSourceChars? })" type="Promise<IngestResult>">
   Fetch a URL or read a local file path into `sources/`. Does not require LLM credentials.
 
   **Trusted input only.** Pass only URLs and paths you control. For untrusted or user-supplied content, use `ingestText` instead.
@@ -258,13 +258,15 @@ Replacement journals the previous manifest and binary files before writing or re
   Web pages and URL-served PDFs follow the [web ingest limits](/cli/ingest). Private destinations are refused by default, including on redirects. To permit a trusted intranet site for this call, set `allowedPrivateOrigins: ["https://docs.internal.example"]`. Supply exact origins from operator configuration, never from user or model input.
 </ParamField>
 
-<ParamField body="wiki.ingestText({ title, text, source?, ingestedAt? })" type="Promise<IngestResult>">
+<ParamField body="wiki.ingestText({ title, text, source?, ingestedAt?, maxSourceChars? })" type="Promise<IngestResult>">
   Ingest raw text directly as a source document. Does not require LLM credentials, and performs no network fetch or file read - making it the safe path for untrusted content.
 
   Note: ingested content is later sent to the LLM during `compile`, so adversarially crafted text is still a prompt-injection vector at that stage.
 </ParamField>
 
 Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fields. Both accept `ingestedAt`, the time to record instead of the current time; see [Repeatable attempts](#repeatable-attempts).
+
+Both also accept `maxSourceChars`, the most characters of this source to keep. It takes the place of [`LLMWIKI_MAX_SOURCE_CHARS`](/configuration/environment-variables) and its default of 100,000 for this call only, so a host can keep one long document whole. Longer text is still cut, with `truncated: true` in the result. A compile sends the whole kept text to the model in one request to find its concepts, so check that your model accepts that length. The request that writes a page still holds at most `LLMWIKI_PROMPT_BUDGET_CHARS` characters of source text. `SDK_FEATURES.maxSourceChars` is `true` in versions that support it.
 
 ### Compile
 
@@ -285,7 +287,8 @@ Both methods return `IngestResult` with `filename`, `chars`, and `truncated` fie
 
   Source content is sent to the configured LLM provider during compilation. Do not compile wikis containing confidential data unless the provider's data-handling policies are acceptable for that content.
 
-  There is no progress callback in v1. On a large corpus, this call can run for several minutes with no intermediate feedback.
+  - `options.maxPromptBytes` - the most one request to the chat model may hold, in UTF-8 bytes. Embedding requests are not limited. See [Limiting request size](#limiting-request-size).
+  - `options.onProgress` - called as the compile proceeds. See [Following progress](#following-progress).
 </ParamField>
 
 #### Repeatable attempts
@@ -312,6 +315,63 @@ await wiki.compile({ compiledAt: "2026-01-31T09:31:00.000Z" });
 const sdk: Partial<typeof import("llm-wiki-compiler")> = await import("llm-wiki-compiler");
 const canSetTime = sdk.SDK_FEATURES?.compiledAt === true;
 ```
+
+#### Following progress
+
+A compile of many sources can take several minutes. Pass `onProgress` to `wiki.compile()` or to a `runCompilerOperation` compile to follow it:
+
+```ts
+await wiki.compile({
+  onProgress: ({ step, finished, total }) => console.log(`${step}: ${finished} of ${total}`),
+});
+```
+
+The steps, in order:
+
+| Step | Counts |
+| --- | --- |
+| `reading-sources` | Sources read for their concepts. The total can grow, because a source can bring in others that share a page with it. |
+| `writing-pages` | Pages written from sources. The total is known as soon as the sources are read. |
+| `writing-seed-pages` | Pages declared in the schema, such as an overview. |
+| `updating-index` | One item: links, saved state and the index. |
+| `embedding` | Texts embedded: each page and each of its chunks. |
+
+- A step's `finished` and `total` never go down during one compile, and a step with nothing to do is not reported.
+- A page the model failed to write counts as finished; the compile's result names the failure. A step whose provider calls fail can end below its total, so use the returned promise to tell when the compile is over.
+- The callback gets step names and numbers only, never source text, page text or names.
+- The callback is not awaited, and an error in it is ignored. Keep it short: slow synchronous work in it delays the compile.
+- A [batch compile](#batch-compile) does not call it.
+- `SDK_FEATURES.onProgress` is `true` in versions that support it.
+
+#### Limiting request size
+
+Pass `maxPromptBytes` to `wiki.compile()` or to a `runCompilerOperation` compile when the model or the service in front of it limits the size of a request:
+
+```ts
+const { leftOut } = await wiki.compile({ maxPromptBytes: 400_000 });
+for (const { prompt, name, part, from, bytes } of leftOut ?? []) {
+  if (part === "source-text") console.warn(`${prompt} ${name}: ${bytes} bytes of ${from} were left out`);
+}
+```
+
+It counts UTF-8 bytes, not characters. What counts, and what is left out in which order, is described under [`compile --max-prompt-bytes`](/cli/compile#limiting-request-size).
+
+`leftOut` is present exactly when the option was set, and empty when everything fit. Each entry has:
+
+| Field | Meaning |
+| --- | --- |
+| `prompt` | What the request was for: `source`, `page` or `seed-page`. |
+| `name` | The source that was read, or the slug of the page that was written. |
+| `part` | `source-text`, `existing-page`, `related-page`, `index-summaries`, `index-titles` or `link-targets`. `index-summaries` is everything in the wiki index but the names of concept and saved-query pages; `index-titles` is those names. |
+| `from` | The source or page the text belongs to, for `source-text` and `related-page`. |
+| `bytes` | How much of that text was left out, in UTF-8 bytes. The entry never holds the text itself. |
+
+- Warn a user about `source-text`: the page was written from only part of its sources. This includes text cut by `LLMWIKI_PROMPT_BUDGET_CHARS` or `promptBudgetChars`. For a `seed-page`, `related-page` means the same, but its `from` is the slug of a page, not a source.
+- Nothing writes such a page again by itself when the limit grows. Keep the `from` of the `source-text` entries, and pass them as `rebuildSources` to the next `wiki.compile()` or `runCompilerOperation` compile with more room. Those sources are read again, and their pages are written again. A name whose source no longer exists refuses the compile before any request, so leave out sources that were removed.
+- Every source a page lists had some of its text in the request, so `source-text` means shortened, never unused. Sources are named as `ingest` and `ingestText` return them in `filename`.
+- A request whose required text cannot fit rejects with a `PromptLimitError`: `code` is `prompt_limit_exceeded`, `limit` is the limit, and `prompts` lists what did not fit, each with `prompt`, `name` and the `bytes` it needs. A `source` is too long to read. For a `page`, not even the smallest part of each of its sources fits next to the instructions; `sources` says how many it has, and many sources are the usual reason. Compare `code` rather than the message. Sources are checked before the first request that would read them, and pages before the first one is written. [Which refusals can come after paid requests](/cli/compile#limiting-request-size) is described with the CLI option.
+- A [batch compile](#batch-compile) refuses the option.
+- `SDK_FEATURES.maxPromptBytes` is `true` in versions that support it. Versions without it ignore the option.
 
 #### Batch compile
 
@@ -346,6 +406,7 @@ An expected scale is a planning target, not verified capacity.
   - `options.save` - request publication in `wiki/queries/` after fresh citation validation and the direct-save profile gate.
   - `options.review` - with `save`, stage a validated review candidate instead of publishing; allowed in profile-enabled projects. `review` without `save` rejects before any provider request.
   - `options.debug` - include retrieval detail (selected chunks, scores) in the result.
+  - `options.pageLimit` - most pages to ground the answer on, an integer from 1 to 50; other values reject. Omitted, `LLMWIKI_QUERY_PAGE_LIMIT` applies, else 5. Above 5, retrieval also gathers more candidates to fill it. Each extra page is sent to the model as input, so a higher limit can cost more and get closer to the model's context limit. `warnings` reports a limit above 5 (`query-page-limit-above-default`) and picks that were not read (`query-pages-dropped`). See [page limit](/cli/query#page-limit).
   - `options.embeddingFailure` - `"fallback"` (default) selects pages without embeddings when the embedding call fails and adds an `embedding-degraded` warning; `"throw"` rejects instead.
 
   Returns `QueryResult` with `answer`, legacy display slugs in `selectedPages`, qualified grounding identities in `pageIds` and `refs`, `reasoning`, and `answerCitations` when collection succeeds. The grounding fields name only pages whose content reached the answer model: a selected page that can't be read is left out and named in a `page-hydration-dropped` warning. Retrieval problems are reported in `warnings`. When requested, `debug` contains retrieval details. `saved` identifies a published query slug; `candidateId` identifies a staged proposal; `publicationRefusal` describes a refused save or staging request. These publication fields are mutually exclusive and absent when neither publication/staging nor refusal occurs, such as a query without saving or without grounding.
@@ -423,7 +484,24 @@ Review candidates require fresh approval after all pending targets are published
 </ParamField>
 
 <ParamField body="wiki.deleteSource(id)" type="Promise<boolean>">
-  Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. No credentials required.
+  Remove a source file from `sources/`. Returns `true` if deleted, `false` if not found. The compiled page in `wiki/` is not removed immediately - reconciliation happens on the next `compile()`. To remove the compiled pages at once, use `removeSource`. No credentials required.
+</ParamField>
+
+<ParamField body="wiki.removeSource(id)" type="Promise<RemoveSourceResult | null>">
+  Remove a source and what was compiled from it, now rather than at the next compile. Returns `null` if there is no such source and nothing compiled from it or kept for it is left. `null` does not mean that nothing names the source: your own pages and imported drafts still can, and they are listed only when something was removed. No credentials required: no model or embedding provider is called.
+
+  When it returns, these are gone:
+
+  - the source file and any originals kept for it
+  - every compiled page that lists it, including pages it shares with other sources, together with their vectors and index entries
+  - all generated schema seed pages, if the source had any pages: nothing records which pages a seed page was written from, and the next compile writes them again, as every compile without `review` does
+  - pending proposals made only from it or compiled for a page that is gone, except imported drafts and proposals whose `id` does not match their file name
+
+  The result lists `pagesRemoved`, which do not come back, and `pagesToRebuild`, which the next `compile()` without `review` writes again, without this source. Until then those pages are missing, and queries cannot use them. That compile also gives the other pages of those sources new summaries and tags, because the old ones may repeat what the source said.
+
+  Some things are kept, because they may hold your own work. `stillNaming.pages` lists the pages that cite the source or link to a removed page: saved answers, authored and typed pages, and pages of other sources. It also lists generated seed pages that the schema no longer declares, because nothing records what those were written from. `stillNaming.proposals` lists, by file name, the proposals that were kept although they name the source or are for a removed page. If an imported draft is for a shared page, the next `compile()` puts the page it writes in the place of the draft and holds it for your review, so that page stays missing until you approve it. A proposal for a shared page whose `id` does not match its file name stops `compile()` from writing the page until you reject the proposal by its file name. Check these yourself: they can repeat what the source said. `log.md` keeps the names of past compiles' pages.
+
+  If the call is interrupted, call it again with the same id to finish. It also clears what is left of a source that `deleteSource` and a compile have already dealt with, such as orphaned pages. It refuses, before changing anything, when the project's records or the saved vectors cannot be read, when a page is over 16 MiB, and on a `local-indexed` project. `SDK_FEATURES.removeSource` is `true` in versions that have it.
 </ParamField>
 
 <ParamField body="wiki.attestPageSources(input)" type="Promise<AttestPageSourcesResult>">

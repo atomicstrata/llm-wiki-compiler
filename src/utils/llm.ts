@@ -11,6 +11,7 @@ import { getProvider } from "./provider.js";
 import { getExtractionProvider } from "./extraction-provider.js";
 import type { LLMMessage, LLMTool } from "./provider.js";
 import { note } from "./output.js";
+import { assertRequestFits } from "./prompt-limit.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
 import type { CompilerChatPurpose } from "../sdk/compiler-operation-types.js";
 
@@ -77,6 +78,7 @@ interface CallClaudeOptions {
  * Preserves the original callClaude interface for backward compatibility.
  */
 export async function callClaude(options: CallClaudeOptions): Promise<string> {
+  assertRequestFits(options, options.purpose ?? "chat");
   const scope = compilerModelScope();
   if (scope) {
     const { purpose, system, messages, tools = [], stream } = options;

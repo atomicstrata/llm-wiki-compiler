@@ -44,7 +44,7 @@ export function encodeFrame(value: unknown): Buffer {
 /** One per-direction incremental frame decoder bound to the stream ceilings. */
 export interface FrameDecoderV1 {
   /** Append bytes and return every frame that became complete, in order. */
-  push(chunk: Buffer): DecodedFrameV1[];
+  push(chunk: Uint8Array): DecodedFrameV1[];
   /** True when a partial frame remains; a closed stream with pending bytes is truncated. */
   hasPendingBytes(): boolean;
 }
@@ -54,7 +54,7 @@ export function createFrameDecoder(): FrameDecoderV1 {
   return new FrameDecoder();
 }
 
-/** Stateful pull decoder for one stream direction; never buffers beyond one frame. */
+/** Stateful pull decoder for one stream direction; between pushes it holds at most one partial frame. */
 class FrameDecoder implements FrameDecoderV1 {
   /** Received bytes; those not yet consumed are `start` to `end`, the rest is room to append. */
   private buffer: Buffer = EMPTY;
@@ -64,7 +64,7 @@ class FrameDecoder implements FrameDecoderV1 {
   private frameCount = 0;
 
   /** Append bytes and return every frame that became complete, in order. */
-  push(chunk: Buffer): DecodedFrameV1[] {
+  push(chunk: Uint8Array): DecodedFrameV1[] {
     this.append(chunk);
     const frames: DecodedFrameV1[] = [];
     for (let frame = this.takeFrame(); frame !== null; frame = this.takeFrame()) frames.push(frame);
@@ -81,7 +81,7 @@ class FrameDecoder implements FrameDecoderV1 {
    * full, so a frame costs linear time however finely the provider splits it,
    * and memory follows the bytes received, not the length a prefix declares.
    */
-  private append(chunk: Buffer): void {
+  private append(chunk: Uint8Array): void {
     const pending = this.end - this.start;
     if (pending === 0) {
       this.buffer = Buffer.from(chunk);
@@ -97,7 +97,9 @@ class FrameDecoder implements FrameDecoderV1 {
       this.start = 0;
       this.end = pending;
     }
-    this.end += chunk.copy(this.buffer, this.end);
+    // `set` rather than `chunk.copy`: a host backend may hand over a plain Uint8Array.
+    this.buffer.set(chunk, this.end);
+    this.end += chunk.length;
   }
 
   private takeFrame(): DecodedFrameV1 | null {

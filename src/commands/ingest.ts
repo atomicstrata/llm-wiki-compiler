@@ -160,8 +160,8 @@ interface TruncateResult {
 
 /**
  * Truncate content that exceeds the character limit, logging a warning that
- * names how much was dropped. The limit comes from `LLMWIKI_MAX_SOURCE_CHARS`
- * when it is set, so a long document can be kept whole.
+ * names how much was dropped. Without `maxChars` the limit comes from
+ * `LLMWIKI_MAX_SOURCE_CHARS` or its default.
  */
 export function enforceCharLimit(
   content: string,
@@ -276,7 +276,7 @@ export function buildDocument(
 }
 
 /** Choices for reading one source. */
-interface ReadChoices { privateOrigins: readonly string[]; pdfReader?: PdfReader; ingestedAt?: string }
+interface ReadChoices { privateOrigins: readonly string[]; pdfReader?: PdfReader; ingestedAt?: string; maxSourceChars: number }
 
 /** Fetch content from the appropriate ingestion module based on source type. */
 async function fetchContent(
@@ -390,6 +390,8 @@ export interface IngestOptions {
   pdfReader?: PdfReader;
   /** See {@link IngestTextInput.ingestedAt}. */
   ingestedAt?: string;
+  /** See {@link IngestTextInput.maxSourceChars}. */
+  maxSourceChars?: number;
 }
 
 /** Read a file to keep. @throws When it is missing, not a regular file, or over {@link MAX_ORIGINAL_BYTES}. */
@@ -441,9 +443,10 @@ export async function ingestSourceWith(
 ): Promise<IngestResult> {
   // Read once, before anything is awaited: the caller may change its object meanwhile.
   const { keepOriginal, pdfReader, ingestedAt } = options;
+  const maxSourceChars = resolveMaxSourceChars(options.maxSourceChars);
   assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
-  const choices = { privateOrigins, pdfReader, ingestedAt };
+  const choices = { privateOrigins, pdfReader, ingestedAt, maxSourceChars };
   if (!keepOriginal) return convertAndSave(steps, source, source, choices);
   return convertingKeptBytes(source, (file, original) => convertAndSave(steps, source, file, choices, original));
 }
@@ -459,7 +462,7 @@ async function convertAndSave(
   const { title, content, retrieval, format } = await fetchContent(readFrom, sourceType, choices);
   verbose(`fetched: ${content.length} chars`);
 
-  const result = enforceCharLimit(content);
+  const result = enforceCharLimit(content, choices.maxSourceChars);
   enforceMinContent(result.content);
   const document = buildDocument(title, source, result, sourceType, retrieval, {
     ingestedAt: choices.ingestedAt, original: original?.name, pdfReader: choices.pdfReader, format,
@@ -479,6 +482,12 @@ export interface IngestTextInput {
    * whose content has not changed keeps the time it already has.
    */
   ingestedAt?: string;
+  /**
+   * The most characters of this source to keep, instead of
+   * `LLMWIKI_MAX_SOURCE_CHARS` or its default of 100,000. Longer text is cut,
+   * and the result and the source file say so.
+   */
+  maxSourceChars?: number;
 }
 
 /**
@@ -503,6 +512,7 @@ export async function ingestTextSource(root: string, input: IngestTextInput): Pr
 export async function ingestTextSourceWith(steps: IngestProjectSteps, input: IngestTextInput): Promise<IngestResult> {
   // Read once, before anything is awaited: the caller may change its object meanwhile.
   const { ingestedAt } = input;
+  const maxSourceChars = resolveMaxSourceChars(input.maxSourceChars);
   assertRecordTime("ingestedAt", ingestedAt);
   await steps.assertReady?.();
   const digest = createHash("sha256")
@@ -511,7 +521,7 @@ export async function ingestTextSourceWith(steps: IngestProjectSteps, input: Ing
     .update(input.text)
     .digest("hex");
   const source = input.source ?? `manual:${digest}`;
-  const result = enforceCharLimit(input.text);
+  const result = enforceCharLimit(input.text, maxSourceChars);
   enforceMinContent(result.content);
   const document = buildDocument(input.title, source, result, "file", undefined, { ingestedAt });
   return saveThenJournal(steps, { title: input.title, source, document, extracted: result, sourceType: "file" });

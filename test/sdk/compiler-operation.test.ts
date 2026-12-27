@@ -99,6 +99,24 @@ it("pins query bytes before effects and answers without updating the project log
   }
 });
 
+it("answers, rather than refusing, when only the page limit warns", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "llm-wiki-compiler-host-page-limit-"));
+  const prior = process.env.LLMWIKI_QUERY_PAGE_LIMIT;
+  process.env.LLMWIKI_QUERY_PAGE_LIMIT = "8";
+  try {
+    await makeProject(root);
+    const models = modelsFor([]);
+    await runCompilerOperation({ kind: "compile", root, models });
+    const generation = await pinGeneration(root);
+    const result = await runCompilerOperation({ kind: "query", root, models, generation, question: "What is Alpha?" });
+    expect(result.warnings?.map((warning) => warning.code)).toEqual(["query-page-limit-above-default"]);
+  } finally {
+    if (prior === undefined) delete process.env.LLMWIKI_QUERY_PAGE_LIMIT;
+    else process.env.LLMWIKI_QUERY_PAGE_LIMIT = prior;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("refuses a no-op compile over a store missing its eligible chunks", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "llm-wiki-compiler-host-missing-chunks-"));
   try {
