@@ -5,11 +5,11 @@
  * are bare. It has no embeddings endpoint, so `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { SIDEHOP_BASE_URL } from "../utils/constants.js";
 
 /** Sidehop-backed LLM provider using the OpenAI-compatible endpoint. */
-export class SidehopProvider extends OpenAIProvider {
+export class SidehopProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: SIDEHOP_BASE_URL, apiKey });
   }
