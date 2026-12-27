@@ -208,6 +208,37 @@ describe("transcript ingest", () => {
     expect((await ingestTranscript(filePath)).content).toBe("**[00:01.000 --> 00:02.000]**\nHello");
   });
 
+  /** The text saved for a VTT file whose only cue holds `cue`. */
+  async function savedCue(cue: string): Promise<string> {
+    const filePath = await makeTempFile("cue.vtt", `WEBVTT\n\n00:01.000 --> 00:02.000\n${cue}`);
+    return (await ingestTranscript(filePath)).content.replace("**[00:01.000 --> 00:02.000]**", "").trimStart();
+  }
+
+  it.each([
+    ["next to each other", "<v Alice>Yes</v><v Bob>No</v>", "Alice: Yes\nBob: No"],
+    ["with a space between them", "<v Alice>Yes</v> <v Bob>No</v>", "Alice: Yes\nBob: No"],
+    ["without end tags", "<v Alice>Yes <v Bob>No", "Alice: Yes\nBob: No"],
+    ["after text of nobody", "Welcome. <v Bob>Hello</v> (laughs)", "Welcome.\nBob: Hello (laughs)"],
+    ["without a name", "Welcome. <v >Hello</v>", "Welcome.\nHello"],
+    ["after a tag that never ends", "<v Al <v Bob>Hello", "<v Al\nBob: Hello"],
+  ])("starts a line for each VTT voice %s", async (_where, cue, expected) => {
+    expect(await savedCue(cue)).toBe(expected);
+  });
+
+  it("decodes quotation marks and numbered references in VTT text", async () => {
+    expect(await savedCue("He said &quot;yes&quot; &#00000038; left &#x2014; it&apos;s over. &#0; &#xD800; &#x110000; &unknown;"))
+      .toBe("He said \"yes\" & left \u2014 it's over. &#0; &#xD800; &#x110000; &unknown;");
+  });
+
+  it("reads a VTT cue line of very many voices", async () => {
+    expect((await savedCue("<v A>x</v>".repeat(700_000))).length).toBe("A: x\n".length * 700_000 - 1);
+  });
+
+  it("reads a VTT file whose lines end in a carriage return alone", async () => {
+    const filePath = await makeTempFile("old.vtt", "WEBVTT\r\r00:01.000 --> 00:02.000\r<v Alice>Hi</v>\r");
+    expect((await ingestTranscript(filePath)).content).toBe("**[00:01.000 --> 00:02.000]**\nAlice: Hi");
+  });
+
   it("parses SRT preserving timestamps and skipping sequence numbers", async () => {
     const srt = [
       "1",

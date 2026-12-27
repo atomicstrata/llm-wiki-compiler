@@ -82,6 +82,14 @@ export interface ExtractedConcept extends ProvenanceMetadata {
   summary: string;
   is_new: boolean;
   tags?: string[];
+  /** The parts of the source that named this concept, when it was read in sections; absent when it was read whole. */
+  spans?: TextSpan[];
+}
+
+/** A part of a text, as offsets into the string: `start` is in it, `end` is not. */
+export interface TextSpan {
+  readonly start: number;
+  readonly end: number;
 }
 
 /**
@@ -304,6 +312,12 @@ export interface CompileOptions {
    * changing it recompiles nothing by itself.
    */
   maxPromptBytes?: number;
+  /**
+   * Read a source longer than this many UTF-8 bytes in sections of at most that
+   * size, one request each, instead of whole. Omitted ⇒ every source is read
+   * whole. Setting or changing it recompiles nothing by itself.
+   */
+  sectionBytes?: number;
   /** Told how far the run has got (see utils/compile-progress.ts). A segmented batch compile reports nothing. */
   onProgress?: OnCompileProgress;
 }
