@@ -313,6 +313,14 @@ export interface SdkCompileOptions {
    */
   compiledAt?: string;
   /**
+   * The most one model request of this compile may hold, in UTF-8 bytes: the
+   * system text, the messages and the tool as JSON. Context is left out first
+   * and source text last; the result's `leftOut` lists it. A source whose own
+   * request cannot fit refuses the compile. Omitted means no such limit. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  maxPromptBytes?: number;
+  /**
    * Called with the current step and its counts as the compile proceeds. A
    * step's `finished` and `total` never go down. It is not awaited, and an
    * error in it is ignored. Not called for a segmented batch compile.
@@ -321,7 +329,7 @@ export interface SdkCompileOptions {
 }
 
 /** Options for `compileDryRun`: what the planned compile would run with (no batch-run options: a dry run refuses them). */
-export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency" | "onProgress">;
+export type SdkCompileDryRunOptions = Omit<SdkCompileOptions, "batchSize" | "restart" | "concurrency" | "onProgress" | "maxPromptBytes">;
 
 /** Options for `getContextPack`. Maps onto the subset of BuildContextPackOptions needed externally. */
 export interface ContextPackOptions {

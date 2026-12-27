@@ -16,4 +16,8 @@ export const SDK_FEATURES = Object.freeze({
   removeSource: true,
   /** `onProgress` on `compile` and on a `runCompilerOperation` compile. */
   onProgress: true,
+  /** `maxPromptBytes` on `compile` and on a `runCompilerOperation` compile. */
+  maxPromptBytes: true,
+  /** `rebuildSources` on `compile` and on a `runCompilerOperation` compile. */
+  rebuildSources: true,
 } as const);

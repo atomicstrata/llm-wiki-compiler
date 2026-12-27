@@ -36,6 +36,7 @@ source even without another edit and reconciles any confirmed withdrawals.
 |------|-------------|
 | `--review` | Write generated pages to `.llmwiki/candidates/` instead of `wiki/`. Pages are held for human review and don't appear in the live wiki until you approve them with `llmwiki review approve <id>`. |
 | `--no-pages-limit` | Opt into extraction without the default requested 3–8 concepts per source, including zero concepts. Changing or removing this flag recompiles affected sources; see [Extraction without a requested page count](#extraction-without-a-requested-page-count). |
+| `--max-prompt-bytes <n>` | The most one model request may hold, in UTF-8 bytes. See [Limiting request size](#limiting-request-size). |
 | `--max-concepts <n>` | Explicit per-source concept budget for extraction, from `1` to `20`. See [Concept budget](#concept-budget). |
 | `--rebuild-source <ids...>` | Extract the named sources again even when unchanged. Additive: every other pending change is still compiled. See [Rebuilding named sources](#rebuilding-named-sources). |
 | `--dry-run` | Print the next compile's plan as JSON, with no model call, no provider check and no project write. See [Planning with `--dry-run`](#planning-with---dry-run). |
@@ -102,6 +103,33 @@ llmwiki compile --max-concepts 5
 
 Omitting the flag leaves the prompt, the schema and the project state exactly as they were. The budget is a [prompt modifier](#prompt-modifiers-and-recompilation): setting, changing or clearing it recompiles affected sources once, and repeating it recompiles nothing. A value outside 1–20 is refused before any provider check. It cannot be combined with `--report`.
 
+## Limiting request size
+
+```bash
+llmwiki compile --max-prompt-bytes 400000
+```
+
+`--max-prompt-bytes <n>` (SDK: `maxPromptBytes`) limits what one model request of the compile may hold: the system text, the messages and the tool definition, with line numbers and headings. It counts UTF-8 bytes, because services limit requests in bytes and one character of Chinese, Japanese or Korean takes about three. The JSON escaping and headers a provider adds are not counted, so leave some room. The model's answer is not part of it, and neither is text the `claude-agent` and `codex-agent` providers add themselves.
+
+When a request is too large, text is left out in a fixed order:
+
+| Request | Left out first to last |
+| --- | --- |
+| Reading a source | Everything in the wiki index but the names of concept and saved-query pages, then those names. The source's own text is never cut. |
+| Writing a page | Related pages, the list of link targets, the existing page, then source text. |
+| Writing a seed page | Text of its related pages. |
+
+- Several sources that share a page share the room: short ones stay whole and the others get equal parts. Line numbers in citations still match the source.
+- A source that cannot be read whole refuses the compile, naming every such source and the bytes it needs. This is checked before the first request. A source that joins later because it shares a page with a new one is checked before it is read. A source whose [saved extraction](#incremental-behaviour) is used is not read again and needs no room.
+- A page also refuses the compile when its request has no room for the frontmatter of each source and 500 bytes after it (or all of a shorter one), counted with line numbers and the mark that shows a cut. All pages are checked before the first one is written.
+- Three refusals come after requests that were already paid for: a source that joins later (after the first sources were read), a page (after all sources were read, but before any page is written), and a seed page with no room for its related pages (after the pages were written). After any refusal the next compile reads the changed sources again.
+- Without the existing page, a page is written from its sources alone, so wording you edited by hand can be lost.
+- With fewer page names in the index, the model can create a second page for a topic that has one. Choose a limit that leaves room for the index.
+- The same files and options always leave out the same text.
+- Setting or changing the limit recompiles nothing by itself. A page written from part of a source stays that way, also when the limit is raised or removed. To write it again, name that source with `--rebuild-source`.
+
+It works together with `LLMWIKI_PROMPT_BUDGET_CHARS`, which limits only the source text of a page. It cannot be combined with `--dry-run` or `--report`, and a [batch compile](#batch-compile-on-an-indexed-project) refuses it.
+
 ## Rebuilding named sources
 
 ```bash
@@ -144,7 +172,7 @@ A batch run prints a run id. Its summary reports counts only (`compiled`, `skipp
 A batch compile refuses, before it changes anything:
 
 - `--review`, or a project with a review policy that is not off;
-- `--no-pages-limit`;
+- `--no-pages-limit` and `--max-prompt-bytes`;
 - pending review candidates (approve or reject them first);
 - an embeddings refresh (pass `--no-embeddings`);
 - a custom profile without the typed entity catalog.
@@ -430,7 +458,7 @@ own output limits and ignore this setting.
 
 This is not an input-context limit. `LLMWIKI_PROMPT_BUDGET_CHARS` limits combined
 source text during page generation, not the complete source passed to concept
-extraction. For textbooks, split sources into coherent chapters or sections and
+extraction. [`--max-prompt-bytes`](#limiting-request-size) limits both requests. For textbooks, split sources into coherent chapters or sections and
 inspect the stored files under `sources/` to check what ingestion retained.
 Extraction asks for 3–8 concepts per source by default; `--no-pages-limit` removes
 that requested range. Neither mode promises an exhaustive textbook index, and

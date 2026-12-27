@@ -44,6 +44,8 @@ export type { AnswerCitation, AnswerCitationReport } from "./citations/answer-ty
 export type { IngestTextInput } from "./commands/ingest.js";
 export { SDK_FEATURES } from "./sdk/features.js";
 export type { CompileProgress, CompileStep } from "./utils/compile-progress.js";
+export { PromptLimitError } from "./utils/prompt-limit.js";
+export type { LeftOutOfPrompt, LeftOutPart, LimitedPrompt, OversizedPrompt } from "./utils/prompt-limit.js";
 export type { LintSummary } from "./linter/types.js";
 export type { TieredLintReportV1, LintTierV1 } from "./linter/tiers.js";
 export type { ContextPack } from "./context/types.js";

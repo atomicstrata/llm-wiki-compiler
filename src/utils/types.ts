@@ -4,6 +4,7 @@
  */
 
 import type { OnCompileProgress } from "./compile-progress.js";
+import type { LeftOutOfPrompt } from "./prompt-limit.js";
 import type { PageKind } from "../schema/types.js";
 import type { HeldReason, PolicyHeldReasonCode, ReviewMode } from "../review/policy.js";
 import type { EntityId } from "../profile/types.js";
@@ -207,6 +208,8 @@ export interface CompileResult {
   mode?: "batch";
   /** The batch run (id, phase, every counter; failures in `counts.failed` and `counts.pageErrors`), present exactly when `mode` is `"batch"`. */
   batch?: BatchCompileSummaryV1;
+  /** What was left out of which model request to stay within `maxPromptBytes`; present exactly when that option was set. */
+  leftOut?: LeftOutOfPrompt[];
 }
 
 /** Candidate reference returned in CompileResult.review. */
@@ -293,6 +296,14 @@ export interface CompileOptions {
    * embeddings, instead of the current time, as `Date.toISOString()` writes it.
    */
   compiledAt?: string;
+  /**
+   * The most one model request of this compile may hold, in UTF-8 bytes: the
+   * system text, the messages and the tool as JSON. Context is left out first
+   * and source text last; the result's `leftOut` lists it. A source whose own
+   * request cannot fit refuses the compile. Omitted ⇒ no such limit. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  maxPromptBytes?: number;
   /** Told how far the run has got (see utils/compile-progress.ts). A segmented batch compile reports nothing. */
   onProgress?: OnCompileProgress;
 }

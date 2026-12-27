@@ -14,6 +14,7 @@
  */
 
 import * as output from "../utils/output.js";
+import { utf8Bytes } from "../utils/prompt-limit.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 import {
   DEFAULT_PROMPT_BUDGET_CHARS,
@@ -29,6 +30,8 @@ export interface SourceSlice {
   file: string;
   /** Raw extracted source content, before any budgeting. */
   content: string;
+  /** How much of the source {@link budgetSlices} cut off, in UTF-8 bytes; absent when nothing. */
+  cutBytes?: number;
 }
 
 /**
@@ -63,29 +66,31 @@ export function buildBudgetedCombinedContent(
   concept: string,
   slices: SourceSlice[],
 ): string {
+  return formatSlices(budgetSlices(concept, slices));
+}
+
+/** The slices of {@link buildBudgetedCombinedContent}, before they are joined. */
+export function budgetSlices(concept: string, slices: SourceSlice[]): SourceSlice[] {
   const budget = resolvePromptBudgetChars();
   const totalRaw = slices.reduce((sum, s) => sum + s.content.length, 0);
 
-  if (totalRaw <= budget) {
-    return formatSlices(slices);
-  }
+  if (totalRaw <= budget) return slices;
 
   const perSource = Math.max(1, Math.floor(budget / slices.length));
   warnTruncation(concept, totalRaw, slices.length, perSource, budget);
 
-  const trimmed = slices.map((s) =>
+  return slices.map((s) =>
     s.content.length > perSource
-      ? { ...s, content: s.content.slice(0, perSource) + TRUNCATION_MARKER }
+      ? { ...s, content: s.content.slice(0, perSource) + TRUNCATION_MARKER, cutBytes: utf8Bytes(s.content.slice(perSource)) }
       : s,
   );
-  return formatSlices(trimmed);
 }
 
 /**
  * Prepend right-aligned 1-indexed line numbers to each line of source content.
  * Gives the LLM explicit anchors so its ^[file.md:N-M] citations are accurate.
  */
-function numberLines(content: string): string {
+export function numberLines(content: string): string {
   const lines = content.split("\n");
   const width = String(lines.length).length;
   return lines
@@ -112,11 +117,19 @@ export function budgetAndNumberSource(file: string, content: string): string {
   return numberLines(content.slice(0, budget) + TRUNCATION_MARKER);
 }
 
-/** Render the slice list using the same `--- SOURCE: ---` headers the LLM is taught to read. */
-function formatSlices(slices: SourceSlice[]): string {
-  return slices
-    .map((s) => `--- SOURCE: ${s.file} ---\n\n${numberLines(s.content)}`)
-    .join("\n\n");
+/** The slice's source text, without the marker {@link budgetSlices} ends a cut one with. */
+export function sourceTextOf({ content, cutBytes }: SourceSlice): string {
+  return cutBytes === undefined ? content : content.slice(0, -TRUNCATION_MARKER.length);
+}
+
+/** One source's numbered text under the `--- SOURCE: ---` header the LLM is taught to read. */
+export function sourceBlock(file: string, numberedText: string): string {
+  return `--- SOURCE: ${file} ---\n\n${numberedText}`;
+}
+
+/** Render the slice list, each under its own header. */
+export function formatSlices(slices: readonly SourceSlice[]): string {
+  return slices.map((s) => sourceBlock(s.file, numberLines(s.content))).join("\n\n");
 }
 
 /** Emit a single, actionable warning when the budget kicks in for a concept. */

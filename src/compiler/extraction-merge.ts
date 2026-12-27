@@ -10,8 +10,10 @@
 
 import { slugify } from "../utils/markdown.js";
 import { verbose } from "../utils/output.js";
+import { noteLeftOut } from "../utils/prompt-limit.js";
 import {
-  buildBudgetedCombinedContent,
+  budgetSlices,
+  formatSlices,
   resolvePromptBudgetChars,
   type SourceSlice,
 } from "./prompt-budget.js";
@@ -122,10 +124,11 @@ function addCombinedContent(bySlug: ReadonlyMap<string, MergedConcept>, slicesBy
   for (const merged of bySlug.values()) {
     if (merged.refresh) continue;
     const slices = slicesBySlug.get(merged.slug) ?? [];
-    merged.combinedContent = buildBudgetedCombinedContent(
-      merged.concept.concept,
-      slices,
-    );
+    merged.sourceSlices = budgetSlices(merged.concept.concept, slices);
+    merged.combinedContent = formatSlices(merged.sourceSlices);
+    for (const { file, cutBytes = 0 } of merged.sourceSlices) {
+      noteLeftOut({ prompt: "page", name: merged.slug, part: "source-text", from: file, bytes: cutBytes });
+    }
     verbose(
       `concept ${merged.slug}: ${slices.length} source(s), ` +
       `${merged.combinedContent.length} chars combined (budget ${budget})`,

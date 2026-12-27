@@ -28,7 +28,7 @@ import {
   slugify,
 } from "../utils/markdown.js";
 import { callClaude } from "../utils/llm.js";
-import { buildSeedPagePrompt } from "./prompts.js";
+import { fitSeedPageRequest, type ContextPage } from "./prompt-fit.js";
 import { type SchemaConfig, type SeedPage } from "../schema/index.js";
 import { readWikiPageContentOrWarn } from "./confined-wiki-read.js";
 import { addObsidianMeta } from "./obsidian.js";
@@ -181,14 +181,8 @@ async function generateSingleSeedPage(
   seed: SeedPage,
 ): Promise<SeedPageOutcome> {
   const slug = slugify(seed.title);
-  const relatedContent = await loadSeedRelatedPages(steps, root, seed.relatedSlugs ?? []);
-  const rule = schema.kinds[seed.kind];
-  const system = buildSeedPagePrompt(seed, rule, relatedContent);
-  const pageBody = await steps.complete({
-    purpose: "compile.generate-seed-page",
-    system,
-    messages: [{ role: "user", content: `Write the ${seed.kind} page titled "${seed.title}".` }],
-  });
+  const related = await loadSeedRelatedPages(steps, root, seed.relatedSlugs ?? []);
+  const pageBody = await steps.complete(fitSeedPageRequest(seed, schema.kinds[seed.kind], related));
 
   const now = recordTime();
   const existing = await steps.readPage(
@@ -217,20 +211,19 @@ async function generateSingleSeedPage(
 }
 
 /**
- * Load the bodies of the related concept pages a seed page should weave together.
+ * Load the related concept pages a seed page should weave together.
  * Each read is confined to `wiki/concepts`: a symlinked page whose target escapes
  * that dir is dropped (warned only when physically present, skipped) so its bytes
  * never enter the seed prompt or the re-emitted seed body. A related slug that
  * points at no page is silently skipped, as before.
  */
-async function loadSeedRelatedPages(steps: SeedPageSteps, root: string, slugs: string[]): Promise<string> {
-  if (slugs.length === 0) return "";
-  const contents: string[] = [];
+async function loadSeedRelatedPages(steps: SeedPageSteps, root: string, slugs: string[]): Promise<ContextPage[]> {
+  const pages: ContextPage[] = [];
   for (const slug of slugs) {
     const content = await steps.readPage(
       root, CONCEPTS_DIR, slug, false /* related slug may name no page — absence is normal */,
     );
-    if (content) contents.push(content);
+    if (content) pages.push({ slug, content });
   }
-  return contents.join("\n\n---\n\n");
+  return pages;
 }
