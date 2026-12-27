@@ -168,6 +168,8 @@ llmwiki context "<prompt>" --json
 
 Use `llmwiki context` when you want to build your own prompt around the retrieved evidence, or when you're integrating wiki retrieval into an agent pipeline. Use `llmwiki query` when you want a ready-to-read answer.
 
+The default output is Markdown: each page with the reason it was picked and, where there are any, a summary, the passages semantic search found on it as quotes, and its sources. Without usable embeddings there are no passages. `--top-chunks 0` turns semantic search off, and with it the passages.
+
 `--json` emits the same `v1` JSON envelope as the MCP `get_context_pack` tool - stable format suitable for agent consumption. New `warnings[].code` values can be added within `v1` (the latest is `partial-match`), so a consumer should treat an unknown code as informational instead of rejecting the pack.
 
 ### Plain questions and partial matches

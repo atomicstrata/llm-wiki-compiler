@@ -10,6 +10,8 @@
 export const SDK_FEATURES = Object.freeze({
   /** `ingestedAt` on `ingest` and `ingestText`. */
   ingestedAt: true,
+  /** `maxSourceChars` on `ingest` and `ingestText`. */
+  maxSourceChars: true,
   /** `compiledAt` on `compile` and on a `runCompilerOperation` compile. */
   compiledAt: true,
   /** `removeSource`. */
