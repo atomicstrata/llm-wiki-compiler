@@ -15,6 +15,7 @@ import type { ExtractedConcept, SourceState, SourceChange, WikiState } from "../
 import type { ExtractionResult } from "./deps.js";
 import { activeConceptExtractionTool, buildExtractionPrompt, PROMPT_VERSION } from "./prompts.js";
 import { plainConceptTitle } from "./concept-title.js";
+import { spansFit } from "./source-sections.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 
@@ -27,6 +28,7 @@ function buildSnapshotSchema() {
     provenanceState: z.enum(["extracted", "merged", "inferred", "ambiguous", "imported"]).optional(),
     contradictedBy: z.array(z.object({ slug: z.string(), reason: z.string().optional() }).strict()).optional(),
     promptModifiers: z.array(z.string()).optional(),
+    spans: z.array(z.object({ start: z.number().int(), end: z.number().int() }).strict()).optional(),
   }).strict();
   return z.object({
     fingerprint: z.string(), sourceHash: z.string(), concepts: z.array(conceptSchema),
@@ -150,6 +152,8 @@ export function reusableExtraction(entry: SourceState | undefined, content: stri
   if (!noPagesLimitEnabled() && snapshot.concepts.length === 0) return undefined;
   if (snapshot.fingerprint !== extractionFingerprint()) return undefined;
   if (snapshot.sourceHash !== entry.hash || snapshot.sourceHash !== extractionSourceHash(content)) return undefined;
+  // The hash covers the source, not where the record says each concept is in it.
+  if (snapshot.concepts.some(({ spans }) => spans && !spansFit(content, spans))) return undefined;
   const slugs = new Set(snapshot.concepts.map((concept) => slugify(concept.concept)));
   if (slugs.size !== new Set(entry.concepts).size || entry.concepts.some((slug) => !slugs.has(slug))) return undefined;
   // Newness belongs to the current run, not the original extraction. Reused

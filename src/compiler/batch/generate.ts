@@ -33,7 +33,7 @@ import { CONCEPTS_DIR } from "../../utils/constants.js";
 import type { CompileOptions } from "../../utils/types.js";
 import type { CompileAccess } from "../compile-access.js";
 import { reconcileConceptMetadata } from "../extraction-merge.js";
-import { buildBudgetedCombinedContent, type SourceSlice } from "../prompt-budget.js";
+import { buildBudgetedCombinedContent, sourceSlice, type SourceSlice } from "../prompt-budget.js";
 import { runLimitedUntilFailure } from "../limited-until-failure.js";
 import { generateMergedPage } from "../review-pipeline.js";
 import type { MergedConcept, MergedPageOutcome } from "../types.js";
@@ -105,11 +105,11 @@ async function mergedConcept(run: BatchRun, { slug, refresh }: PlannedPageV1, li
     supported.push(...concept.tags ?? []);
     // The old page may repeat the text this contributor loses.
     if (extraction.cleaned) entry.rebuild = true;
-    if (!refresh) slices.push({ file: extraction.file, content: await contributionText(run, extraction) });
+    if (!refresh) slices.push(sourceSlice(extraction.file, await contributionText(run, extraction), concept.spans));
   }
   if (entry === undefined) throw new BatchCompileError("compile_batch_inputs_changed", `page ${slug.slice(0, 80)} lost its contributions`);
   if (refresh) return { ...entry, refresh: supported };
-  return { ...entry, combinedContent: buildBudgetedCombinedContent(entry.concept.concept, slices), linkTargets };
+  return { ...entry, sourceSlices: slices, combinedContent: buildBudgetedCombinedContent(entry.concept.concept, slices), linkTargets };
 }
 
 /** Generate one page, or replace its metadata, and decide its outcome (the write itself is batched). */

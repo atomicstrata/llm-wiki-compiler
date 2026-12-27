@@ -15,6 +15,7 @@ const UNSUPPORTED_OPTIONS: ReadonlyArray<readonly [(options: CompileOptions) => 
   [(o) => o.review === true, "--review"],
   [(o) => o.changeFilter !== undefined, "a change filter (refresh --stale)"],
   [(o) => o.maxPromptBytes !== undefined, "--max-prompt-bytes"],
+  [(o) => o.sectionBytes !== undefined, "--section-bytes"],
   [(o) => o.skipSeedPages === true, "skipping seed pages"],
   [(o) => o.noPagesLimit === true, "--no-pages-limit (its concept withdrawal is not implemented for a batch run)"],
 ];

@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Qualified wikilinks `[[concepts/<slug>]]` and `[[queries/<slug>]]` resolve to exactly that page in answer citations, review approval, link repair, lint and the viewer. A bare `[[slug]]` still prefers the concept page. SDK `resolveBareSlug` now resolves a slug containing `/` only as an explicit `concepts/` or `queries/` identity.
 
+### Export
+
+- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. When a concept and a saved query share a slug, the query's node gets its own id instead of a duplicate of the concept's: `queries/<slug>` in JSON-LD and `queries:<slug>` in GraphML. GraphML ids contain only characters its schema allows; a page file name with any other character, such as a space, has it escaped. All other ids are unchanged.
+
 ### Ingest
 
 - `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file".
@@ -43,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compile
 
+- Add `llmwiki compile --section-bytes <n>` and `sectionBytes` on SDK `compile` and `runCompilerOperation` compiles: a source longer than that many UTF-8 bytes is read in sections, one request each, instead of whole. Each page is written from the sections that name its concept, and citations keep the line numbers of the source. A dry run with the option counts the requests that reading will take. Without the option nothing changes. `SDK_FEATURES.sectionBytes` tells whether a version supports it.
 - Add `llmwiki compile --max-prompt-bytes <n>` and `maxPromptBytes` on SDK `compile` and `runCompilerOperation` compiles: the most one request to the chat model may hold, in UTF-8 bytes. Context is left out first and source text last, `leftOut` in the result lists it without its text, and a source that cannot be read whole refuses the compile before that source is sent, with the code `prompt_limit_exceeded`. Without the option nothing changes. `SDK_FEATURES.maxPromptBytes` tells whether a version supports it.
 - `runCompilerOperation` compiles accept `rebuildSources`, as SDK `compile` does: read the named sources again and write their pages again, although they have not changed.
 - Add `onProgress` to SDK `compile` and to `runCompilerOperation` compiles: a callback that receives the current step and how many of its items are finished, as numbers only. An error in it never affects the compile. `SDK_FEATURES.onProgress` tells whether a version supports it.
