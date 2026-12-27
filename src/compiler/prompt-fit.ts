@@ -16,13 +16,13 @@
  */
 
 import type { callClaude } from "../utils/llm.js";
-import { noteLeftOut, overLimit, promptLimit, PromptLimitError, requestBytes, utf8Bytes, type OversizedPrompt } from "../utils/prompt-limit.js";
+import { noteLeftOut, overLimit, promptLimit, PromptLimitError, requestBytes, utf8Bytes, utf8Start, type OversizedPrompt } from "../utils/prompt-limit.js";
 import type { PageKindRule, SeedPage } from "../schema/index.js";
 import { slugify } from "../utils/markdown.js";
 import { withoutSummaries } from "./indexgen.js";
-import { FRONTMATTER, formatSlices, LEAST_BODY_BYTES, numberLines, sourceBlock, sourceTextOf, type SourceSlice } from "./prompt-budget.js";
-import { activeConceptExtractionTool, buildExtractionPrompt, buildPagePrompt, buildSeedPagePrompt } from "./prompts.js";
-import { activeReExtractionTool } from "./re-extraction.js";
+import { FRONTMATTER, formatSlices, LEAST_BODY_BYTES, numberSlice, sourceBlock, sourceTextOf, withoutLineNumbers, type SourceSlice } from "./prompt-budget.js";
+import { activeConceptExtractionTool, buildExtractionPrompt, buildPagePrompt, buildSeedPagePrompt, type SourcePart } from "./prompts.js";
+import { activeReExtractionTool, sectionReExtractionTool } from "./re-extraction.js";
 
 /** One model request, as `callClaude` takes it. */
 export type ModelRequest = Parameters<typeof callClaude>[0];
@@ -75,13 +75,10 @@ export function fairShares(sizes: readonly number[], room: number): number[] {
  * line's end if there is one in its last {@link LINE_END_BYTES}.
  */
 export function cutText(text: string, room: number): string {
-  const bytes = Buffer.from(text, "utf-8");
-  if (bytes.length <= room) return text;
-  let end = room - utf8Bytes(CUT_MARKER);
-  // A byte of the form 10xxxxxx continues a character, so the cut moves back to that character's start.
-  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end -= 1;
-  const lineEnd = bytes.lastIndexOf("\n", end);
-  return bytes.toString("utf-8", 0, lineEnd > 0 && end - lineEnd <= LINE_END_BYTES ? lineEnd : end) + CUT_MARKER;
+  if (utf8Bytes(text) <= room) return text;
+  const end = utf8Start(text, room - utf8Bytes(CUT_MARKER)).length;
+  const lineEnd = text.lastIndexOf("\n", end);
+  return text.slice(0, lineEnd > 0 && utf8Bytes(text.slice(lineEnd, end)) <= LINE_END_BYTES ? lineEnd : end) + CUT_MARKER;
 }
 
 /** The least room `text` needs in a request it shares. */
@@ -108,13 +105,14 @@ function missingBytes(text: string, shown: string): number {
   return text === shown ? 0 : Math.max(0, utf8Bytes(text) - utf8Bytes(shown.slice(0, -CUT_MARKER.length)));
 }
 
-/** The request that reads one source. */
-function sourceRequest(source: string, index: string, previous: readonly string[]): ModelRequest {
+/** The request that reads one source, or one section of it. */
+function sourceRequest(source: string, index: string, previous: readonly string[], part?: SourcePart): ModelRequest {
+  const reassess = part ? sectionReExtractionTool : activeReExtractionTool();
   return {
     purpose: "compile.extract-concepts",
-    system: buildExtractionPrompt(source, index, previous),
+    system: buildExtractionPrompt(source, index, previous, part),
     messages: [{ role: "user", content: "Extract the key concepts from this source." }],
-    tools: [previous.length ? activeReExtractionTool() : activeConceptExtractionTool()],
+    tools: [previous.length ? reassess : activeConceptExtractionTool()],
   };
 }
 
@@ -126,27 +124,40 @@ function pageNames(index: string): string {
   return withoutSummaries(index) || UNLISTED_PAGES;
 }
 
-/** The bytes the request that reads `source` takes in its smallest form: with the whole index, names only, or no names. It fits exactly when this does. */
-export function requiredSourceBytes(source: string, index: string, previous: readonly string[]): number {
-  const forms = [index, pageNames(index), UNLISTED_PAGES];
-  return Math.min(...forms.map((shown) => requestBytes(sourceRequest(source, shown, previous))));
+/** The bytes the request that reads `source` takes in its smallest form: with the whole index, names only, or no names, and without titles of earlier sections. It fits exactly when this does. */
+export function requiredSourceBytes(source: string, index: string, previous: readonly string[], part?: SourcePart): number {
+  return smallestSourceBytes(source, index, previous, part && { ...part, found: [] });
 }
 
-/** The request that reads the source called `name`, within the limit; its text is never cut. */
-export function fitSourceRequest(name: string, source: string, index: string, previous: readonly string[]): ModelRequest {
-  const request = sourceRequest(source, index, previous);
+/** The same with the titles of earlier sections that `part` holds. */
+function smallestSourceBytes(source: string, index: string, previous: readonly string[], part?: SourcePart): number {
+  const forms = [index, pageNames(index), UNLISTED_PAGES];
+  return Math.min(...forms.map((shown) => requestBytes(sourceRequest(source, shown, previous, part))));
+}
+
+/**
+ * The request that reads the source called `name`, or one section of it, within
+ * the limit; the text of either is never cut. Titles of earlier sections go
+ * last, after every page name.
+ */
+export function fitSourceRequest(name: string, source: string, index: string, previous: readonly string[], part?: SourcePart): ModelRequest {
+  const request = sourceRequest(source, index, previous, part);
   if (!overLimit(request)) return request;
+  if (part?.found.length && smallestSourceBytes(source, index, previous, part) > promptLimit()!) {
+    noteLeftOut({ prompt: "source", name, part: "earlier-titles", bytes: utf8Bytes(part.found.join("\n")) });
+    return fitSourceRequest(name, source, index, previous, { ...part, found: [] });
+  }
   const names = pageNames(index);
   noteLeftOut({ prompt: "source", name, part: "index-summaries", bytes: utf8Bytes(index) - utf8Bytes(withoutSummaries(index)) });
-  const titled = sourceRequest(source, names, previous);
+  const titled = sourceRequest(source, names, previous, part);
   if (!overLimit(titled)) return titled;
   const limit = promptLimit()!;
-  const required = requestBytes(sourceRequest(source, UNLISTED_PAGES, previous));
-  if (required > limit) throw new PromptLimitError(limit, [{ prompt: "source", name, bytes: requiredSourceBytes(source, index, previous) }]);
+  const required = requestBytes(sourceRequest(source, UNLISTED_PAGES, previous, part));
+  if (required > limit) throw new PromptLimitError(limit, [{ prompt: "source", name, bytes: requiredSourceBytes(source, index, previous, part) }]);
   const lines = names.split("\n");
   const kept = leadingLines(lines, limit - required);
   noteLeftOut({ prompt: "source", name, part: "index-titles", bytes: utf8Bytes(lines.slice(kept.length).join("\n")) });
-  return sourceRequest(source, [...kept, UNLISTED_PAGES].join("\n"), previous);
+  return sourceRequest(source, [...kept, UNLISTED_PAGES].join("\n"), previous, part);
 }
 
 /** As many of the first `lines` as fit in `room`, each with its line break. */
@@ -210,7 +221,7 @@ export function requirePagesFit(pages: readonly Pick<PagePromptParts, "slug" | "
   const limit = promptLimit();
   if (limit === undefined) return;
   const oversized = pages.flatMap(({ slug, concept, sourceSlices = [] }) => {
-    const texts = sourceSlices.map(({ content }) => numberLines(content));
+    const texts = sourceSlices.map(numberSlice);
     const bytes = leastBytes(texts, bytesWithoutSources({ slug, concept, sourceSlices, combinedContent: "", existingPage: "", relatedPages: [] }));
     return bytes > limit ? [{ prompt: "page" as const, name: slug, bytes, sources: new Set(sourceSlices.map(({ file }) => file)).size }] : [];
   });
@@ -221,17 +232,13 @@ export function requirePagesFit(pages: readonly Pick<PagePromptParts, "slug" | "
 function cutSources(parts: PagePromptParts): string {
   const slices = parts.sourceSlices ?? [];
   const required = bytesWithoutSources(parts);
-  const cut = cutToShare(slices.map(({ content }) => numberLines(content)), required, { prompt: "page", name: parts.slug });
+  const numbered = slices.map(numberSlice);
+  const cut = cutToShare(numbered, required, { prompt: "page", name: parts.slug });
   slices.forEach((slice, index) => noteLeftOut({
     prompt: "page", name: parts.slug, part: "source-text", from: slice.file,
-    bytes: missingBytes(sourceTextOf(slice), withoutLineNumbers(cut[index]!)),
+    bytes: cut[index] === numbered[index] ? 0 : missingBytes(sourceTextOf(slice), withoutLineNumbers(cut[index]!)),
   }));
   return slices.map(({ file }, index) => sourceBlock(file, cut[index]!)).join("\n\n");
-}
-
-/** Numbered text as it is in its source. */
-function withoutLineNumbers(numbered: string): string {
-  return numbered.replace(/^ *\d+ \| /gm, "");
 }
 
 /** The request that writes one seed page, within the limit. */

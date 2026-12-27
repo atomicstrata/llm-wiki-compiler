@@ -321,6 +321,14 @@ export interface SdkCompileOptions {
    */
   maxPromptBytes?: number;
   /**
+   * Read a source longer than this many UTF-8 bytes in sections of at most that
+   * size, one request each, instead of whole; at least 1,000. A page is then
+   * written from the sections that name its concept. Omitted means every source
+   * is read whole. Refused together with `maxConceptsPerSource`. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  sectionBytes?: number;
+  /**
    * Called with the current step and its counts as the compile proceeds. A
    * step's `finished` and `total` never go down. It is not awaited, and an
    * error in it is ignored. Not called for a segmented batch compile.

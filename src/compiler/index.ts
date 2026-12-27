@@ -75,6 +75,7 @@ import type {
   SourceState,
 } from "../utils/types.js";
 import { assertProgressCallback, withCompileProgress } from "../utils/compile-progress.js";
+import { assertSectionOptions, withSections } from "./source-sections.js";
 import { assertPromptLimit, withPromptLimit } from "../utils/prompt-limit.js";
 import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
@@ -179,13 +180,15 @@ async function compileChecked(root: string, options: CompileOptions & BatchRunOp
   assertConceptBudget(options.maxConceptsPerSource);
   assertProgressCallback(options.onProgress);
   assertPromptLimit(options.maxPromptBytes);
+  assertSectionOptions(options);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
   const rebuildSources = await checkedRebuildSources(root, options.rebuildSources);
   const checked = rebuildSources === undefined ? options : { ...options, rebuildSources };
   // A project whose segmented compile state is the authority compiles through the bounded batch body.
   if (await routesToBatch(root, checked)) return compileBatch(root, checked);
   const result = await withPromptLimit(options.maxPromptBytes, () =>
-    withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked))));
+    withSections(options.sectionBytes, () =>
+      withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked)))));
   reportLeftOut(result.leftOut ?? []);
   return result;
 }

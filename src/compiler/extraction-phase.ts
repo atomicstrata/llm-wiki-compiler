@@ -21,6 +21,8 @@ import {
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { parseReExtraction } from "./re-extraction.js";
 import { fitSourceRequest, oversizedSources, requiredSourceBytes } from "./prompt-fit.js";
+import { readInSections } from "./section-reading.js";
+import { sectionsOf } from "./source-sections.js";
 import { enforceConceptBudget } from "./concept-policy.js";
 import {
   findLateAffectedSources,
@@ -72,8 +74,8 @@ async function extractSourcesLimited(
 /**
  * With a prompt limit, refuse a batch before its first model call when the
  * request that reads one of its sources cannot fit, naming every such source.
- * A source is never read in part: what is cut there would be missing from the
- * wiki without a trace.
+ * Text is never cut there, whether a source is read whole or in sections: it
+ * would be missing from the wiki without a trace.
  */
 async function requireSourcesFit(access: CompileAccess, files: readonly string[], reuse: ExtractionReuse): Promise<void> {
   const limit = promptLimit();
@@ -84,10 +86,18 @@ async function requireSourcesFit(access: CompileAccess, files: readonly string[]
     const content = await access.readSource(name);
     if (savedExtraction(reuse, name, content)) continue;
     const previous = reassessedSlugs(reuse.state.sources[name]?.concepts ?? []);
-    sources.push({ name, bytes: requiredSourceBytes(content, index, previous) });
+    sources.push({ name, bytes: largestRequest(content, index, previous) });
   }
   const oversized = oversizedSources(sources);
   if (oversized.length > 0) throw new PromptLimitError(limit, oversized);
+}
+
+/** The bytes the largest request that reads `content` needs at least; there is one request per section. */
+function largestRequest(content: string, index: string, previous: readonly string[]): number {
+  const sections = sectionsOf(content);
+  if (sections.length === 1) return requiredSourceBytes(content, index, previous);
+  return Math.max(...sections.map(({ start, end }, position) =>
+    requiredSourceBytes(content.slice(start, end), index, previous, { number: position + 1, count: sections.length, found: [] })));
 }
 
 /** The wiki index as extraction may see it: without summaries in a run that removes or rebuilds pages. */
@@ -230,6 +240,8 @@ async function extractConcepts(
   prior: readonly string[],
 ): Promise<ExtractedConcept[] | undefined> {
   const previous = reassessedSlugs(prior);
+  const sections = sectionsOf(sourceContent);
+  if (sections.length > 1) return readInSections({ name: sourceFile, text: sourceContent, sections, index: existingIndex, previous });
   const rawOutput = await callClaude(fitSourceRequest(sourceFile, sourceContent, existingIndex, previous));
 
   const concepts = parseExtractionAnswer(rawOutput, previous);
