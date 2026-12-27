@@ -35,7 +35,8 @@ import { recommendNextAction } from "../project/recommendations.js";
 import type { Recommendation, RecommendedAction } from "../project/recommendations.js";
 import type { ProjectState } from "../project/state.js";
 import type { ViewerSnapshot } from "../viewer/types.js";
-import { rankPages } from "./ranking.js";
+import { rankPagesDetailed } from "./ranking.js";
+import { PARTIAL_MATCH_WARNING, INCLUDE_SOURCES_ACTION, hasLineRangeCitations } from "./partial-pack.js";
 import type { SemanticRetrievalOutcome, SemanticRetrievalWarning } from "./retrieval.js";
 import { expandGraphNeighborhood } from "./graph.js";
 import type { GraphExpansionOutput } from "./graph.js";
@@ -281,7 +282,7 @@ function assembleDraft(input: AssembleInput): ContextPack {
   const project = buildProject(snapshot, state, options.omitRoot);
   // Rank against the ORIGINAL prompt — the truncated echo is a
   // display-only courtesy and must not silently drop ranking signal.
-  const primary = rankPages(snapshot, options.rankingPrompt, options.topPages, semantic.hits);
+  const { primary, partial } = rankPagesDetailed(snapshot, options.rankingPrompt, options.topPages, semantic.hits);
   const graphEnabled = options.neighborsEnabled && options.depth >= 1;
   const expansion = graphEnabled
     ? expandGraphNeighborhood({
@@ -306,12 +307,15 @@ function assembleDraft(input: AssembleInput): ContextPack {
     project,
     primary: annotatedPrimary,
     neighbors: expansion.neighbors,
-    warnings: buildTopLevelWarnings(options.promptTruncated, semantic),
+    warnings: [...buildTopLevelWarnings(options.promptTruncated, semantic), ...(partial ? [PARTIAL_MATCH_WARNING] : [])],
     gaps: expansion.gaps,
-    suggestedActions: collectSuggestedActions(recommendation, {
-      hasPages: snapshot.pages.length > 0,
-      semanticWarning: semantic.warning,
-    }),
+    suggestedActions: [
+      ...collectSuggestedActions(recommendation, {
+        hasPages: snapshot.pages.length > 0,
+        semanticWarning: semantic.warning,
+      }),
+      ...(partial && !options.includeSources && hasLineRangeCitations(primary) ? [INCLUDE_SOURCES_ACTION] : []),
+    ],
   };
 }
 

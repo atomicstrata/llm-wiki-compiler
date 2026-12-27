@@ -58,10 +58,10 @@ describe("batch compile refusals", () => {
     expect(modelCallCount()).toBe(0);
   });
 
-  it("refuse while review candidates are pending", async () => {
+  it.each([["a record", "{}"], ["a proposal held for a person's unresolved edit", '{"unresolvedEdit":true}']])("refuse while review candidates are pending: %s", async (_label, record) => {
     const candidate = path.join(root, ".llmwiki", "candidates", "idea-0001.json");
     await mkdir(path.dirname(candidate), { recursive: true });
-    await writeFile(candidate, "{}");
+    await writeFile(candidate, record);
     await expect(compileUnderTestProvider(root, { embeddings: false })).rejects.toThrow(/review candidates are pending/);
     await unlink(candidate);
     expect(await untouched()).toBe(true);

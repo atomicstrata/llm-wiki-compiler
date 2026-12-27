@@ -48,6 +48,7 @@ export async function captureStorageFile(
     bytes: opened.size,
     dev: opened.dev,
     ino: opened.ino,
+    physicalId: opened.physicalId,
   });
   await opened.handle.close().catch(() => {});
 }

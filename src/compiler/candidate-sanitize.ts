@@ -108,12 +108,8 @@ function provenanceFromRecord(value: Record<string, unknown>): NonNullable<Revie
   };
 }
 
-/** Drop malformed typed-target metadata in place. */
-function sanitizeTypedTarget(candidate: ReviewCandidate): void {
-  if (typeof candidate.targetEntityType !== "string") delete candidate.targetEntityType;
-  if (!VALID_TRUST_DECISIONS.includes(candidate.trustDecision as TrustDecision)) {
-    delete candidate.trustDecision;
-  }
+/** Fail closed on every malformed stale-target field: poison or set it, never drop it. */
+function sanitizeTargetPrecondition(candidate: ReviewCandidate): void {
   // A present-but-malformed stale-target hash is POISONED, not dropped: dropping
   // it would fail open (approval reads an absent hash as "no precondition"). The
   // sentinel forces the guard to refuse. Only a genuinely absent hash stays absent.
@@ -127,6 +123,19 @@ function sanitizeTypedTarget(candidate: ReviewCandidate): void {
   if (candidate.expectTargetAbsent !== undefined && candidate.expectTargetAbsent !== true) {
     candidate.expectTargetAbsent = true;
   }
+  // The unresolved-edit hold fails closed the same way: a malformed marker is SET, never cleared.
+  if (candidate.unresolvedEdit !== undefined && candidate.unresolvedEdit !== true) {
+    candidate.unresolvedEdit = true;
+  }
+}
+
+/** Drop malformed typed-target metadata in place. */
+function sanitizeTypedTarget(candidate: ReviewCandidate): void {
+  if (typeof candidate.targetEntityType !== "string") delete candidate.targetEntityType;
+  if (!VALID_TRUST_DECISIONS.includes(candidate.trustDecision as TrustDecision)) {
+    delete candidate.trustDecision;
+  }
+  sanitizeTargetPrecondition(candidate);
 }
 
 /** Filter held reasons to the closed code vocabulary, defaulting when empty. */

@@ -27,6 +27,7 @@ import { applyCompilePageWritesWithIdsLocked } from "./compile-write-ids.js";
 import { isLiteralMarkdown } from "./link-repair-code.js";
 import { insertsOnlyALink } from "../wiki/wikilink-insertion.js";
 import type { PageId } from "../utils/page-id.js";
+import type { ApprovingIds } from "./candidate-target-rebind.js";
 import type { CompilePageNamespace, CompilePageWrite } from "./compile-write.js";
 import * as output from "../utils/output.js";
 
@@ -264,6 +265,7 @@ export async function resolveLinksFrom(
  * @param changedSlugs - Slugs whose pages get outbound links re-resolved.
  * @param newSlugs - Newly-created slugs other pages get scanned for (inbound).
  * @param beforeApply - Optional write-ahead callback for floor-approved page IDs.
+ * @param approving - IDs of the proposals an approval is applying; their records are not touched.
  * @returns Qualified IDs of the pages actually rewritten, excluding floor-skipped writes.
  */
 export async function resolveAndApplyLinks(
@@ -271,8 +273,9 @@ export async function resolveAndApplyLinks(
   changedSlugs: string[],
   newSlugs: string[],
   beforeApply?: (pageIds: PageId[]) => Promise<void>,
+  approving?: ApprovingIds,
 ): Promise<PageId[]> {
-  return applyCompilePageWritesWithIdsLocked(root, await resolveLinks(root, changedSlugs, newSlugs), beforeApply);
+  return applyCompilePageWritesWithIdsLocked(root, await resolveLinks(root, changedSlugs, newSlugs), beforeApply, approving);
 }
 
 /**

@@ -109,7 +109,9 @@ export async function readCappedNoFollowBuffer(filePath: string, maxBytes: numbe
   const opened = await openCappedNoFollow(filePath, maxBytes);
   if (opened.kind !== "ok") return opened;
   try {
-    return { kind: "ok", body: await opened.handle.readFile() };
+    // The file may grow after its size was checked, so the read itself is capped too.
+    const body = await readBoundedBytes(opened.handle, maxBytes);
+    return body.length <= maxBytes ? { kind: "ok", body } : { kind: "unavailable" };
   } catch {
     return { kind: "unavailable" };
   } finally {
@@ -361,7 +363,8 @@ export async function readBoundedBytes(handle: FileHandle, maxBytes: number): Pr
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
     chunks.push(chunk.subarray(0, bytesRead));
     length += bytesRead;
-    if (bytesRead < chunk.length) break;
+    // A read may return less than asked before the end; only an empty one is the end.
+    if (bytesRead === 0) break;
   }
   return Buffer.concat(chunks, length);
 }

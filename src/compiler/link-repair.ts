@@ -45,6 +45,7 @@ import { normalizeWikilinkTarget } from "../wiki/wikilink-target.js";
 import { listLinkResolvablePendingSlugsFrom } from "./candidate-read.js";
 import { applyCompilePageWritesWithIdsLocked } from "./compile-write-ids.js";
 import type { PageId } from "../utils/page-id.js";
+import type { ApprovingIds } from "./candidate-target-rebind.js";
 import type { CompilePageNamespace, CompilePageWrite } from "./compile-write.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import * as output from "../utils/output.js";
@@ -234,10 +235,12 @@ export async function repairLinksFrom(sources: LinkRepairSources): Promise<Compi
  * @param root - Absolute project root the writes are confined under.
  * @returns Qualified IDs of the pages actually rewritten, excluding floor-skipped writes.
  * @param beforeApply - Optional write-ahead callback for floor-approved page IDs.
+ * @param approving - IDs of the proposals an approval is applying; their records are not touched.
  */
 export async function repairAndApplyLinks(
   root: string,
   beforeApply?: (pageIds: PageId[]) => Promise<void>,
+  approving?: ApprovingIds,
 ): Promise<PageId[]> {
-  return applyCompilePageWritesWithIdsLocked(root, await repairLinks(root), beforeApply);
+  return applyCompilePageWritesWithIdsLocked(root, await repairLinks(root), beforeApply, approving);
 }

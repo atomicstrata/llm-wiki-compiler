@@ -83,8 +83,8 @@ describe("shared-source deletion reconciliation", () => {
 
     const { page, state } = await readSharedArtifacts();
     expect(result).toMatchObject({ compiled: 1, deleted: 1, pages: ["shared-topic"] });
-    expect(probe.extractionSystems).toHaveLength(1);
-    expect(probe.extractionSystems[0]).toContain("B-only surviving contribution.");
+    expect(probe.extractionSystems).toHaveLength(0);
+    expect(probe.pageSystems[0]).toContain("B-only surviving contribution.");
     expect(probe.pageSystems[0]).not.toContain("Old claim from deleted contributor.");
     expect(page.meta.sources).toEqual(["b.md"]);
     expect(page.body).toContain("^[b.md:1-2]");
@@ -122,6 +122,10 @@ describe("shared-source deletion reconciliation", () => {
   it("keeps a retryable last-known-good page when survivor extraction fails", async () => {
     const probe = await arrangeReconciliation();
     await compileAndReport(ctx.dir);
+    // Without a saved extraction the survivor has to be extracted again.
+    const seeded = await readState(ctx.dir);
+    delete seeded.sources["b.md"].extraction;
+    await writeState(ctx.dir, seeded);
     probe.markSurvivorFailure();
     await rm(path.join(ctx.dir, "sources", "a.md"));
 

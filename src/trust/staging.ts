@@ -33,6 +33,7 @@
  * shared {@link promoteCandidateUnderLock} composition.
  */
 
+import { withObservedTarget } from "../review/target-precondition.js";
 import {
   planPageMutation,
   type EntityRef,
@@ -152,7 +153,10 @@ function localEntityPageStagingSteps(root: string): EntityPageStagingSteps {
     countCandidates: () => countCandidates(root),
     assertBodyLifecycle: (entityType, slug, meta, def) => assertBodyLifecycle(root, entityType, slug, meta, def),
     planPage: (request) => planPageMutation({ root, ...request }),
-    writeCandidate: (draft, fresh) => (fresh ? writeFreshCandidate(root, draft) : writeCandidate(root, draft)),
+    writeCandidate: async (draft, fresh) => {
+      const observed = await withObservedTarget(root, draft);
+      return fresh ? writeFreshCandidate(root, observed) : writeCandidate(root, observed);
+    },
   };
 }
 

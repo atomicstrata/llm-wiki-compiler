@@ -33,6 +33,7 @@ import { reviewPolicyFromConfig } from "../review/config.js";
 import type { ReviewPolicy } from "../review/policy.js";
 import { diskLocalReads } from "../storage/disk-local-reads.js";
 import type { LegacyLocalReads } from "../storage/legacy-local-reads.js";
+import { targetUnchangedSincePropose } from "../review/target-precondition.js";
 import { CompileStateDraft } from "./compile-state-draft.js";
 import { detectChangesFrom, diskSourceHashText, hashSourceFrom, type SourceHashText } from "./hasher.js";
 import { readWikiPageContentOrWarnFrom, warnDroppedReadIfPresentFrom } from "./confined-wiki-read.js";
@@ -58,6 +59,8 @@ export interface ConceptTitle {
 export interface PendingSourceState {
   hash: string;
   modifiers: string;
+  /** The proposal's recorded live page changed since staging: it can no longer be approved, so it covers no work. */
+  stale?: boolean;
 }
 
 /** Everything the review-mode compile reads from, or emits into, a project. */
@@ -90,6 +93,14 @@ export interface CompileAccess {
   emitCandidate(draft: CandidateDraft): Promise<ReviewCandidate>;
   /** Drop pending candidates a live write of `slug` supersedes. */
   discardCandidatesForSlug(slug: string): Promise<void>;
+  /**
+   * Whether a person's edit of this concept page is unresolved: a pending proposal
+   * for it is stale (its recorded page changed) or already carries the
+   * {@link ReviewCandidate.unresolvedEdit} marker. One answer for the live branch and
+   * for the marker, taken before the proposal is replaced. A seam with no proposal
+   * queue returns false.
+   */
+  hasUnresolvedEdit(slug: string): Promise<boolean>;
 }
 
 /** Read `wiki/index.md` through the confined reader, dropping an escaping link. */
@@ -121,14 +132,20 @@ async function listConceptFilesFrom(reads: LegacyLocalReads): Promise<string[]> 
  *
  * @param listCandidates - The queue's pending candidates, in listing order; takes no project root.
  */
-export async function pendingSourceStatesFrom(
-  listCandidates: () => Promise<readonly Pick<ReviewCandidate, "sourceStates" | "promptModifiers">[]>,
+export async function pendingSourceStatesFrom<C extends Pick<ReviewCandidate, "sourceStates" | "promptModifiers">>(
+  listCandidates: () => Promise<readonly C[]>,
+  isStale: (candidate: C) => Promise<boolean> = async () => false,
 ): Promise<Map<string, PendingSourceState>> {
   const states = new Map<string, PendingSourceState>();
   for (const candidate of await listCandidates()) {
     const modifiers = candidate.promptModifiers ?? "";
-    for (const [source, entry] of Object.entries(candidate.sourceStates ?? {})) {
-      states.set(source, { hash: entry.hash, modifiers });
+    // A proposal that names no source takes no part in change detection, so its page is not read here at all.
+    const sources = Object.entries(candidate.sourceStates ?? {});
+    const stale = sources.length > 0 && await isStale(candidate);
+    for (const [source, entry] of sources) {
+      // Several proposals can name one source; a later fresh one must not hide a stale one, so staleness is sticky.
+      const isStaleSource = stale || states.get(source)?.stale === true;
+      states.set(source, { hash: entry.hash, modifiers, ...(isStaleSource ? { stale: true } : {}) });
     }
   }
   return states;
@@ -141,7 +158,7 @@ export async function pendingSourceStatesFrom(
  */
 export type CompileRecords = Pick<
   CompileAccess,
-  "readState" | "pendingSourceStates" | "emitCandidate" | "discardCandidatesForSlug"
+  "readState" | "pendingSourceStates" | "emitCandidate" | "discardCandidatesForSlug" | "hasUnresolvedEdit"
 >;
 
 /**
@@ -173,11 +190,34 @@ export function localCompileAccess(
   };
 }
 
+/** True for a proposal whose page is not in the default concepts directory (typed or queries). */
+function isNonConceptTarget(candidate: ReviewCandidate): boolean {
+  return Boolean(candidate.targetEntityType) || candidate.targetDirectory === "queries";
+}
+
+/**
+ * What a compile reads from the proposal queue of the local project at `root`,
+ * writing nothing. A compile and its dry run share it, so a plan treats a stale
+ * proposal exactly as the compile it describes would.
+ */
+export function diskProposalReads(root: string): Pick<CompileRecords, "pendingSourceStates" | "hasUnresolvedEdit"> {
+  return {
+    pendingSourceStates: () => pendingSourceStatesFrom(() => listCandidates(root), async (candidate) => !(await targetUnchangedSincePropose(root, candidate))),
+    hasUnresolvedEdit: async (slug) => {
+      for (const candidate of await listCandidates(root)) {
+        if (candidate.slug !== slug || isNonConceptTarget(candidate)) continue;
+        if (candidate.unresolvedEdit === true || !(await targetUnchangedSincePropose(root, candidate))) return true;
+      }
+      return false;
+    },
+  };
+}
+
 /** The compile state and proposal queue of the local project at `root`, on the legacy stores. */
 function diskCompileRecords(root: string): CompileRecords {
   return {
+    ...diskProposalReads(root),
     readState: async () => (await CompileStateDraft.load(root)).read(),
-    pendingSourceStates: () => pendingSourceStatesFrom(() => listCandidates(root)),
     emitCandidate: (draft) => writeCandidate(root, draft),
     discardCandidatesForSlug: async (slug) => { await deleteCandidateBySlug(root, slug); },
   };

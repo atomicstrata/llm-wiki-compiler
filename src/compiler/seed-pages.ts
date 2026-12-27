@@ -20,6 +20,7 @@
  * validation prefilter and the committed-slug report all stay in the body.
  */
 
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import {
   buildFrontmatter,
   parseFrontmatter,
@@ -27,7 +28,7 @@ import {
   slugify,
 } from "../utils/markdown.js";
 import { callClaude } from "../utils/llm.js";
-import { buildSeedPagePrompt } from "./prompts.js";
+import { fitSeedPageRequest, type ContextPage } from "./prompt-fit.js";
 import { type SchemaConfig, type SeedPage } from "../schema/index.js";
 import { readWikiPageContentOrWarn } from "./confined-wiki-read.js";
 import { addObsidianMeta } from "./obsidian.js";
@@ -41,6 +42,7 @@ import * as output from "../utils/output.js";
 import { CONCEPTS_DIR } from "../utils/constants.js";
 import type { WikiFrontmatter } from "../utils/types.js";
 import type { PageGenerationResult } from "./types.js";
+import { recordTime } from "../utils/record-time.js";
 
 /** The three steps a seed pass composes. Only `complete` reaches a provider; none is storage. */
 export interface SeedPageSteps {
@@ -97,8 +99,10 @@ export async function generateSeedPagesWith(
   // inline per-page atomicWrite. A page that fails the validate prefilter records
   // an error and is excluded from the batch (skip-not-abort, like generation).
   const writes: CompilePageWrite[] = [];
+  expectWork("writing-seed-pages", dedupedSeeds.length);
   for (const seed of dedupedSeeds) {
     const result = await generateSingleSeedPage(steps, root, schema, seed);
+    workDone("writing-seed-pages");
     if (result.error) {
       generation.errors.push(result.error);
       continue;
@@ -177,16 +181,10 @@ async function generateSingleSeedPage(
   seed: SeedPage,
 ): Promise<SeedPageOutcome> {
   const slug = slugify(seed.title);
-  const relatedContent = await loadSeedRelatedPages(steps, root, seed.relatedSlugs ?? []);
-  const rule = schema.kinds[seed.kind];
-  const system = buildSeedPagePrompt(seed, rule, relatedContent);
-  const pageBody = await steps.complete({
-    purpose: "compile.generate-seed-page",
-    system,
-    messages: [{ role: "user", content: `Write the ${seed.kind} page titled "${seed.title}".` }],
-  });
+  const related = await loadSeedRelatedPages(steps, root, seed.relatedSlugs ?? []);
+  const pageBody = await steps.complete(fitSeedPageRequest(seed, schema.kinds[seed.kind], related));
 
-  const now = new Date().toISOString();
+  const now = recordTime();
   const existing = await steps.readPage(
     root, CONCEPTS_DIR, slug, false /* first compile — absence is normal */,
   );
@@ -213,20 +211,19 @@ async function generateSingleSeedPage(
 }
 
 /**
- * Load the bodies of the related concept pages a seed page should weave together.
+ * Load the related concept pages a seed page should weave together.
  * Each read is confined to `wiki/concepts`: a symlinked page whose target escapes
  * that dir is dropped (warned only when physically present, skipped) so its bytes
  * never enter the seed prompt or the re-emitted seed body. A related slug that
  * points at no page is silently skipped, as before.
  */
-async function loadSeedRelatedPages(steps: SeedPageSteps, root: string, slugs: string[]): Promise<string> {
-  if (slugs.length === 0) return "";
-  const contents: string[] = [];
+async function loadSeedRelatedPages(steps: SeedPageSteps, root: string, slugs: string[]): Promise<ContextPage[]> {
+  const pages: ContextPage[] = [];
   for (const slug of slugs) {
     const content = await steps.readPage(
       root, CONCEPTS_DIR, slug, false /* related slug may name no page — absence is normal */,
     );
-    if (content) contents.push(content);
+    if (content) pages.push({ slug, content });
   }
-  return contents.join("\n\n---\n\n");
+  return pages;
 }

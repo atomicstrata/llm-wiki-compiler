@@ -15,6 +15,7 @@ import { SOURCES_DIR } from "../utils/constants.js";
 import type { WikiState, SourceChange } from "../utils/types.js";
 import { listSelectedSourceFilesFrom } from "../sources/scan.js";
 import { prefetchInOrder } from "../utils/prefetch-in-order.js";
+import { isRetiredAuthored } from "../utils/state.js";
 import { isSourceSelected, loadSourceSelectionFrom, type SourceSelection } from "../sources/selection.js";
 
 // Re-exported where `hashFile` callers have always imported it from.
@@ -141,7 +142,7 @@ function findDeletedFiles(
 ): SourceChange[] {
   const currentSet = new Set(currentFiles);
   return Object.keys(prevState.sources)
-    .filter((file) => !currentSet.has(file))
+    .filter((file) => !currentSet.has(file) && !isRetiredAuthored(prevState.sources[file]))
     .map((file) => ({ file, status: "deleted" as const,
       ...(!isSourceSelected(file, selection) ? { reason: "deselected" as const } : {}),
     }));

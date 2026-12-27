@@ -100,6 +100,7 @@ async function storageFileStillCurrent(
   try {
     return opened.dev === observed.dev &&
       opened.ino === observed.ino &&
+      opened.physicalId === observed.physicalId &&
       opened.size === observed.bytes;
   } finally {
     await opened.handle.close().catch(() => {});

@@ -16,6 +16,7 @@ import { slugify } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
 import type { WikiState, SourceChange, ExtractedConcept } from "../utils/types.js";
 import type { CompileStateDraft } from "./compile-state-draft.js";
+import { recordTime } from "../utils/record-time.js";
 
 export interface ExtractionResult {
   sourceFile: string;
@@ -24,8 +25,12 @@ export interface ExtractionResult {
   concepts: ExtractedConcept[];
   /** Invalid extraction output; an explicit empty array is a successful result. */
   failed?: true;
+  /** A successful extraction whose every concept names an attested authored page, so none is compiled. */
+  authoredOnly?: true;
   /** Committed metadata reused for an unchanged contributor, not new work. */
   reused?: true;
+  /** `reused`, by a run that rebuilds pages and leaves out saved free text (see `withoutSavedText`): the saved copy is replaced with `concepts`, and the source's pages lose that text too. */
+  cleaned?: true;
   /** Prior assignments also need regeneration if fresh extraction drops them. */
   previousConcepts?: string[];
 }
@@ -198,7 +203,8 @@ export function findReconciliationSlugs(
 /**
  * What a run asked reconciliation to rebuild, and what it actually committed.
  *
- * `pending` is the set computed for this run; `replaced` is the set whose page
+ * `pending` is the set computed for this run, with the pages that were to get
+ * new metadata only; `replaced` is the set whose page
  * reached `writtenPages`. A pending slug missing from `replaced` stays frozen
  * so a later compile tries again.
  */
@@ -393,7 +399,7 @@ export function freezeFailedExtractions(
     draft.setSource(result.sourceFile, {
       hash: "",
       concepts: oldConcepts,
-      compiledAt: new Date().toISOString(),
+      compiledAt: recordTime(),
     });
   }
 }

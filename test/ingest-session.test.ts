@@ -22,6 +22,9 @@ const claudeFile = path.join(FIXTURES, "claude-session.jsonl");
 const codexFile = path.join(FIXTURES, "codex-session.json");
 const cursorFile = path.join(FIXTURES, "cursor-session.json");
 const malformedFile = path.join(FIXTURES, "malformed.jsonl");
+const metadataFirstFile = path.join(FIXTURES, "claude-metadata-first.jsonl");
+const metadataMalformedFile = path.join(FIXTURES, "claude-metadata-malformed.jsonl");
+const typedLogFile = path.join(FIXTURES, "typed-log.jsonl");
 
 // ---------------------------------------------------------------------------
 // Claude adapter
@@ -136,6 +139,21 @@ describe("detectAdapter", () => {
   it("routes a .jsonl file to the claude adapter", async () => {
     const adapter = await detectAdapter(claudeFile);
     expect(adapter?.name).toBe("claude");
+  });
+
+  it("parses a Claude transcript that starts with metadata records", async () => {
+    const session = await parseSessionFile(metadataFirstFile);
+    expect(session.adapter).toBe("claude");
+    expect(session.title).toBe("How does Raft elect a leader?");
+    expect(session.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("reports the malformed line of a Claude transcript that starts with metadata", async () => {
+    await expect(parseSessionFile(metadataMalformedFile)).rejects.toThrow(/Malformed JSON on line 2/);
+  });
+
+  it("does not claim a .jsonl log whose records only share Claude's type names", async () => {
+    expect(await detectAdapter(typedLogFile)).toBeNull();
   });
 
   it("routes a Codex JSON to the codex adapter", async () => {

@@ -48,6 +48,9 @@ export interface XOkfSnapshot {
  */
 export type PageDirectory = "concepts" | "queries";
 
+/** The part of a page that decides which links reach it. */
+export type LinkPage = Pick<ExportPage, "slug" | "pageDirectory" | "aliases">;
+
 /** A fully-resolved wiki page ready for export serialisation. */
 export interface ExportPage {
   /** Human-readable page title (from frontmatter). */
@@ -154,6 +157,20 @@ export interface ExportPage {
    * pages). Lets an auditor tie a page back to exact source bytes.
    */
   sourceHashes: string[];
+  /**
+   * Present only for an AUTHORED page whose source dependencies a caller
+   * attested. It marks that {@link sourceHashes} are the versions the caller
+   * declared, not versions a model compile recorded, and that the attestation
+   * covered the page file with `pageHash`. It is a declaration, not a
+   * certification that the text reflects those sources.
+   */
+  sourceAttestation?: {
+    kind: "caller-attested";
+    /** SHA-256 of the whole page file (frontmatter included) that was attested. */
+    pageHash: string;
+    attestedAt: string;
+    attestedBy?: string;
+  };
   /**
    * Model id that produced this page's current content, stamped into the
    * page's frontmatter at compile time (export provenance). Unlike an export-time env

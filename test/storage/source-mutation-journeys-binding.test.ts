@@ -120,6 +120,7 @@ describe("source removal: one body for the plan and one for the apply", () => {
       collectPages: async () => [], listCandidates: async () => [], loadProfile: async () => undefined,
       getSource: async (id) => ({ id, title: id, source: "", sourceType: "file" }),
       sourceFileMissing: async () => false,
+      countOriginals: async () => ({ copies: 0, others: 0 }),
       deleteSource: async (id) => { log.push(`source ${id}`); return true; },
       deletePages: async (slugs) => { log.push(`pages ${slugs.join(",")}`); return { skipped: [] }; },
       writeState: async (next) => { log.push(`write frozen=${(next.frozenSlugs ?? []).join(",")} sources=${Object.keys(next.sources).join(",")}`); },

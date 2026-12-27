@@ -25,7 +25,7 @@ import * as gates from "../../src/commands/review-batch-gates.js";
 import { planReviewBatch, planReviewBatchWith, type ReviewBatchPlanSteps } from "../../src/commands/review-batch-plan.js";
 import type { ReviewBatchCandidateResult, ReviewBatchItem } from "../../src/commands/review-batch-types.js";
 import * as publication from "../../src/commands/review-publication.js";
-import * as precondition from "../../src/commands/review-target-precondition.js";
+import * as precondition from "../../src/review/target-precondition.js";
 import { sha256Text } from "../../src/connectors/hash.js";
 import * as promote from "../../src/trust/promote.js";
 import { CandidateProfileError } from "../../src/trust/promote.js";

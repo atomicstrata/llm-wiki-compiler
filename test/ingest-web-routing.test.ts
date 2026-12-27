@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import ingestLocalWeb from "../src/ingest/web.js";
 import { parseFrontmatter } from "../src/utils/markdown.js";
+// @ts-expect-error -- viewer scripts are plain JavaScript without type declarations.
+import { pdfPagesOf } from "../src/viewer/assets/viewer-pdf-pages.js";
 import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
 import { minimalPdf, serveRoutes, type CannedResponse } from "./fixtures/web-ingest-server.js";
 
@@ -124,10 +126,14 @@ describe("the real CLI saves a URL-served PDF with retrieval provenance", () => 
     closers.push(() => rm(cwd, { recursive: true, force: true }));
     expectCLIExit(await runCLI(["ingest", url, "--allow-private-origin", new URL(url).origin], cwd), 0);
     const [file] = await readdir(path.join(cwd, "sources"));
-    const { meta, body } = parseFrontmatter(await readFile(path.join(cwd, "sources", file), "utf-8"));
+    const saved = await readFile(path.join(cwd, "sources", file), "utf-8");
+    const { meta, body } = parseFrontmatter(saved);
     expect(body).toContain("CLI routed PDF");
     expect(body).not.toContain("%PDF");
     expect(meta).toMatchObject({ title: "CLI Paper", source: url, sourceType: "web" });
     expect(meta.retrieval).toEqual({ finalUrl: url, contentType: "application/pdf", format: "pdf" });
+    const lines = saved.split("\n");
+    const cited = lines.findIndex((line) => line.includes("CLI routed PDF")) + 1;
+    expect(pdfPagesOf(lines, "web", cited, cited)).toEqual({ first: 1, last: 1, total: 1 });
   }, 60_000);
 });

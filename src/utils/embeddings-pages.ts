@@ -17,6 +17,7 @@ import { locationIsRegularFile } from "../storage/disk-locations.js";
 import type { ConfinedReadResult } from "../storage/legacy-local-reads.js";
 import type { PageRecord } from "../pages/read.js";
 import { prefetchInOrder } from "./prefetch-in-order.js";
+import { recordTime } from "./record-time.js";
 
 /** A reserved-namespace page record tagged with the directory it came from. */
 export interface NamespacedPageRecord {
@@ -167,7 +168,7 @@ export async function embedPages(
   expectedDim?: number,
 ): Promise<{ entries: EmbeddingEntry[]; requests: number }> {
   const { provider, requestCount } = makeCountingProvider(getEmbeddingProvider());
-  const now = new Date().toISOString();
+  const now = recordTime();
   const selected = records.filter((r) => slugsToEmbed.has(r.slug));
   if (selected.length === 0) return { entries: [], requests: 0 };
 

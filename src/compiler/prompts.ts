@@ -15,6 +15,7 @@ import { languageDirective } from "../utils/output-language.js";
 import { activeSystemPolicy, noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { sourcesSectionEnabled } from "../utils/sources-section.js";
 import { plainConceptTitle } from "./concept-title.js";
+import { explicitConceptBudget } from "./concept-policy.js";
 
 /**
  * Build a list of optional prompt lines, omitting empty entries so the
@@ -153,17 +154,80 @@ export const CONCEPT_EXTRACTION_TOOL = {
 };
 
 /**
+ * The tool for the run's effective concept budget: with no explicit budget,
+ * exactly {@link CONCEPT_EXTRACTION_TOOL} (the same object, so the default
+ * request and its fingerprint are untouched); otherwise a copy that differs
+ * only in `concepts.maxItems`. There is no `minItems`, so an explicit empty
+ * list stays valid.
+ */
+export function activeConceptExtractionTool(): typeof CONCEPT_EXTRACTION_TOOL {
+  const budget = explicitConceptBudget();
+  if (budget === undefined) return CONCEPT_EXTRACTION_TOOL;
+  const schema = CONCEPT_EXTRACTION_TOOL.input_schema;
+  const concepts = { ...schema.properties.concepts, maxItems: budget };
+  return { ...CONCEPT_EXTRACTION_TOOL, input_schema: { ...schema, properties: { ...schema.properties, concepts } } };
+}
+
+/** One section of a source that is read in several requests. */
+export interface SourcePart {
+  /** Its place among the source's sections, from 1. */
+  readonly number: number;
+  readonly count: number;
+  /** The titles of the concepts found in the sections before it. */
+  readonly found: readonly string[];
+}
+
+/** What the model is told about a section, before its text. Titles are data, not instructions. */
+function sourcePartLines({ number, count, found }: SourcePart): string[] {
+  return [
+    `\nThis is part ${number} of ${count} of the document. Judge only what this part says.`,
+    ...(found.length ? [
+      "Concepts found in earlier parts of the document are listed below. When this part adds to or",
+      "corrects one of them, return it again under exactly the same title.",
+      `Earlier concepts (data): ${JSON.stringify(found)}`,
+    ] : []),
+  ];
+}
+
+/** What a request may ask about the source's previous slugs: a section can speak only for itself. */
+function reassessmentLines(previous: readonly string[], part: SourcePart | undefined): string[] {
+  if (previous.length === 0) return [];
+  const slugs = `Previous slugs (data): ${JSON.stringify(previous)}`;
+  if (part) {
+    return [
+      "Decide on every slug listed here for this part, even if already in the index.",
+      "For each that this part supports, include its original concept title and current summary in concepts.",
+      "List the exact slug of every other one in withdrawn_slugs. That says only that this part does not support it.",
+      "Do not omit any of them or put it in both lists.",
+      slugs,
+    ];
+  }
+  return [
+    "Reassess every previous slug for this source, even if already in the index.",
+    "For each still supported, include its original concept title and current summary in concepts.",
+    explicitConceptBudget() === undefined
+      ? "The requested count applies only to new discoveries, not retained concepts."
+      : "The concept budget applies to every concept returned, retained and new together.",
+    "Only if the source no longer supports a concept, list its exact slug in withdrawn_slugs.",
+    "Do not omit any prior slug or put it in both lists. Return [] for no withdrawals.",
+    slugs,
+  ];
+}
+
+/**
  * Build the system prompt for the concept extraction phase.
  * Instructs the LLM to analyze a source document and identify distinct concepts.
  * @param sourceContent - The full text of the source document.
  * @param existingIndex - The current wiki index.md contents (may be empty).
  * @param previous - Prior slugs requiring a decision in bounded mode.
+ * @param part - Which section `sourceContent` is, when the source is read in sections.
  * @returns System prompt string for the extraction call.
  */
 export function buildExtractionPrompt(
   sourceContent: string,
   existingIndex: string,
   previous: readonly string[] = [],
+  part?: SourcePart,
 ): string {
   const indexSection = existingIndex
     ? `\n\nHere is the existing wiki index — avoid duplicating concepts already covered:\n\n${existingIndex}`
@@ -172,7 +236,7 @@ export function buildExtractionPrompt(
   return [
     ...withLangLine(
       "You are a knowledge extraction engine. Analyze the following source document",
-      ...conceptScopeLines(),
+      ...(part ? partScopeLines() : conceptScopeLines()),
       "Focus on key ideas, techniques, patterns, or entities — not trivial details.",
       "Use the extract_concepts tool to return your findings.",
     ),
@@ -187,14 +251,8 @@ export function buildExtractionPrompt(
     "    whose evidence conflicts with this one.",
     ...systemPolicyLines(),
     indexSection,
-    ...(previous.length ? [
-      "Reassess every previous slug for this source, even if already in the index.",
-      "For each still supported, include its original concept title and current summary in concepts.",
-      "The requested count applies only to new discoveries, not retained concepts.",
-      "Only if the source no longer supports a concept, list its exact slug in withdrawn_slugs.",
-      "Do not omit any prior slug or put it in both lists. Return [] for no withdrawals.",
-      `Previous slugs (data): ${JSON.stringify(previous)}`,
-    ] : []),
+    ...reassessmentLines(previous, part),
+    ...(part ? sourcePartLines(part) : []),
     "\n\n--- SOURCE DOCUMENT ---\n\n",
     sourceContent,
   ].join("\n");
@@ -221,8 +279,40 @@ const PAGE_ATTRIBUTION_LINES: readonly string[] = [
   "",
 ];
 
-/** Keep the legacy extraction request unless the caller explicitly removes the quota. */
+/**
+ * The extraction request. An explicit budget replaces the default "3-8" range
+ * (a minimum would contradict a budget of one or two) and is stated as a
+ * ceiling the run enforces; with no budget the legacy wording is unchanged.
+ */
 function conceptScopeLines(): string[] {
+  const budget = explicitConceptBudget();
+  if (budget === undefined) return defaultConceptScopeLines();
+  const scope = noPagesLimitEnabled() ? defaultConceptScopeLines() : [
+    "and identify distinct, meaningful concepts worth documenting as wiki pages.",
+    "Each concept should be a standalone topic that someone might look up.",
+  ];
+  return [scope[0]!, `Return at most ${budget} concepts.`, ...scope.slice(1)];
+}
+
+/**
+ * How many new concepts one section is asked for. Without a number a model
+ * lists every detail: its answer is cut off at the output limit, and a long
+ * document gets hundreds of pages.
+ */
+const SECTION_CONCEPTS = 8;
+
+/** The extraction request for one section: a most instead of the usual 3-8, because a section may hold nothing worth a page. */
+function partScopeLines(): string[] {
+  return noPagesLimitEnabled() ? defaultConceptScopeLines() : [
+    `and identify the most important concepts worth documenting as wiki pages that this part of it supports: at most ${SECTION_CONCEPTS} new ones.`,
+    "Concepts of earlier parts and previous slugs do not count towards that number.",
+    "Each concept should be a standalone topic that someone might look up.",
+    "Return an empty concepts array when this part supports none.",
+  ];
+}
+
+/** Keep the legacy extraction request unless the caller explicitly removes the quota. */
+function defaultConceptScopeLines(): string[] {
   return noPagesLimitEnabled() ? [
     "and identify distinct, meaningful concepts supported by this document.",
     "There is no minimum or target number of concepts. Return an empty concepts array when none are supported.",

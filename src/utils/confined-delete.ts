@@ -9,7 +9,7 @@
  * rather than reappearing after the caller reported success.
  */
 
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fsyncDirectoryChain, syncPortableDirectory, usesPortableDirectoryBinding } from "./atomic-write-durability.js";
@@ -93,24 +93,33 @@ async function isDirIdentity(dir: string, expected: DirIdentity): Promise<boolea
 export type BoundUnlinkOutcome = "unlinked" | "changed";
 
 /**
+ * {@link unlinkConfinedLeafMatching} for a leaf that must also be single-link.
+ */
+export async function unlinkConfinedLeafIfIdentity(
+  root: string, leaf: string, expectedDir: string, matches: (stat: BigIntStats) => boolean, expectedParent?: DirIdentity,
+): Promise<BoundUnlinkOutcome> {
+  return unlinkConfinedLeafMatching(root, leaf, expectedDir, (stat) => stat.nlink === 1n && matches(stat), expectedParent);
+}
+
+/**
  * Unlink one leaf directly inside `expectedDir` under `root` ONLY when it is
  * still the exact file the caller inventoried: the parent re-resolves to the
  * canonical in-root directory at this last seam, and the leaf is a regular,
- * single-link, non-symlink file for which `matches` (its bigint stat) holds.
+ * non-symlink file for which `matches` (its bigint stat) holds.
  * Anything else is `changed` and nothing is unlinked. The caller syncs the
  * directory once after a batch (`fsyncConfinedDirectory`). With
  * `expectedParent`, the parent must also still be that exact (full-width)
  * directory identity at this last seam.
  */
-export async function unlinkConfinedLeafIfIdentity(
-  root: string, leaf: string, expectedDir: string, matches: (stat: import("node:fs").BigIntStats) => boolean, expectedParent?: DirIdentity,
+export async function unlinkConfinedLeafMatching(
+  root: string, leaf: string, expectedDir: string, matches: (stat: BigIntStats) => boolean, expectedParent?: DirIdentity,
 ): Promise<BoundUnlinkOutcome> {
   const canonicalDir = await resolveExpectedReal(root, expectedDir);
   const parentReal = await realpath(path.dirname(leaf)).catch(() => null);
   if (canonicalDir === null || parentReal !== canonicalDir) return "changed";
   if (expectedParent !== undefined && !(await isDirIdentity(path.dirname(leaf), expectedParent))) return "changed";
   const present = await lstat(leaf, { bigint: true }).catch(() => null);
-  if (present === null || !present.isFile() || present.isSymbolicLink() || present.nlink !== 1n || !matches(present)) return "changed";
+  if (present === null || !present.isFile() || present.isSymbolicLink() || !matches(present)) return "changed";
   await unlink(leaf);
   return "unlinked";
 }

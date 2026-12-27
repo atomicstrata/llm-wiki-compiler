@@ -134,7 +134,6 @@ function sourceItem(source) {
 /** Render only typed pages carrying the server's context projection. */
 export function renderEntityContext(main, payload) {
   if (!payload.entityType || !payload.entityContext) return;
-  linkCitationChips(main);
   const section = el("section", "entity-context");
   section.setAttribute("data-entity-context", "");
   appendRelations(section, payload.entityContext);
@@ -142,11 +141,11 @@ export function renderEntityContext(main, payload) {
   main.appendChild(section);
 }
 
-/** Preserve claim-level positioning while giving resolved chips the source-entry route. */
-function linkCitationChips(main) {
+/** Preserve claim-level positioning while giving resolved chips the source-entry route; a nested source has slashes in its name. */
+export function linkCitationChips(main) {
   for (const chip of main.querySelectorAll('.citation-chip[data-resolved="true"]')) {
     const file = chip.dataset.file;
-    if (!file || /[\\/\u0000-\u001f]/.test(file)) continue;
+    if (!file || /[\\\u0000-\u001f]/.test(file)) continue;
     const lines = { start: Number(chip.dataset.lineStart), end: Number(chip.dataset.lineEnd) };
     chip.replaceChildren(entry(chip.textContent, sourceHref({ file, lines })));
   }
