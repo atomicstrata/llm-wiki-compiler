@@ -35,6 +35,7 @@ import { MorseProvider } from "../providers/morse.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
+import { Bf16Provider } from "../providers/bf16.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -141,6 +142,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getAtlaraProvider();
     case "hopscotch":
       return getHopscotchProvider();
+    case "bf16":
+      return getBf16Provider();
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -200,7 +203,7 @@ function readOptionalEnv(name: string): string | undefined {
 }
 
 function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch" | "bf16",
 ): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
@@ -316,6 +319,19 @@ function getHopscotchProvider(): HopscotchProvider {
   return new HopscotchProvider(getModelForProvider("hopscotch"), apiKey);
 }
 
+/** Build the BF16 chat client with the same nonblank-key rule as the guard. */
+function getBf16Provider(): Bf16Provider {
+  const apiKey = readOptionalEnv("BF16_API_KEY");
+  if (!apiKey) {
+    throw new Error(
+      "BF16 provider requires BF16_API_KEY environment variable.\n" +
+      "  Set it with: export BF16_API_KEY=your_key",
+    );
+  }
+  warnDefaultModel("bf16");
+  return new Bf16Provider(getModelForProvider("bf16"), apiKey);
+}
+
 function getAnthropicProvider(): AnthropicProvider {
   const model = resolveAnthropicModelFromEnv() ?? PROVIDER_MODELS.anthropic;
   const baseURL = resolveAnthropicBaseURLFromEnv();
@@ -381,6 +397,6 @@ export function resolveActiveModelId(): string {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
   return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch",
+    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "nodecode" | "atlara" | "hopscotch" | "bf16",
   );
 }

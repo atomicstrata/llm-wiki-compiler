@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `bf16`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -249,6 +249,16 @@ An override must be a model that supports tool calls, because `compile` extracts
 | `HOPSCOTCH_API_KEY` | Yes (for `hopscotch` provider) | API key for [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model` (for example `z-ai/glm-5.3`). The default model is `z-ai/glm-5.3` and `LLMWIKI_MODEL` overrides it. Requiring zero data retention from upstream providers is a separate setting that Hopscotch's [docs](https://docs.hopscotchlabs.ai/manage/zero-data-retention.md) say is off until set |
 
 An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.hopscotchlabs.ai/v1/models` with the key lists the catalogue). Hopscotch has no embeddings endpoint, so embeddings need another provider.
+
+---
+
+## BF16
+
+| Variable | Required | Description |
+|---|---|---|
+| `BF16_API_KEY` | Yes (for `bf16` provider) | API key for [bf16.ai](https://bf16.ai) (keys at [bf16.ai/docs/api-keys](https://bf16.ai/docs/api-keys)), an OpenAI-compatible inference API at `https://api.bf16.ai/v1`. bf16.ai's [privacy policy](https://bf16.ai/privacy) states zero prompt and completion storage; llmwiki has not independently verified that claim. The default model is `deepseek/deepseek-v4.1-flash-uncensored` ($0.14 input / $0.045 cached input / $0.55 output per 1M tokens per [pricing.json](https://bf16.ai/pricing.json)), an uncensored variant modified for far fewer refusals. `LLMWIKI_MODEL` overrides it. The CLI warns once per process unless output is quiet when it is unset; the SDK and MCP server do not, so pin it there |
+
+An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.bf16.ai/v1/models` lists the live catalogue — 11 endpoints as of December 2026: 4 `bf16/auto*` smart routers and 7 concrete 1M-context / 131K max-output models — and [pricing.json](https://bf16.ai/pricing.json) publishes per-token pricing). bf16.ai has no embeddings endpoint, so embeddings need another provider.
 
 ---
 
