@@ -101,9 +101,11 @@ function extraction(system: string, isNew: IsNew): string {
   const concepts = namedConcepts(conceptsLine(system));
   if (concepts.length === 0) return FAILED_EXTRACTION;
   const withdrawn = /^Withdrawn: (.+)$/m.exec(system)?.[1];
+  const contradicts = /^Contradicts: (.+)$/m.exec(system)?.[1];
   return JSON.stringify({
     withdrawn_slugs: withdrawn ? [withdrawn] : [],
-    concepts: concepts.map((concept) => ({ concept, summary: `${concept} summary.`, is_new: isNew(concept), tags: [concept.split(" ")[0]!.toLowerCase()] })),
+    concepts: concepts.map((concept) => ({ concept, summary: `${concept} summary.`, is_new: isNew(concept), tags: [concept.split(" ")[0]!.toLowerCase()],
+      ...(contradicts ? { contradicted_by: [{ slug: contradicts }] } : {}) })),
   });
 }
 

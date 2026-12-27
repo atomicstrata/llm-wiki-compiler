@@ -15,6 +15,7 @@ import {
 } from "../utils/markdown.js";
 import { promptModifiersDigest } from "./prompt-modifiers.js";
 import { pickStatesForSources } from "./source-state.js";
+import { refreshPageMetadata } from "./page-refresh.js";
 import { renderMergedPage } from "./page-renderer.js";
 import type { TargetPrecondition } from "../review/target-precondition.js";
 import type { CompileAccess } from "./compile-access.js";
@@ -66,7 +67,9 @@ export async function generateMergedPage(
   sourceStates: SourceStateMap,
   policy: ReviewPolicy,
 ): Promise<MergedPageOutcome> {
-  const { content: fullPage, target } = await renderMergedPage(access, entry, schema);
+  const page = entry.refresh ? await refreshPageMetadata(access, entry) : await renderMergedPage(access, entry, schema);
+  if (page === undefined) return { unchanged: true };
+  const { content: fullPage, target } = page;
   // Asked before any proposal for this page is replaced. The store marks a replaced proposal itself (see candidate-unresolved-edit).
   const unresolvedEdit = await access.hasUnresolvedEdit(entry.slug);
   const diagnostics = await collectReviewDiagnostics(access, entry, fullPage, schema);
@@ -158,6 +161,12 @@ async function collectReviewDiagnostics(
   return { schemaViolations, provenanceViolations };
 }
 
+/** The summary a generated page carries. */
+function pageSummary(fullPage: string): string {
+  const { summary } = parseFrontmatter(fullPage).meta;
+  return typeof summary === "string" ? summary : "";
+}
+
 /** Build review-policy signals from final page frontmatter and diagnostics. */
 function buildPolicySignals(fullPage: string, diagnostics: ReviewDiagnostics) {
   const { meta } = parseFrontmatter(fullPage);
@@ -183,7 +192,7 @@ async function persistReviewCandidate(
   const candidate: ReviewCandidate = await access.emitCandidate({
     title: entry.concept.concept,
     slug: entry.slug,
-    summary: entry.concept.summary,
+    summary: pageSummary(fullPage),
     sources: entry.sourceFiles,
     body: fullPage,
     sourceStates: pickStatesForSources(sourceStates, entry.sourceFiles),

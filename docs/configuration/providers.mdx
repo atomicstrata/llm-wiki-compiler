@@ -758,6 +758,8 @@ export LLMWIKI_PROMPT_BUDGET_CHARS=100000
 
 A truncation warning prints to stderr when the cap fires, naming the concept that hit the budget.
 
+This cap covers source text only. To limit everything a request holds, in bytes, use [`compile --max-prompt-bytes`](/cli/compile#limiting-request-size).
+
 ## Output language
 
 Generated wiki content defaults to whatever language the model produces from the source material - typically English. You can override this two ways:

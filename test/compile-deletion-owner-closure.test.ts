@@ -9,7 +9,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compileAndReport } from "../src/compiler/index.js";
 import { parseFrontmatter } from "../src/utils/markdown.js";
-import { readState } from "../src/utils/state.js";
+import { readState, writeState } from "../src/utils/state.js";
 import { useCompileProject } from "./fixtures/compile-project.js";
 import {
   conceptResponse,
@@ -44,6 +44,10 @@ describe("deletion owner closure", () => {
     const systems = stubOwnerClosureProvider(extractionFor);
 
     await compileAndReport(ctx.dir);
+    // Without saved extractions every owner in the chain has to be extracted again.
+    const seeded = await readState(ctx.dir);
+    for (const entry of Object.values(seeded.sources)) delete entry.extraction;
+    await writeState(ctx.dir, seeded);
     systems.length = 0;
     await rm(path.join(ctx.dir, "sources", "a.md"));
     await compileAndReport(ctx.dir);

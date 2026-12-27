@@ -14,6 +14,7 @@
  */
 
 import * as output from "../utils/output.js";
+import { promptLimit, utf8Bytes } from "../utils/prompt-limit.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 import {
   DEFAULT_PROMPT_BUDGET_CHARS,
@@ -23,12 +24,25 @@ import {
 /** Marker appended to a source slice when it was truncated to fit the budget. */
 const TRUNCATION_MARKER = "\n\n[…truncated for prompt budget — see #39…]";
 
+/**
+ * The least room after its frontmatter for each text that shares a request
+ * under a prompt limit, line numbers and marker included; a shorter one takes
+ * only its size. A request with less is refused, so a page never lists a
+ * source of which nothing but the frontmatter was sent.
+ */
+export const LEAST_BODY_BYTES = 500;
+
+/** Frontmatter at the start of a text, with or without line numbers. */
+export const FRONTMATTER = /^(?: *\d+ \| )?---\r?\n[^]*?\n(?: *\d+ \| )?---(?=\r?\n|$)/;
+
 /** A single source's contribution to the combined per-concept content. */
 export interface SourceSlice {
   /** Source filename (e.g. "ml-paper.md") shown as a section header in the prompt. */
   file: string;
   /** Raw extracted source content, before any budgeting. */
   content: string;
+  /** How much of the source {@link budgetSlices} cut off, in UTF-8 bytes; absent when nothing. */
+  cutBytes?: number;
 }
 
 /**
@@ -63,29 +77,42 @@ export function buildBudgetedCombinedContent(
   concept: string,
   slices: SourceSlice[],
 ): string {
+  return formatSlices(budgetSlices(concept, slices));
+}
+
+/** The slices of {@link buildBudgetedCombinedContent}, before they are joined. */
+export function budgetSlices(concept: string, slices: SourceSlice[]): SourceSlice[] {
   const budget = resolvePromptBudgetChars();
   const totalRaw = slices.reduce((sum, s) => sum + s.content.length, 0);
 
-  if (totalRaw <= budget) {
-    return formatSlices(slices);
-  }
+  if (totalRaw <= budget) return slices;
 
   const perSource = Math.max(1, Math.floor(budget / slices.length));
-  warnTruncation(concept, totalRaw, slices.length, perSource, budget);
+  const kept = slices.map(({ content }) => keptChars(content, perSource));
+  const cut = kept.filter((chars, index) => slices[index]!.content.length > chars);
+  if (promptLimit() === undefined) warnTruncation(concept, totalRaw, slices.length, eachTo(perSource), budget);
+  else if (cut.length > 0) warnTruncation(concept, totalRaw, slices.length, `${cut.length} of them to at most ${Math.max(...cut).toLocaleString()} chars`, budget);
 
-  const trimmed = slices.map((s) =>
-    s.content.length > perSource
-      ? { ...s, content: s.content.slice(0, perSource) + TRUNCATION_MARKER }
+  return slices.map((s, index) =>
+    s.content.length > kept[index]!
+      ? { ...s, content: s.content.slice(0, kept[index]) + TRUNCATION_MARKER, cutBytes: utf8Bytes(s.content.slice(kept[index])) }
       : s,
   );
-  return formatSlices(trimmed);
+}
+
+/** How much of `content` stays: its share, or more in a run with a prompt limit, which promises some of every source's text. */
+function keptChars(content: string, share: number): number {
+  if (promptLimit() === undefined) return share;
+  const kept = Math.max(share, (FRONTMATTER.exec(content)?.[0].length ?? 0) + LEAST_BODY_BYTES);
+  // Not between the two halves of one character.
+  return content.codePointAt(kept - 1)! > 0xffff ? kept - 1 : kept;
 }
 
 /**
  * Prepend right-aligned 1-indexed line numbers to each line of source content.
  * Gives the LLM explicit anchors so its ^[file.md:N-M] citations are accurate.
  */
-function numberLines(content: string): string {
+export function numberLines(content: string): string {
   const lines = content.split("\n");
   const width = String(lines.length).length;
   return lines
@@ -108,23 +135,36 @@ export function budgetAndNumberSource(file: string, content: string): string {
   if (content.length <= budget) {
     return numberLines(content);
   }
-  warnTruncation(file, content.length, 1, budget, budget);
+  warnTruncation(file, content.length, 1, eachTo(budget), budget);
   return numberLines(content.slice(0, budget) + TRUNCATION_MARKER);
 }
 
-/** Render the slice list using the same `--- SOURCE: ---` headers the LLM is taught to read. */
-function formatSlices(slices: SourceSlice[]): string {
-  return slices
-    .map((s) => `--- SOURCE: ${s.file} ---\n\n${numberLines(s.content)}`)
-    .join("\n\n");
+/** The slice's source text, without the marker {@link budgetSlices} ends a cut one with. */
+export function sourceTextOf({ content, cutBytes }: SourceSlice): string {
+  return cutBytes === undefined ? content : content.slice(0, -TRUNCATION_MARKER.length);
 }
 
-/** Emit a single, actionable warning when the budget kicks in for a concept. */
+/** One source's numbered text under the `--- SOURCE: ---` header the LLM is taught to read. */
+export function sourceBlock(file: string, numberedText: string): string {
+  return `--- SOURCE: ${file} ---\n\n${numberedText}`;
+}
+
+/** Render the slice list, each under its own header. */
+export function formatSlices(slices: readonly SourceSlice[]): string {
+  return slices.map((s) => sourceBlock(s.file, numberLines(s.content))).join("\n\n");
+}
+
+/** The usual cut, as {@link warnTruncation} says it. */
+function eachTo(chars: number): string {
+  return `each source to ~${chars.toLocaleString()} chars`;
+}
+
+/** Emit a single, actionable warning when the budget kicks in for a concept. `cut` says what is cut to which length. */
 function warnTruncation(
   concept: string,
   totalRaw: number,
   sourceCount: number,
-  perSource: number,
+  cut: string,
   budget: number,
 ): void {
   output.status(
@@ -132,7 +172,7 @@ function warnTruncation(
     output.warn(
       `Combined source content for "${concept}" (${totalRaw.toLocaleString()} chars across ` +
         `${sourceCount} sources) exceeds the ${budget.toLocaleString()}-char prompt budget; ` +
-        `truncating each source to ~${perSource.toLocaleString()} chars. ` +
+        `truncating ${cut}. ` +
         `Raise via ${PROMPT_BUDGET_ENV_VAR} when running against larger-context models.`,
     ),
   );

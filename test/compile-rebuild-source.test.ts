@@ -74,7 +74,9 @@ describe("compile --rebuild-source (classic)", () => {
     await rm(path.join(ctx.dir, "sources", "d.md"));
     const result = await compileAndReport(ctx.dir, { rebuildSources: ["a.md"] });
     expect(result).toMatchObject({ deleted: 1, errors: [] });
-    for (const file of ["a.md", "b.md", "c.md", "e.md"]) expect(promptsFor(calls.extractions, file)).toBe(1);
+    for (const file of ["a.md", "c.md", "e.md"]) expect(promptsFor(calls.extractions, file)).toBe(1);
+    // The unchanged co-owner of the shared page keeps its saved extraction, although a source was deleted.
+    expect(promptsFor(calls.extractions, "b.md")).toBe(0);
     expect(result.pages).toEqual(expect.arrayContaining(["shared-topic", "extra-idea", "fresh-idea"]));
     expect(Object.keys((await readState(ctx.dir)).sources).sort()).toEqual(["a.md", "b.md", "c.md", "e.md"]);
   });
