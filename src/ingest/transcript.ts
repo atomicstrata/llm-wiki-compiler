@@ -31,21 +31,39 @@ const TIMESTAMP_PATTERN = /\d{2}:\d{2}[:.]\d{2}/;
 /** The settings after a WebVTT cue's times, which only place it on the screen. */
 const VTT_CUE_SETTINGS_PATTERN = /(-->\s*\S+)\s.*$/;
 
-/** A WebVTT voice tag, such as `<v Alice>` or `<v.loud Alice Smith>`. */
-const VTT_VOICE_PATTERN = /<v(?:\.[^\s>]*)?[ \t]+([^>]+)>/g;
+/**
+ * A WebVTT voice tag, such as `<v Alice>` or `<v.loud Alice Smith>`. A tag
+ * never spans another `<`, so a line of unclosed tags is read once, not once
+ * per tag.
+ */
+const VTT_VOICE_PATTERN = /<v(?:\.[^\s<>]*)?[ \t]([^<>]*)>/g;
 
 /** Any other WebVTT cue tag: styling, ruby, language or a word's time. */
-const VTT_TAG_PATTERN = /<\/?(?:c|i|b|u|v|ruby|rt|lang)(?:[.\s][^>]*)?>|<(?:\d{2,}:)?\d{2}:\d{2}\.\d{3}>/g;
+const VTT_TAG_PATTERN = /<\/?(?:c|i|b|u|v|ruby|rt|lang)(?:[.\s][^<>]*)?>|<(?:\d{2,}:)?\d{2}:\d{2}\.\d{3}>/g;
 
-/** The character references that WebVTT writers use in cue text. */
-const VTT_ENTITIES: Record<string, string> = {
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&nbsp;": " ",
-  "&lrm;": "",
-  "&rlm;": "",
-};
+/** A character reference in cue text, by name or number. */
+const VTT_REFERENCE_PATTERN = /&(?:([a-z]+)|#(\d+)|#x([\da-f]+));/gi;
+
+/** The named character references that WebVTT writers use in cue text. */
+const VTT_ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+  ["lrm", ""],
+  ["rlm", ""],
+]);
+
+/** The last code point Unicode has. */
+const MAX_CODE_POINT = 0x10ffff;
+
+/** Code points that stand for no character of their own. */
+const SURROGATE_PATTERN = /\p{Surrogate}/u;
+
+/** The three line ends WebVTT allows. */
+const VTT_LINE_END_PATTERN = /\r\n|\r|\n/;
 
 /** Number of milliseconds in one minute. */
 const MS_PER_MINUTE = 60_000;
@@ -96,22 +114,33 @@ function isCueTimestamp(trimmed: string): boolean {
   return TIMESTAMP_PATTERN.test(trimmed) && trimmed.includes("-->");
 }
 
+/** The text a character reference stands for, or the reference itself when it stands for none. */
+function vttReferenceText(reference: string, name?: string, decimal?: string, hex?: string): string {
+  if (name !== undefined) return VTT_ENTITIES.get(name) ?? reference;
+  const code = decimal === undefined ? parseInt(hex!, 16) : Number(decimal);
+  if (code === 0 || code > MAX_CODE_POINT) return reference;
+  const character = String.fromCodePoint(code);
+  return SURROGATE_PATTERN.test(character) ? reference : character;
+}
+
 /**
- * Read a line of WebVTT cue text as plain text. A voice tag becomes the
- * `Speaker: text` form that the other transcript types use. References are
- * decoded last, so an escaped `&lt;i&gt;` stays text.
+ * Read a line of WebVTT cue text as plain text. A voice tag starts a new line
+ * in the `Speaker: text` form that the other transcript types use. References
+ * are decoded last, so an escaped `&lt;i&gt;` stays text.
  */
 function vttCueText(line: string): string {
   return line
-    .replace(VTT_VOICE_PATTERN, (_, speaker: string) => `${speaker.trim()}: `)
+    .replace(VTT_VOICE_PATTERN, (_, speaker: string) => (speaker.trim() ? `\n${speaker.trim()}: ` : "\n"))
     .replace(VTT_TAG_PATTERN, "")
-    .replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g, (reference) => VTT_ENTITIES[reference])
-    .trim();
+    .split("\n")
+    .map((text) => text.replace(VTT_REFERENCE_PATTERN, vttReferenceText).trim())
+    .filter((text) => text.length > 0)
+    .join("\n");
 }
 
 /** Parse a VTT file, preserving speaker cues and timestamps. */
 function parseVtt(raw: string, filePath: string): IngestedSource {
-  const lines = raw.split("\n");
+  const lines = raw.split(VTT_LINE_END_PATTERN);
   const output: string[] = [];
   let inCue = false;
 
