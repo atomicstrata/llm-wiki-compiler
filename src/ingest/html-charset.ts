@@ -33,6 +33,9 @@ const META_WINDOW_BYTES = 1024;
 const COMMENT_TEXT_OR_TAG =
   /<!--(?:-?>|[\s\S]*?(?:-->|$))|<(script|style|title|textarea)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>[\s\S]*?(?:<\/\1(?=[\s/>])|$)|<([a-z][^\s/>]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
 
+/** A Content-Type value of a format whose text always has tags, unlike plain text. */
+const MARKUP_CONTENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml|(?:text|application)\/xml)\s*(?:;|$)/i;
+
 /** A tag found near the start of almost every HTML page. */
 const ONE_BYTE_MARKUP = /<(?:!doctype|html|head|meta|title|body)[\s>]/i;
 
@@ -84,13 +87,16 @@ function isOneBytePage(bytes: Uint8Array, utf16: TextDecoder): boolean {
 /**
  * Decoder named by the Content-Type header. A UTF-16 label is usable only with
  * its byte order, and not for a {@link isOneBytePage one-byte page}: decoding
- * that as UTF-16 yields garbage that can pass the caller's binary check.
+ * that as UTF-16 yields garbage that can pass the caller's binary check. Plain
+ * text is not judged this way: its UTF-16 bytes can spell a tag by chance.
  */
 function headerDecoder(bytes: Uint8Array, contentTypeHeader: string | null): TextDecoder | undefined {
   const label = charsetParameter(contentTypeHeader);
   const decoder = decoderFor(label);
   if (!decoder?.encoding.startsWith("utf-16")) return decoder;
-  return isOrderedUtf16(label) && !isOneBytePage(bytes, decoder) ? decoder : undefined;
+  if (!isOrderedUtf16(label)) return undefined;
+  const isMislabelled = MARKUP_CONTENT_TYPE.test(contentTypeHeader ?? "") && isOneBytePage(bytes, decoder);
+  return isMislabelled ? undefined : decoder;
 }
 
 /**

@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { decodeHtmlText } from "../src/ingest/html-charset.js";
+import { decodeHtmlBody } from "../src/ingest/web-response.js";
 
 // "Привет, мир" in windows-1251.
 const RUSSIAN = Buffer.from("cff0e8e2e5f22c20ece8f0", "hex");
@@ -73,7 +74,17 @@ describe("a UTF-16 label in the header", () => {
   const PAGE = "<html><body><p>Plain words only.</p></body></html>";
 
   it.each(["utf-16le", "utf-16be"])("%s is not used for a one-byte page", (charset) => {
-    expect(decodeHtmlText(russianPage(REAL_META), `text/html; charset=${charset}`)).toContain("Привет, мир");
+    for (const type of ["text/html", "Application/XHTML+XML ", "application/xml", "text/xml"]) {
+      expect(decodeHtmlText(russianPage(REAL_META), `${type}; charset=${charset}`)).toContain("Привет, мир");
+    }
+  });
+
+  it.each(["text/plain", "text/markdown"])("is used for %s whose characters spell a tag byte by byte", (type) => {
+    for (const [order, text] of [["le", "格浴㹬 Café"], ["be", "㱨瑭氾 Café"]] as const) {
+      const bytes = utf16(text, order);
+      expect(bytes.subarray(0, 6).toString("latin1")).toBe("<html>");
+      expect(decodeHtmlBody(bytes, `${type}; charset=utf-16${order}`, "https://example.com/a")).toBe(text);
+    }
   });
 
   it("is not used for a one-byte page that holds a zero byte", () => {
