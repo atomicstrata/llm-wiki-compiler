@@ -32,7 +32,7 @@ const sourcesOf = (lineCount: number): Record<string, string> =>
   Object.fromEntries(SOURCE_NAMES.map((name) => [name, `${evidenceOf(name)}\n${"漢字 more text\n".repeat(lineCount)}`]));
 
 /** Compile and return the result with every chat request that was sent. */
-async function compile(root: string, options: { maxPromptBytes?: number; concurrency?: number; rebuildSources?: string[] } = {}) {
+async function compile(root: string, options: { maxPromptBytes?: number; concurrency?: number; rebuildSources?: string[]; content?: { promptBudgetChars: number } } = {}) {
   const requests: CompilerChatCall[] = [];
   const models = hostModels([]);
   const run = runCompilerOperation({
@@ -73,6 +73,16 @@ describe("a compile with a prompt limit", () => {
       return { requests: inOrder(requests), leftOut: outcome.result!.leftOut };
     };
     expect(await sent("a", 1)).toEqual(await sent("b", 5));
+  });
+
+  it("keeps text after each source's frontmatter although the character budget is smaller than it", async () => {
+    const source = (name: string): string => `---\nnote: ${"x".repeat(400)}\n---\n\n${evidenceOf(name)}\n${"More text.\n".repeat(200)}`;
+    const { root } = await projectWith("a", {});
+    for (const name of SOURCE_NAMES) await writeFile(path.join(root, "sources", `${name.toLowerCase()}.md`), source(name));
+    const { requests, outcome } = await compile(root, { maxPromptBytes: 100_000, content: { promptBudgetChars: 100 } });
+    const shared = requests.find(({ messages }) => messages[0]!.content.includes('"Shared"'))!;
+    for (const name of SOURCE_NAMES) expect(shared.system).toContain(`${name} evidence`);
+    expect(outcome.result!.leftOut!.filter(({ name, part }) => name === "shared" && part === "source-text")).toHaveLength(3);
   });
 
   it("changes no request when everything fits, and reports only when the option is set", async () => {

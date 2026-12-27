@@ -14,7 +14,7 @@
  */
 
 import * as output from "../utils/output.js";
-import { utf8Bytes } from "../utils/prompt-limit.js";
+import { promptLimit, utf8Bytes } from "../utils/prompt-limit.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 import {
   DEFAULT_PROMPT_BUDGET_CHARS,
@@ -23,6 +23,17 @@ import {
 
 /** Marker appended to a source slice when it was truncated to fit the budget. */
 const TRUNCATION_MARKER = "\n\n[…truncated for prompt budget — see #39…]";
+
+/**
+ * The least room after its frontmatter for each text that shares a request
+ * under a prompt limit, line numbers and marker included; a shorter one takes
+ * only its size. A request with less is refused, so a page never lists a
+ * source of which nothing but the frontmatter was sent.
+ */
+export const LEAST_BODY_BYTES = 500;
+
+/** Frontmatter at the start of a text, with or without line numbers. */
+export const FRONTMATTER = /^(?: *\d+ \| )?---\r?\n[^]*?\n(?: *\d+ \| )?---(?=\r?\n|$)/;
 
 /** A single source's contribution to the combined per-concept content. */
 export interface SourceSlice {
@@ -77,13 +88,24 @@ export function budgetSlices(concept: string, slices: SourceSlice[]): SourceSlic
   if (totalRaw <= budget) return slices;
 
   const perSource = Math.max(1, Math.floor(budget / slices.length));
-  warnTruncation(concept, totalRaw, slices.length, perSource, budget);
+  const kept = slices.map(({ content }) => keptChars(content, perSource));
+  const cut = kept.filter((chars, index) => slices[index]!.content.length > chars);
+  if (promptLimit() === undefined) warnTruncation(concept, totalRaw, slices.length, eachTo(perSource), budget);
+  else if (cut.length > 0) warnTruncation(concept, totalRaw, slices.length, `${cut.length} of them to at most ${Math.max(...cut).toLocaleString()} chars`, budget);
 
-  return slices.map((s) =>
-    s.content.length > perSource
-      ? { ...s, content: s.content.slice(0, perSource) + TRUNCATION_MARKER, cutBytes: utf8Bytes(s.content.slice(perSource)) }
+  return slices.map((s, index) =>
+    s.content.length > kept[index]!
+      ? { ...s, content: s.content.slice(0, kept[index]) + TRUNCATION_MARKER, cutBytes: utf8Bytes(s.content.slice(kept[index])) }
       : s,
   );
+}
+
+/** How much of `content` stays: its share, or more in a run with a prompt limit, which promises some of every source's text. */
+function keptChars(content: string, share: number): number {
+  if (promptLimit() === undefined) return share;
+  const kept = Math.max(share, (FRONTMATTER.exec(content)?.[0].length ?? 0) + LEAST_BODY_BYTES);
+  // Not between the two halves of one character.
+  return content.codePointAt(kept - 1)! > 0xffff ? kept - 1 : kept;
 }
 
 /**
@@ -113,7 +135,7 @@ export function budgetAndNumberSource(file: string, content: string): string {
   if (content.length <= budget) {
     return numberLines(content);
   }
-  warnTruncation(file, content.length, 1, budget, budget);
+  warnTruncation(file, content.length, 1, eachTo(budget), budget);
   return numberLines(content.slice(0, budget) + TRUNCATION_MARKER);
 }
 
@@ -132,12 +154,17 @@ export function formatSlices(slices: readonly SourceSlice[]): string {
   return slices.map((s) => sourceBlock(s.file, numberLines(s.content))).join("\n\n");
 }
 
-/** Emit a single, actionable warning when the budget kicks in for a concept. */
+/** The usual cut, as {@link warnTruncation} says it. */
+function eachTo(chars: number): string {
+  return `each source to ~${chars.toLocaleString()} chars`;
+}
+
+/** Emit a single, actionable warning when the budget kicks in for a concept. `cut` says what is cut to which length. */
 function warnTruncation(
   concept: string,
   totalRaw: number,
   sourceCount: number,
-  perSource: number,
+  cut: string,
   budget: number,
 ): void {
   output.status(
@@ -145,7 +172,7 @@ function warnTruncation(
     output.warn(
       `Combined source content for "${concept}" (${totalRaw.toLocaleString()} chars across ` +
         `${sourceCount} sources) exceeds the ${budget.toLocaleString()}-char prompt budget; ` +
-        `truncating each source to ~${perSource.toLocaleString()} chars. ` +
+        `truncating ${cut}. ` +
         `Raise via ${PROMPT_BUDGET_ENV_VAR} when running against larger-context models.`,
     ),
   );

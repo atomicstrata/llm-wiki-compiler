@@ -20,7 +20,7 @@ import { noteLeftOut, overLimit, promptLimit, PromptLimitError, requestBytes, ut
 import type { PageKindRule, SeedPage } from "../schema/index.js";
 import { slugify } from "../utils/markdown.js";
 import { withoutSummaries } from "./indexgen.js";
-import { formatSlices, numberLines, sourceBlock, sourceTextOf, type SourceSlice } from "./prompt-budget.js";
+import { FRONTMATTER, formatSlices, LEAST_BODY_BYTES, numberLines, sourceBlock, sourceTextOf, type SourceSlice } from "./prompt-budget.js";
 import { activeConceptExtractionTool, buildExtractionPrompt, buildPagePrompt, buildSeedPagePrompt } from "./prompts.js";
 import { activeReExtractionTool } from "./re-extraction.js";
 
@@ -30,19 +30,8 @@ export type ModelRequest = Parameters<typeof callClaude>[0];
 /** Ends a text that was cut to fit the limit. */
 const CUT_MARKER = "\n[…cut to fit…]";
 
-/**
- * The least room after its frontmatter for each text that shares a request,
- * line numbers and marker included; a shorter one takes only its size. A
- * request with less is refused, so a page never lists a source of which
- * nothing but the frontmatter was sent.
- */
-const LEAST_BODY_BYTES = 500;
-
 /** The most a cut gives up to end at a line's end. Less than {@link LEAST_BODY_BYTES}, so some text after the frontmatter always stays. */
 const LINE_END_BYTES = 200;
-
-/** Frontmatter at the start of a text, with or without line numbers. */
-const FRONTMATTER = /^(?: *\d+ \| )?---\r?\n[^]*?\n(?: *\d+ \| )?---(?=\r?\n|$)/;
 
 /** Between two whole pages in one prompt. */
 const PAGE_SEPARATOR = "\n\n---\n\n";

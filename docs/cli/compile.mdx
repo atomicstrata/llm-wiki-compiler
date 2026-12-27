@@ -36,7 +36,7 @@ source even without another edit and reconciles any confirmed withdrawals.
 |------|-------------|
 | `--review` | Write generated pages to `.llmwiki/candidates/` instead of `wiki/`. Pages are held for human review and don't appear in the live wiki until you approve them with `llmwiki review approve <id>`. |
 | `--no-pages-limit` | Opt into extraction without the default requested 3–8 concepts per source, including zero concepts. Changing or removing this flag recompiles affected sources; see [Extraction without a requested page count](#extraction-without-a-requested-page-count). |
-| `--max-prompt-bytes <n>` | The most one model request may hold, in UTF-8 bytes. See [Limiting request size](#limiting-request-size). |
+| `--max-prompt-bytes <n>` | The most one request to the chat model may hold, in UTF-8 bytes. See [Limiting request size](#limiting-request-size). |
 | `--max-concepts <n>` | Explicit per-source concept budget for extraction, from `1` to `20`. See [Concept budget](#concept-budget). |
 | `--rebuild-source <ids...>` | Extract the named sources again even when unchanged. Additive: every other pending change is still compiled. See [Rebuilding named sources](#rebuilding-named-sources). |
 | `--dry-run` | Print the next compile's plan as JSON, with no model call, no provider check and no project write. See [Planning with `--dry-run`](#planning-with---dry-run). |
@@ -109,7 +109,7 @@ Omitting the flag leaves the prompt, the schema and the project state exactly as
 llmwiki compile --max-prompt-bytes 400000
 ```
 
-`--max-prompt-bytes <n>` (SDK: `maxPromptBytes`) limits what one model request of the compile may hold: the system text, the messages and the tool definition, with line numbers and headings. It counts UTF-8 bytes, because services limit requests in bytes and one character of Chinese, Japanese or Korean takes about three. The JSON escaping and headers a provider adds are not counted, so leave some room. The model's answer is not part of it, and neither is text the `claude-agent` and `codex-agent` providers add themselves.
+`--max-prompt-bytes <n>` (SDK: `maxPromptBytes`) limits what one model request of the compile may hold: the system text, the messages and the tool definition, with line numbers and headings. It counts UTF-8 bytes, because services limit requests in bytes and one character of Chinese, Japanese or Korean takes about three. The JSON escaping and headers a provider adds are not counted, so leave some room. The model's answer is not part of it, and neither is text the `claude-agent` and `codex-agent` providers add themselves. The limit covers requests to the chat model. Embedding requests are not limited.
 
 When a request is too large, text is left out in a fixed order:
 
@@ -128,7 +128,7 @@ When a request is too large, text is left out in a fixed order:
 - The same files and options always leave out the same text.
 - Setting or changing the limit recompiles nothing by itself. A page written from part of a source stays that way, also when the limit is raised or removed. To write it again, name that source with `--rebuild-source`.
 
-It works together with `LLMWIKI_PROMPT_BUDGET_CHARS`, which limits only the source text of a page. It cannot be combined with `--dry-run` or `--report`, and a [batch compile](#batch-compile-on-an-indexed-project) refuses it.
+It works together with `LLMWIKI_PROMPT_BUDGET_CHARS`, which limits only the source text of a page. With both, each source of a page still keeps its frontmatter and about 500 characters after it, however small that budget is. It cannot be combined with `--dry-run` or `--report`, and a [batch compile](#batch-compile-on-an-indexed-project) refuses it.
 
 ## Rebuilding named sources
 

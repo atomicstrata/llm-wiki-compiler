@@ -2,7 +2,7 @@
  * @file Public host-driven compile and read-only query over the ordinary
  * compiler bodies and one operation-scoped model authority.
  */
-import { inHostContext } from "../utils/compile-progress.js";
+import { captureCompileOptions } from "../utils/compile-progress.js";
 import path from "node:path";
 import { generateAnswer } from "../commands/query.js";
 import { isQueryPageLimitWarning } from "../commands/query-page-limit.js";
@@ -73,7 +73,7 @@ function captureOperation(request: CompilerOperationRequest): CompilerOperationR
   switch (request.kind) {
     case "compile":
       if (Object.hasOwn(request, "review")) throw new CompilerOperationError("unsupported_option");
-      return inHostContext(request);
+      return captureCompileOptions(request);
     case "query":
       return captureQuery(request);
     default:
