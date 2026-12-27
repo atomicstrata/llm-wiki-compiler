@@ -2,15 +2,15 @@
  * Nodecode LLM provider implementation.
  *
  * Nodecode exposes an OpenAI-compatible chat completions API serving
- * `nodecode-cyber-v1` with memory-only zero data retention. The API does not
+ * `nodecode-cyber-v1`; Nodecode states that it keeps no prompts or responses. The API does not
  * expose an embeddings endpoint, so `embed()` and `embedBatch()` fail closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { NODECODE_BASE_URL } from "../utils/constants.js";
 
 /** Nodecode-backed LLM provider using the OpenAI-compatible chat endpoint. */
-export class NodecodeProvider extends OpenAIProvider {
+export class NodecodeProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: NODECODE_BASE_URL, apiKey });
   }

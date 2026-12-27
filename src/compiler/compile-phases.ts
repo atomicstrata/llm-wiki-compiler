@@ -15,6 +15,8 @@
  * review-mode compile, not a second pipeline written for another backend.
  */
 
+import { requirePagesFit } from "./prompt-fit.js";
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
 import type { CompileAccess, PendingSourceState } from "./compile-access.js";
 import {
@@ -218,7 +220,7 @@ const noLiveWrites: CommitLiveWrites = async () => ({ writtenPages: [], batchErr
 export async function generatePagesPhase(input: PageGenerationInput): Promise<PageGenerationResult> {
   const { access, extractions, schema, options, policy } = input;
   const concepts = mergeExtractions(extractions, input.frozenSlugs, input.reconciliationSlugs);
-  const linkTargets = await buildLinkTargets(access, concepts);
+  const linkTargets = await buildLinkTargets(access, concepts.filter((entry) => !entry.refresh));
   const merged = concepts.map((entry) => ({ ...entry, linkTargets }));
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
@@ -227,14 +229,21 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // could not undo. Any page may be staged under review or a policy; a plain compile stages only held ones.
   if (options.review || !isPolicyOff(policy)) await requireSourcesReadable(access, sourceStates);
   else await requireHeldSourcesReadable(access, sourceStates, concepts);
+  // For the same reason, a page that cannot fit a prompt limit is refused here and not when its turn comes.
+  requirePagesFit(merged.filter((entry) => !entry.refresh).map(({ slug, concept, sourceSlices }) => ({ slug, concept: concept.concept, sourceSlices })));
   // Collect per-outcome errors and candidate info AFTER every page settles, then
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and
   // before any live commit.
+  expectWork("writing-pages", merged.length);
   const outcomes: GeneratedOutcome[] = await runLimitedUntilFailure(
     pLimit(input.concurrency),
     merged,
-    async (entry) => ({ entry, result: await generateMergedPage(access, entry, schema, options, sourceStates, policy) }),
+    async (entry) => {
+      const result = await generateMergedPage(access, entry, schema, options, sourceStates, policy);
+      workDone("writing-pages");
+      return { entry, result };
+    },
   );
   const errors: string[] = [];
   const candidates: string[] = [];
@@ -246,7 +255,7 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
       review[result.candidate.mode].push(result.candidate.ref);
     }
   }
-  const pages = outcomes.map(({ entry }) => entry);
+  const pages = outcomes.filter(({ result }) => !result.unchanged).map(({ entry }) => entry);
   // Apply every live page as ONE journalled executor batch under the held lock,
   // then derive writtenPages from what ACTUALLY committed (skipped pages folded
   // into errors), so finalizeWiki never resolves/embeds an uncommitted page.

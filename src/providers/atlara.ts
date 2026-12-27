@@ -8,11 +8,11 @@
  * closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { ATLARA_BASE_URL } from "../utils/constants.js";
 
 /** Atlara-backed LLM provider using the OpenAI-compatible endpoint. */
-export class AtlaraProvider extends OpenAIProvider {
+export class AtlaraProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: ATLARA_BASE_URL, apiKey });
   }

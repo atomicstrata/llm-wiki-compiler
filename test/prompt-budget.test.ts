@@ -6,14 +6,18 @@
  * refactors can't accidentally drift.
  */
 
-import { describe, it, expect, afterEach } from "bun:test";
+import { describe, it, expect, afterEach, spyOn } from "bun:test";
 import {
   budgetAndNumberSource,
   buildBudgetedCombinedContent,
   resolvePromptBudgetChars,
   type SourceSlice,
+  budgetSlices,
+  sourceTextOf,
 } from "../src/compiler/prompt-budget.js";
 import { DEFAULT_PROMPT_BUDGET_CHARS } from "../src/utils/constants.js";
+import * as output from "../src/utils/output.js";
+import { withPromptLimit } from "../src/utils/prompt-limit.js";
 
 const ENV_KEY = "LLMWIKI_PROMPT_BUDGET_CHARS";
 
@@ -134,5 +138,30 @@ describe("buildBudgetedCombinedContent", () => {
 
   it("empty slice list yields empty content (no crash)", () => {
     expect(buildBudgetedCombinedContent("Concept", [])).toBe("");
+  });
+});
+
+describe("a budget smaller than what a prompt limit promises each source", () => {
+  const header = "---\ntitle: A\n---";
+  /** The slice of one source of `text` under a budget of 100 characters, and what was announced. */
+  async function budgeted(text: string) {
+    process.env.LLMWIKI_PROMPT_BUDGET_CHARS = "100";
+    const status = spyOn(output, "status").mockImplementation(() => {});
+    const { slices } = await withPromptLimit(100_000, async () => ({ slices: budgetSlices("Topic", [{ file: "a.md", content: text }]) }));
+    const announced = status.mock.calls.map(([, message]) => message);
+    status.mockRestore();
+    return { slice: slices[0]!, announced };
+  }
+
+  it("cuts between characters and counts all that is missing", async () => {
+    const { slice, announced } = await budgeted(`${header}\n\n${"x".repeat(497)}🚀 more text`);
+    expect(sourceTextOf(slice)).toBe(`${header}\n\n${"x".repeat(497)}`);
+    expect(slice.cutBytes).toBe(Buffer.byteLength("🚀 more text"));
+    expect(announced).toEqual([expect.stringContaining("truncating 1 of them to at most 515 chars.")]);
+  });
+
+  it("announces no cut when the source stays whole", async () => {
+    const text = `${header}\n${"x".repeat(150)}`;
+    expect(await budgeted(text)).toEqual({ slice: { file: "a.md", content: text }, announced: [] });
   });
 });

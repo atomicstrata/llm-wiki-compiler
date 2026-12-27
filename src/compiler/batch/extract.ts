@@ -28,6 +28,7 @@ import type { ExtractedConcept, SourceState, WikiState } from "../../utils/types
 import type { CompileAccess } from "../compile-access.js";
 import type { ExtractionResult } from "../deps.js";
 import { extractForSource, withoutAuthoredConcepts } from "../extraction-phase.js";
+import { reusableInRebuild } from "../extraction-snapshot.js";
 import { runLimitedUntilFailure } from "../limited-until-failure.js";
 import { BatchCompileError, contributionKey, keySeq, seqKey } from "./contracts.js";
 import { compiledDirectly, detectedOf, type ToExtractV1 } from "./closure.js";
@@ -51,6 +52,8 @@ export interface ExtractionRowV1 {
   readonly file: string;
   readonly concepts: ExtractedConcept[];
   readonly reused?: true;
+  /** Reused without the saved free text, which the saved copy loses too. */
+  readonly cleaned?: true;
   /** Succeeded, but every concept names an attested authored page (see `isFailedExtraction`). */
   readonly authoredOnly?: true;
   readonly previousConcepts?: string[];
@@ -66,8 +69,8 @@ export interface ExtractContext {
   readonly state: StateSnapshot;
   readonly access: CompileAccess;
   readonly concurrency: number;
-  /** Whether unchanged sources may reuse their committed extraction this run (the incumbent `reusableSourceFiles` gate). */
-  readonly reuseAllowed: boolean;
+  /** Whether this run removes or rebuilds pages, so only the saved extractions `reusableInRebuild` allows are used. */
+  readonly rebuildsPages: boolean;
 }
 
 /** A one-source state view for the incumbent extraction. */
@@ -75,12 +78,18 @@ function oneSource(state: StateSnapshot, file: string, entry: SourceState | unde
   return { version: state.meta.version, indexHash: state.meta.indexHash, sources: entry === undefined ? {} : { [file]: entry } };
 }
 
+/** Whether `file` may use its saved extraction (the incumbent `reusableSourceFiles` rule, review mode excluded). */
+async function mayReuse(context: ExtractContext, file: string, entry: SourceState | undefined): Promise<boolean> {
+  const detected = await detectedOf(context.run, file);
+  if (detected?.detected !== "unchanged" || detected.scoped !== "unchanged") return false;
+  return !context.rebuildsPages || reusableInRebuild(entry);
+}
+
 /** Extract one source through the incumbent body. */
 async function extractOne(context: ExtractContext, file: string): Promise<ExtractionResult> {
   const entry = await context.state.source(file);
-  const detected = await detectedOf(context.run, file);
-  const reusable = context.reuseAllowed && detected?.detected === "unchanged" && detected.scoped === "unchanged";
-  const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []) });
+  const reusable = await mayReuse(context, file, entry);
+  const result = await extractForSource(context.access, file, { state: oneSource(context.state, file, entry), eligible: new Set(reusable ? [file] : []), rebuildsPages: context.rebuildsPages });
   return withoutAttestedConcepts(context.run, result);
 }
 
@@ -118,7 +127,7 @@ async function listedSourceOf(run: BatchRun, file: string): Promise<HashedListed
 function extractionRow(result: ExtractionResult, listed: HashedListedSource, round: number): ExtractionRowV1 {
   return {
     file: result.sourceFile, concepts: result.concepts, hash: listed.hash, bytes: listed.bytes, round,
-    ...(result.reused ? { reused: true as const } : {}), ...(result.authoredOnly ? { authoredOnly: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
+    ...(result.reused ? { reused: true as const } : {}), ...(result.cleaned ? { cleaned: true as const } : {}), ...(result.authoredOnly ? { authoredOnly: true as const } : {}), ...(result.previousConcepts === undefined ? {} : { previousConcepts: result.previousConcepts }),
   };
 }
 

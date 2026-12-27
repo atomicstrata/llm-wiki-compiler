@@ -372,6 +372,11 @@ async function deleteEntriesFrom(
   }
 }
 
+/** Remove the files a listing read, each only while it is still exactly what was read; rejects at the first that is not. */
+export async function deleteCandidateEntries(root: string, entries: readonly CandidateFileEntry[]): Promise<void> {
+  return deleteEntriesFrom(diskCandidateCustodyReads(root), entries, {});
+}
+
 /** Remove only the exact pending object authorized by one custody receipt. */
 async function deleteCandidateWithCustodyFrom(
   reads: CandidateStoreWriteReads,

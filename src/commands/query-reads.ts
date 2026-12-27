@@ -27,7 +27,7 @@ import path from "path";
 import { collectAnswerCitationIndexFrom, type AnswerCitationSources } from "../citations/answer-index.js";
 import { classifyAnswerCitations } from "../citations/answer-report.js";
 import { loadProfileFrom, type EffectiveProfileSources } from "../profile/load.js";
-import { loadSelectedRefRecords, type RetrievalOptions, type SelectedPageRef } from "../search/retrieval.js";
+import { loadSelectedRefRecords, type SelectedPageRef } from "../search/retrieval.js";
 import { locationExistsSync } from "../storage/disk-locations.js";
 import { journalHealthWarningFrom } from "../trust/journal-health-warning.js";
 import type { JournalReadSources } from "../trust/journal-classify.js";
@@ -38,7 +38,12 @@ import { buildNamespaceDirs, loadPageRecordPairsByPageIdFrom, type LivePageReads
 import type { QueryResult } from "../utils/types.js";
 import { reportQueryAnswerCitations, reportQueryAnswerCitationsWith } from "./query-citation-report.js";
 import { maybeSaveQueryPage, maybeSaveQueryPageFrom, queryPublicationStepsOver, type QueryPublicationSources } from "./query-publication.js";
-import { selectRelevantPages, selectRelevantPagesFrom, type SelectedPages } from "./query-selection.js";
+import {
+  selectRelevantPages,
+  selectRelevantPagesFrom,
+  type QuerySelectionOptions,
+  type SelectedPages,
+} from "./query-selection.js";
 
 /** What one answered query asks publication: the publication options without the root. */
 type QueryPublicationRequest = Omit<Parameters<typeof maybeSaveQueryPage>[0], "root">;
@@ -48,7 +53,7 @@ export interface QueryAnswerReads {
   /** Whether `wiki/index.md` is there (following links). Asked first. */
   indexPresent(): Promise<boolean>;
   /** The page selection for the question, narrowed to `pageScope`. */
-  select(question: string, debug: boolean, pageScope: readonly string[] | undefined, options: RetrievalOptions): Promise<SelectedPages>;
+  select(question: string, debug: boolean, pageScope: readonly string[] | undefined, options: QuerySelectionOptions): Promise<SelectedPages>;
   /** The selected refs' live records, each with its qualified id; a ref that does not hydrate is dropped. */
   hydrate(refs: SelectedPageRef[]): Promise<PageRecordWithId[]>;
   /** The advisory answer-citation report for the canonical body; an unavailable snapshot omits the field. */

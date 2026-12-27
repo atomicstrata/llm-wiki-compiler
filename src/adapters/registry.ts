@@ -29,7 +29,7 @@ export async function detectAdapter(filePath: string): Promise<SessionAdapter | 
  *
  * After parsing, requires the session to contain at least one user or
  * assistant turn with non-empty content. Detection is intentionally
- * shape-based and lenient (file extension + first-line/JSON-shape match)
+ * shape-based and lenient (file extension + record/JSON-shape match)
  * to avoid false-negatives on slightly-malformed-but-intelligible
  * exports — but a "recognised-looking" file with zero valid turns is
  * almost always a corrupted or empty export and should fail loudly,
