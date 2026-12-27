@@ -2,6 +2,7 @@
  * @file Types for running a whole-store compiler operation with host-supplied
  * model callbacks. The host owns model routing and the callback lifecycle.
  */
+import type { OnCompileProgress } from "../utils/compile-progress.js";
 import type { LLMMessage, LLMTool } from "../utils/provider.js";
 
 /** Non-credential model identity used for provenance and reuse. */
@@ -66,7 +67,7 @@ export type CompilerOperationRequest = Readonly<{
   content?: CompilerOperationContent;
   signal?: AbortSignal;
 }> & (
-  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string }>
+  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string; maxPromptBytes?: number; sectionBytes?: number; rebuildSources?: readonly string[]; onProgress?: OnCompileProgress }>
   | Readonly<{
       kind: "query";
       question: string;

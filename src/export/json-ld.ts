@@ -9,14 +9,25 @@
  * [[wikilinks]] are expressed as schema:mentions relationships between nodes.
  */
 
-import type { ExportPage } from "./types.js";
+import { graphIdsFor, type GraphIds } from "./graph-ids.js";
+import { qualifiedPageId } from "../utils/page-id.js";
+import type { ExportPage, LinkPage } from "./types.js";
 
 /** Base URL used for page IRIs when no external URL is configured. */
 const LOCAL_BASE = "urn:llmwiki:";
 
-/** Build the IRI for a page slug. */
-function pageIri(slug: string): string {
-  return `${LOCAL_BASE}${slug}`;
+/**
+ * The node ids a page mentions. A link to a page that is not exported keeps its
+ * own text, unless that text is the id of a page the link does not lead to.
+ */
+function mentionedIds(page: ExportPage, ids: GraphIds): string[] {
+  const mentioned = page.links.map((link) => ids.resolve(link) ?? (ids.isNodeId(link) ? undefined : link));
+  return [...new Set(mentioned.filter((id) => id !== undefined))];
+}
+
+/** Build the IRI for a page's node id. */
+function pageIri(nodeId: string): string {
+  return `${LOCAL_BASE}${nodeId}`;
 }
 
 /**
@@ -27,9 +38,9 @@ function pageIri(slug: string): string {
  * value a linked-data consumer has to special-case, where an absent property is
  * simply an unstated one.
  */
-function pageToJsonLd(page: ExportPage): Record<string, unknown> {
+function pageToJsonLd(page: ExportPage, ids: GraphIds): Record<string, unknown> {
   const node: Record<string, unknown> = {
-    "@id": pageIri(page.slug),
+    "@id": pageIri(ids.idOf(page)),
     "@type": "Article",
     name: page.title,
     description: page.summary,
@@ -46,8 +57,9 @@ function pageToJsonLd(page: ExportPage): Record<string, unknown> {
     node["isBasedOn"] = page.sources;
   }
 
-  if (page.links.length > 0) {
-    node["mentions"] = page.links.map((slug) => ({ "@id": pageIri(slug) }));
+  const mentioned = mentionedIds(page, ids);
+  if (mentioned.length > 0) {
+    node["mentions"] = mentioned.map((target) => ({ "@id": pageIri(target) }));
   }
 
   return node;
@@ -56,12 +68,16 @@ function pageToJsonLd(page: ExportPage): Record<string, unknown> {
 /**
  * Build the JSON-LD graph document from a list of export pages.
  * @param pages - Sorted array of export pages.
+ * @param linkPages - Every page a link can name; see {@link graphIdsFor}.
  * @returns Pretty-printed JSON-LD string.
  */
-export function buildJsonLd(pages: ExportPage[]): string {
+export function buildJsonLd(pages: ExportPage[], linkPages: readonly LinkPage[] = pages): string {
+  const ids = graphIdsFor(pages, linkPages, ({ pageDirectory, slug }, needsDirectory) =>
+    needsDirectory ? qualifiedPageId(pageDirectory, slug) : slug,
+  );
   const doc = {
     "@context": "https://schema.org",
-    "@graph": pages.map(pageToJsonLd),
+    "@graph": pages.map((page) => pageToJsonLd(page, ids)),
   };
   return JSON.stringify(doc, null, 2);
 }

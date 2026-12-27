@@ -27,19 +27,21 @@
  * REMAINING FROZEN (`nf:<pos>`), the incumbent `persistFrozenSlugs`: a frozen
  * slug stays unless every final owner extracted successfully this run and
  * some extraction yielded it; a reconciliation slug stays unless its page was
- * written. The list REPLACES the frozen list at state-finalize.
+ * written, and so does a page that was to get new metadata only, because its
+ * source's saved extraction no longer shows the old. The list REPLACES the frozen list at state-finalize.
  */
 
 import { CONCEPTS_DIR } from "../../utils/constants.js";
 import { slugify } from "../../utils/markdown.js";
 import type { SourceState } from "../../utils/types.js";
-import { snapshotExtraction } from "../extraction-snapshot.js";
+import { snapshotExtraction, withSavedConcepts } from "../extraction-snapshot.js";
 import { localOrphanPassSteps, orphanPage } from "../orphan.js";
 import { contributionsPrefix, parseContributionKey, seqKey } from "./contracts.js";
 import type { ExtractionRowV1 } from "./extract.js";
 import type { NextSourceV1 } from "./freeze.js";
 import { isFailedExtraction } from "./extraction-outcome.js";
 import type { GeneratedPageV1 } from "./generate.js";
+import type { PlannedPageV1 } from "./generation-plan.js";
 import { PageWriteBatcher } from "./page-writes.js";
 import { pageDigest, parseInheritedKey } from "./inherit.js";
 import { readPageBounded } from "./pages.js";
@@ -77,10 +79,17 @@ async function nextEntry(run: BatchRun, state: StateSnapshot, extraction: Extrac
   return { ...entry, extraction: { ...snapshotExtraction("", extraction.concepts), sourceHash: extraction.hash } };
 }
 
-/** The next entries of every fresh extraction, after the cursor. */
+/** The next entry of a reused extraction that lost its saved text: the committed entry, holding what is left. */
+async function planCleanedEntry(run: BatchRun, state: StateSnapshot, extraction: ExtractionRowV1): Promise<void> {
+  const saved = await state.source(extraction.file);
+  if (saved) await run.put(`ns:${extraction.file}`, { kind: "set", entry: withSavedConcepts(saved, extraction.concepts) } satisfies NextSourceV1);
+}
+
+/** The next entries of every fresh extraction, and of every reused one that lost its saved text, after the cursor. */
 async function planEntries(run: BatchRun, state: StateSnapshot): Promise<void> {
   for await (const row of run.scan("x:", seqKey("x:", (run.meta.cursor.after as number) + 1))) {
     const extraction = row.v as ExtractionRowV1;
+    if (extraction.cleaned) await planCleanedEntry(run, state, extraction);
     if (extraction.reused || isFailedExtraction(extraction)) continue;
     await run.put(`ns:${extraction.file}`, { kind: "set", entry: await nextEntry(run, state, extraction) } satisfies NextSourceV1);
     run.counters.sourcesAdvanced += 1;
@@ -131,7 +140,17 @@ async function staysFrozen(run: BatchRun, state: StateSnapshot, slug: string): P
   return owners === 0 || !extracted;
 }
 
-/** The remaining frozen list: frozen slugs that stay, then reconciliation slugs not rewritten. */
+/** The pages that were to get new metadata and did not. */
+async function* unrefreshed(run: BatchRun): AsyncGenerator<string> {
+  for await (const row of run.scan("go:")) {
+    const { slug, refresh } = row.v as PlannedPageV1;
+    if (!refresh) continue;
+    const page = (await run.get(`gr:${slug}`)) as GeneratedPageV1 | undefined;
+    if (!page?.written && !page?.unchanged) yield slug;
+  }
+}
+
+/** The remaining frozen list: frozen slugs that stay, then reconciliation slugs not rewritten, then pages without their new metadata. */
 async function planFrozen(run: BatchRun, state: StateSnapshot): Promise<void> {
   let position = 0;
   const keep = async (slug: string): Promise<void> => {
@@ -141,6 +160,7 @@ async function planFrozen(run: BatchRun, state: StateSnapshot): Promise<void> {
   };
   for await (const row of run.scan("fzo:")) if (await staysFrozen(run, state, row.v as string)) await keep(row.v as string);
   for await (const row of run.scan("rso:")) if (!(await written(run, row.v as string))) await keep(row.v as string);
+  for await (const slug of unrefreshed(run)) await keep(slug);
 }
 
 /** The plan-state phase (no effect; one checkpoint). */

@@ -36,11 +36,12 @@ import type { BatchRunOptions } from "./batch/contracts.js";
 import { assertSupportedBatchOptions } from "./batch/options.js";
 import { diskProposalReads, localCompileAccess, type CompileAccess } from "./compile-access.js";
 import { prepareCompile, type CompilePreparation } from "./compile-phases.js";
-import { capped, finishPlan, journalVerdict, zeroDryRunCounts, type CompileDryRunPlanV1, type DryRunCountsV1 } from "./dry-run-plan.js";
+import { capped, finishPlan, journalVerdict, plannedSections, zeroDryRunCounts, type CompileDryRunPlanV1, type DryRunCountsV1, type DryRunSectionsV1, type SectionedSourceV1 } from "./dry-run-plan.js";
 import { planSegmentedDryRun } from "./batch/dry-run.js";
 import { withConceptBudget } from "./concept-policy.js";
 import { withRunNoPagesLimit, withRunSystemPolicy } from "./prompt-modifiers.js";
 import { checkedRebuildSources } from "./rebuild-sources.js";
+import { assertSectionOptions, sectionsOf, withSections } from "./source-sections.js";
 
 /** What a classic dry run touches. */
 const CLASSIC_ACCESS = "read-only: no lock, journal recovery, page, state, candidate or run-store write; every selected source is read and hashed";
@@ -79,27 +80,41 @@ function ownershipPagesOf(prep: CompilePreparation): Set<string> {
   return pages;
 }
 
+/** The requests that read the scheduled sources, split as the real compile splits them. Holds one source's text at a time. */
+async function sectionsPlan(access: CompileAccess, prep: CompilePreparation): Promise<DryRunSectionsV1> {
+  const sources: SectionedSourceV1[] = [];
+  for (const { file } of prep.buckets.toCompile) {
+    const requests = sectionsOf(await access.readSource(file)).length;
+    sources.push({ file, requests, reuseEligible: prep.reusableSources.has(file) });
+  }
+  return plannedSections(sources);
+}
+
 /** Plan the classic compile of `root` (see the file comment). */
 async function planClassicDryRun(root: string, options: CompileOptions, rebuildSources: readonly string[]): Promise<CompileDryRunPlanV1> {
   const classified = await readStateClassifiedFrom(diskLocalRecords(root));
   if (classified.status === "too-new") throw new StateTooNewError(classified.state.version as number);
   const warnings: string[] = [];
   if (classified.status === "corrupt") warnings.push("state.json is corrupt: the real compile backs it up and starts fresh, so every source is planned as new");
-  const prep = await prepareCompile(readOnlyAccess(root, classified.state), async () => classified.state, options);
+  const access = readOnlyAccess(root, classified.state);
+  const prep = await prepareCompile(access, async () => classified.state, options);
   const forced = new Set(rebuildSources);
   const detected = new Map(prep.detected.map((change) => [change.file, change.status]));
   return finishPlan({
     mode: "classic", access: CLASSIC_ACCESS, rebuildSources,
     selected: rebuildSources.map((file) => ({ file, detected: detected.get(file)! })),
+    ...(options.sectionBytes === undefined ? {} : { sections: await sectionsPlan(access, prep) }),
     counts: classicCounts(prep, forced), affected: capped(prep.affected), ownershipPages: capped(ownershipPagesOf(prep)),
     verdict: prep.buckets.toCompile.length === 0 && prep.buckets.deleted.length === 0 ? "nothing to compile" : "a compile would run this plan",
     warnings,
   }, await journalVerdict(root));
 }
 
-/** Refuse the batch-run options a dry run would otherwise silently ignore. */
+/** Refuse the options a dry run would otherwise silently ignore. */
 function assertPlanOptions(options: CompileOptions & BatchRunOptions): void {
   if (options.batchSize !== undefined || options.restart !== undefined) throw new Error("a dry run plans the next compile; batchSize and restart (--batch-size, --restart) apply only to a real batch run");
+  if (options.maxPromptBytes !== undefined) throw new Error("a dry run sends no request; maxPromptBytes (--max-prompt-bytes) applies only to a real compile");
+  assertSectionOptions(options);
 }
 
 /**
@@ -125,7 +140,7 @@ async function planDryRun(root: string, options: CompileOptions): Promise<Compil
   if (await compileStateSegmented(root)) assertSupportedBatchOptions(options);
   const checked = { ...options, rebuildSources };
   // The same run scopes the real compile establishes (compiler/index.ts), so the previewed modifier digest matches the run's.
-  return withRunSystemPolicy(options.systemPolicy, () => withRunNoPagesLimit(options.noPagesLimit, () => withConceptBudget(options.maxConceptsPerSource, async () => (await compileStateSegmented(root))
+  return withRunSystemPolicy(options.systemPolicy, () => withRunNoPagesLimit(options.noPagesLimit, () => withConceptBudget(options.maxConceptsPerSource, () => withSections(options.sectionBytes, async () => (await compileStateSegmented(root))
     ? planSegmentedDryRun(root, checked)
-    : planClassicDryRun(root, checked, rebuildSources))));
+    : planClassicDryRun(root, checked, rebuildSources)))));
 }

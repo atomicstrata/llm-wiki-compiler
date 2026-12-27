@@ -2,6 +2,7 @@
  * @file Public host-driven compile and read-only query over the ordinary
  * compiler bodies and one operation-scoped model authority.
  */
+import { captureCompileOptions } from "../utils/compile-progress.js";
 import path from "node:path";
 import { generateAnswer } from "../commands/query.js";
 import { isQueryPageLimitWarning } from "../commands/query-page-limit.js";
@@ -42,7 +43,9 @@ function validEmbeddingIdentity(embedding: CompilerOperationModels["embedding"],
 async function runCompile(scope: CompilerModelScope, root: string, request: CompileRequest): Promise<CompileResult> {
   const result = await compileAndReport(root, {
     embeddings: true, systemPolicy: request.systemPolicy, concurrency: request.concurrency,
-    compiledAt: request.compiledAt,
+    compiledAt: request.compiledAt, maxPromptBytes: request.maxPromptBytes, sectionBytes: request.sectionBytes,
+    onProgress: request.onProgress,
+    ...(request.rebuildSources === undefined ? {} : { rebuildSources: request.rebuildSources }),
   });
   scope.check();
   if (result.mode === "batch" || result.errors.length || result.candidates?.length
@@ -71,7 +74,7 @@ function captureOperation(request: CompilerOperationRequest): CompilerOperationR
   switch (request.kind) {
     case "compile":
       if (Object.hasOwn(request, "review")) throw new CompilerOperationError("unsupported_option");
-      return { ...request };
+      return captureCompileOptions(request);
     case "query":
       return captureQuery(request);
     default:

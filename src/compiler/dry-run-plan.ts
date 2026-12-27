@@ -74,6 +74,19 @@ export interface DryRunEstimatesV1 {
   readonly basis: readonly string[];
 }
 
+/** How many requests read the scheduled sources with `sectionBytes`, if every one is extracted anew. */
+export interface DryRunSectionsV1 {
+  /** One per section of each scheduled source; a source that is read whole counts once. */
+  readonly requests: number;
+  /** Of `requests`, those for reuse-eligible sources: not sent when the source's committed snapshot validates. */
+  readonly reuseEligibleRequests: number;
+  /** The sources read in more than one section, most requests first. */
+  readonly sources: { readonly total: number; readonly items: readonly SectionedSourceV1[]; readonly truncated: boolean };
+}
+
+/** One source that is read in sections. */
+export interface SectionedSourceV1 { readonly file: string; readonly requests: number; readonly reuseEligible: boolean }
+
 /** A dry-run's whole answer. */
 export interface CompileDryRunPlanV1 {
   readonly dryRun: true;
@@ -88,6 +101,8 @@ export interface CompileDryRunPlanV1 {
   readonly ownershipPages: DryRunListV1;
   /** The plan's figures and what they rest on (see {@link DryRunEstimatesV1}). */
   readonly estimates: DryRunEstimatesV1;
+  /** Only when the plan was asked for with `sectionBytes`. */
+  readonly sections?: DryRunSectionsV1;
   /** What the real compile would do first, or why it would refuse (an active batch run, a gate). */
   readonly verdict: string;
   /** What the request limits: a rebuild selection only ADDS work, it never narrows the compile. */
@@ -108,6 +123,16 @@ export function capped(values: Iterable<string>): DryRunListV1 {
   return { total: all.length, items: all.slice(0, DRY_RUN_LIST_CAP), truncated: all.length > DRY_RUN_LIST_CAP };
 }
 
+/** The plan's answer for `sources`: every scheduled source with the number of its sections. */
+export function plannedSections(sources: readonly SectionedSourceV1[]): DryRunSectionsV1 {
+  const requestsOf = (some: readonly SectionedSourceV1[]): number => some.reduce((sum, { requests }) => sum + requests, 0);
+  const long = sources.filter(({ requests }) => requests > 1).sort((a, b) => b.requests - a.requests || (a.file < b.file ? -1 : 1));
+  return {
+    requests: requestsOf(sources), reuseEligibleRequests: requestsOf(sources.filter(({ reuseEligible }) => reuseEligible)),
+    sources: { total: long.length, items: long.slice(0, DRY_RUN_LIST_CAP), truncated: long.length > DRY_RUN_LIST_CAP },
+  };
+}
+
 /** The expansions and tails no dry run can price. */
 const UNPRICED_FLAGS: readonly string[] = Object.freeze([
   "fresh extraction may name concepts that are not pages yet: each adds one page-generation call",
@@ -125,6 +150,9 @@ const ESTIMATE_BASIS: readonly string[] = Object.freeze([
   "extractionsScheduled is what this plan schedules, not an exact model-call count: a reuse-eligible source calls no model when its snapshot validates, a hard provider failure stops the queued extractions, and late closure rounds can add more",
   "pagesByCurrentOwnership is a pre-extraction estimate from current ownership: it may DECREASE (a re-extracted source can drop a concept, come back empty or fail, so its page is orphaned or frozen without a generation call; a review policy can hold a write) or INCREASE (each new concept adds a generation call)",
 ]);
+
+/** What `sections` rests on, said only in a plan that has it. */
+const SECTIONS_BASIS = "sections.requests assumes that every scheduled source is extracted anew and every answer can be used: a reuse-eligible source sends none when its snapshot validates, an unusable answer is asked for once more unless the endpoint reports it as an error, and that, retries and late closure rounds add requests";
 
 /** What the intent journal means for the plan (read-only health probe; never recovered). */
 export interface JournalVerdictV1 { readonly warnings: readonly string[]; readonly refusal: string | null; readonly pending: boolean }
@@ -148,7 +176,7 @@ export function finishPlan(plan: Omit<CompileDryRunPlanV1, "estimates" | "flags"
   return {
     dryRun: true, ...plan, scope: plan.rebuildSources.length > 0 ? ADDITIVE_SCOPE : ORDINARY_SCOPE,
     verdict: journalAdjusted(plan.verdict, journal), warnings: [...journal.warnings, ...plan.warnings],
-    estimates: { extractionsScheduled: plan.counts.toExtract, reuseEligible: plan.counts.reuseEligible, pagesByCurrentOwnership: plan.ownershipPages.total, basis: ESTIMATE_BASIS },
+    estimates: { extractionsScheduled: plan.counts.toExtract, reuseEligible: plan.counts.reuseEligible, pagesByCurrentOwnership: plan.ownershipPages.total, basis: plan.sections ? [...ESTIMATE_BASIS, SECTIONS_BASIS] : ESTIMATE_BASIS },
     flags: UNPRICED_FLAGS,
   };
 }

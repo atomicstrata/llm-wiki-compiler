@@ -61,7 +61,7 @@ describe("compile --dry-run (segmented)", () => {
     const plain = await dryRunWithoutModel(twin.plain, { rebuildSources: ["alpha.md"], ...EMBEDDINGS_OFF });
     const batch = await expectTreeUnchanged(twin.segmented, () => dryRunWithoutModel(twin.segmented, { rebuildSources: ["alpha.md"], ...EMBEDDINGS_OFF }), inReaders);
     expect(comparable(batch)).toEqual(comparable(plain));
-    expect(batch).toMatchObject({ mode: "batch", verdict: "a new batch run would run this plan", counts: { forced: 1, changed: 1, deleted: 1, affected: 1, reuseEligible: 0 } });
+    expect(batch).toMatchObject({ mode: "batch", verdict: "a new batch run would run this plan", counts: { forced: 1, changed: 1, deleted: 1, affected: 1, reuseEligible: 1 } });
   }, TWIN_CASE_TIMEOUT_MS);
 
   it("reports what the compile would do with an active run, and an embeddings refusal", async () => {

@@ -48,6 +48,9 @@ export interface XOkfSnapshot {
  */
 export type PageDirectory = "concepts" | "queries";
 
+/** The part of a page that decides which links reach it. */
+export type LinkPage = Pick<ExportPage, "slug" | "pageDirectory" | "aliases">;
+
 /** A fully-resolved wiki page ready for export serialisation. */
 export interface ExportPage {
   /** Human-readable page title (from frontmatter). */

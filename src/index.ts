@@ -34,7 +34,8 @@ export {
 } from "@atomicstrata/llmwiki-core";
 
 export { createWiki } from "./sdk/wiki.js";
-export { SDK_FEATURES } from "@atomicstrata/llmwiki-core";
+export { PromptLimitError, SDK_FEATURES } from "@atomicstrata/llmwiki-core";
+export type { CompileProgress, CompileStep, LeftOutOfPrompt, LeftOutPart, LimitedPrompt, OversizedPrompt } from "@atomicstrata/llmwiki-core";
 export { CompilerOperationError, runCompilerOperation } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export type {
   CompilerChatCall, CompilerChatPurpose, CompilerEmbeddingCall, CompilerModelIdentity,
@@ -67,7 +68,7 @@ export type { ContextPack } from "@atomicstrata/llmwiki-core";
 export type { EvalReport } from "@atomicstrata/llmwiki-core";
 export type { WikiStatus } from "@atomicstrata/llmwiki-core";
 export type { PageRecord } from "@atomicstrata/llmwiki-core";
-export type { SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "@atomicstrata/llmwiki-core";
+export type { RemoveSourceResult, SourceOriginal, SourceRecord, ListSourcesOptions, ListSourcesResult } from "@atomicstrata/llmwiki-core";
 export { AttestationRefusedError } from "@atomicstrata/llmwiki-core";
 export type { AttestPageSourcesInput, AttestPageSourcesResult, AttestedSourceRef, AttestationRefusal } from "@atomicstrata/llmwiki-core";
 // WriteStatus is part of IngestResult — re-exported so callers needn't deep-import utils/types.
@@ -244,4 +245,4 @@ export { openFederation } from "@atomicstrata/llmwiki-core";
 export type { FederationSessionV2, OpenFederationOptions, FederatedResultsV2, OverviewProposeRequestV2, QueuePageV2, QualityResultV2, GroupEntryV2, GroupResultV2 } from "@atomicstrata/llmwiki-core";
 export type { CustodyHandleV2, DetachedStepV2, DetachedStatusV2, GenerationRecordV2, BacklogPlanV2 } from "@atomicstrata/llmwiki-core";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "@atomicstrata/llmwiki-core";
-export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "@atomicstrata/llmwiki-core";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, DryRunSectionsV1, SectionedSourceV1, SelectedSourceV1 } from "@atomicstrata/llmwiki-core";
