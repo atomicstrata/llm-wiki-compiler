@@ -125,3 +125,29 @@ describe("viewer JSDOM harness — multi-line imports", () => {
     expect(registry["./viewer-multiline-import-check.js"].tempMultilineImportCheck()).toBe(true);
   });
 });
+
+// --- Waiting for navigation ---
+//
+// JSDOM follows a clicked link in two timer steps: the first changes the hash,
+// the second fires `hashchange`, which the viewer renders on. When the process
+// stalls past the settle delay, that delay's timer runs between the two steps.
+const STALL_MS = 60;
+
+/** Block the event loop, as a loaded machine does, so already-due timers run late. */
+function stall(): void {
+  const end = performance.now() + STALL_MS;
+  while (performance.now() < end) { /* hold the thread */ }
+}
+
+describe("viewer JSDOM harness — waiting for navigation", () => {
+  it("flush() waits for the viewer to render a clicked route even when the process stalls", async () => {
+    const { dom, flush } = await mountViewerDom(responder);
+    const link = dom.window.document.querySelector<HTMLElement>('a[data-route="health"]')!;
+    link.click();
+    const settled = flush();
+    stall();
+    await settled;
+    expect(dom.window.location.hash).toBe("#/health");
+    expect(link.getAttribute("aria-current")).toBe("page");
+  });
+});

@@ -26,10 +26,11 @@
  */
 
 import { LLMock } from "@copilotkit/aimock";
-import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
+import { mkdtemp, mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { tmpdir } from "os";
 import { afterEach } from "bun:test";
+import { removeDirectoryBounded } from "./bounded-wait.js";
 
 /** Handle returned from {@link startMockClaude}. */
 export interface MockClaudeHandle {
@@ -178,7 +179,8 @@ export function useAimockLifecycle(workspacePrefix: string): AimockLifecycle {
     }
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop();
-      if (dir) await rm(dir, { recursive: true, force: true });
+      // A subprocess that has just exited can still hold its directory for a moment on Windows.
+      if (dir) await removeDirectoryBounded(dir);
     }
   });
 

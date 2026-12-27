@@ -24,6 +24,7 @@ import { compileStateMetaOf, CompileStateError, FROZEN_ORDER_PREFIX, ORDINAL_LIM
 import { assertLegacyUnchanged, openCompileState } from "../../cstate/store.js";
 import type { SegmentRow } from "../../segments/contracts.js";
 import type { SourceState } from "../../utils/types.js";
+import { keepAttestations, retiredAuthoredEntry } from "../../utils/state.js";
 import { promptModifiersDigest } from "../prompt-modifiers.js";
 import { BatchCompileError } from "./contracts.js";
 import type { ExtractionRowV1 } from "./extract.js";
@@ -44,12 +45,16 @@ async function changeStored(run: BatchRun, file: string, old: SourceRowV1<Source
   const after = new Set(next.kind === "set" ? next.entry.concepts : []);
   for (const slug of before) if (!after.has(slug)) { await change(run, ownerKey(slug, old.o), undefined); deltas.owners -= 1; }
   for (const slug of after) if (!before.has(slug)) { await change(run, ownerKey(slug, old.o), file); deltas.owners += 1; }
-  if (next.kind === "remove") {
+  const retired = next.kind === "remove" ? retiredAuthoredEntry(old.v) : undefined;
+  if (retired) {
+    // Attestations outlive the source (see removeSourceFrom): keep its row, reduced to them.
+    await change(run, sourceKey(file), { o: old.o, v: retired });
+  } else if (next.kind === "remove") {
     await change(run, sourceKey(file), undefined);
     await change(run, orderKey(old.o), undefined);
     deltas.sources -= 1;
   } else {
-    await change(run, sourceKey(file), { o: old.o, v: next.entry });
+    await change(run, sourceKey(file), { o: old.o, v: keepAttestations(next.entry, old.v) });
   }
 }
 

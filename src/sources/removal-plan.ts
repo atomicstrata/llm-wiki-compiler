@@ -32,6 +32,7 @@
 
 import path from "path";
 import { findSharedConcepts } from "../compiler/deps.js";
+import type { OriginalsCount } from "./originals.js";
 import { slugify } from "../utils/markdown.js";
 import type { WikiState, ReviewCandidate } from "../utils/types.js";
 import { findWikilinks } from "../wiki/wikilinks.js";
@@ -159,6 +160,8 @@ export interface RemovalPlan {
    * CLI reports that file as already gone rather than claiming to delete it.
    */
   sourcePresent: boolean;
+  /** The original files kept for this source, which are removed with it, and any others beside them. */
+  originals?: OriginalsCount;
 }
 
 /**

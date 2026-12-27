@@ -42,6 +42,7 @@ import * as output from "../../utils/output.js";
 import type { CompileOptions, CompileResult } from "../../utils/types.js";
 import { reportSchemaStatus } from "../compile-report.js";
 import { resolveCompileConcurrency } from "../concurrency.js";
+import { withConceptBudget } from "../concept-policy.js";
 import { withRunSystemPolicy } from "../prompt-modifiers.js";
 import { BatchCompileError, DEFAULT_BATCH_SIZE, type BatchCompileSummaryV1, type BatchRunOptions } from "./contracts.js";
 import { assertBatchEmbeddingsOff, assertSupportedBatchOptions } from "./options.js";
@@ -105,14 +106,14 @@ function resultOf(context: BatchContext): BatchCompileResult {
 async function compileLocked(root: string, options: CompileOptions & BatchRunOptions): Promise<BatchCompileResult> {
   const recovery = await recoverJournalBeforeCompile(root);
   if (recovery.status === "unsafe") throw new JournalUnsafeError("pre-compile journal recovery unsafe");
-  return withRunSystemPolicy(options.systemPolicy, async () => {
+  return withRunSystemPolicy(options.systemPolicy, () => withConceptBudget(options.maxConceptsPerSource, async () => {
     const fixed = await preflightBatch(root, options);
-    const policy = await policyDigest(root, fixed.schema, fixed.reviewPolicy, options.systemPolicy);
+    const policy = await policyDigest(root, fixed.schema, fixed.reviewPolicy, options);
     const run = await selectRun({ root, reads: fixed.reads, policy, batchSize: options.batchSize ?? DEFAULT_BATCH_SIZE, restart: options.restart === true });
     const context: BatchContext = { ...fixed, run };
     await runPhases(context);
     return resultOf(context);
-  });
+  }));
 }
 
 /** The batch compile of the project at `root` (see the file comment). */

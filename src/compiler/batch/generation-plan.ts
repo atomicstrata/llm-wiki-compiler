@@ -12,7 +12,10 @@
  *   (not reused) extraction's previous and extracted slugs.
  * - GENERATION ORDER (`go:<n>` → `{slug, title}`): the incumbent merge's
  *   first-appearance order over the extractions and their concepts, skipping
- *   frozen and unaffected slugs; its title is the first contribution's.
+ *   frozen and unaffected slugs; its title is the first contribution's. An
+ *   unaffected page of a reused source that loses saved text (`rf:`) is planned
+ *   too, marked `refresh`: it gets a new summary and tags without a page call,
+ *   so it takes no part in the preflight and the link targets below.
  * - FAN-IN PREFLIGHT: EVERY planned page's contributors and its whole merged
  *   input (source texts, concept metadata, source names, slice headers) are
  *   counted from the contribution index; one above `MAX_PAGE_OWNERS` or
@@ -45,8 +48,8 @@ import { listedPageNames, scanPages } from "./page-scan.js";
 import { pageContentBounded } from "./pages.js";
 import type { BatchRun } from "./run-store.js";
 
-/** One planned page: its slug and the title it is linked by. */
-export interface PlannedPageV1 { readonly slug: string; readonly title: string }
+/** One planned page: its slug, the title it is linked by, and whether only its summary and tags are replaced. */
+export interface PlannedPageV1 { readonly slug: string; readonly title: string; readonly refresh?: true }
 
 /** Bytes a contribution's slice adds beyond its text and file name (header, numbering, separators), counted generously. */
 const SLICE_OVERHEAD_BYTES = 256;
@@ -69,26 +72,28 @@ async function recordWithdrawn(run: BatchRun): Promise<void> {
   }
 }
 
-/** The affected page slugs: reconciliation, then fresh extractions' previous and extracted slugs. */
+/** The affected page slugs: reconciliation, then fresh extractions' previous and extracted slugs. The slugs of a reused source that loses saved text are `rf:`. */
 async function affectedPages(run: BatchRun): Promise<void> {
   for await (const row of run.scan("rso:")) await run.put(`ap:${row.v as string}`, 1);
   for await (const row of run.scan("x:")) {
     const extraction = row.v as ExtractionRowV1;
+    if (extraction.cleaned) for (const concept of extraction.concepts) await run.put(`rf:${slugify(concept.concept)}`, 1);
     if (extraction.reused) continue;
     for (const slug of extraction.previousConcepts ?? []) await run.put(`ap:${slug}`, 1);
     for (const concept of extraction.concepts) await run.put(`ap:${slugify(concept.concept)}`, 1);
   }
 }
 
-/** The generation order: first appearance of each affected, unfrozen slug. */
+/** The generation order: first appearance of each unfrozen slug that is affected, or whose metadata is replaced. */
 async function generationOrder(run: BatchRun): Promise<number> {
   let next = 0;
   for await (const row of run.scan("x:")) {
     for (const concept of (row.v as ExtractionRowV1).concepts) {
       const slug = slugify(concept.concept);
-      if ((await run.get(`fz:${slug}`)) !== undefined || (await run.get(`ap:${slug}`)) === undefined || (await run.get(`gs:${slug}`)) !== undefined) continue;
+      const affected = (await run.get(`ap:${slug}`)) !== undefined;
+      if ((await run.get(`fz:${slug}`)) !== undefined || !(affected || (await run.get(`rf:${slug}`)) !== undefined) || (await run.get(`gs:${slug}`)) !== undefined) continue;
       await run.put(`gs:${slug}`, next);
-      await run.put(seqKey("go:", next++), { slug, title: concept.concept } satisfies PlannedPageV1);
+      await run.put(seqKey("go:", next++), { slug, title: concept.concept, ...(affected ? {} : { refresh: true as const }) } satisfies PlannedPageV1);
     }
   }
   return next;
@@ -97,7 +102,8 @@ async function generationOrder(run: BatchRun): Promise<number> {
 /** Refuse before any generation when any planned page merges more owners or source bytes than the caps. */
 async function fanInPreflight(run: BatchRun): Promise<void> {
   for await (const row of run.scan("go:")) {
-    const { slug } = row.v as PlannedPageV1;
+    const { slug, refresh } = row.v as PlannedPageV1;
+    if (refresh) continue;
     let owners = 0;
     let bytes = 0;
     for await (const contribution of run.scan(contributionsPrefix(slug))) {
@@ -162,7 +168,7 @@ async function selectTargets(run: BatchRun, streams: AsyncGenerator<PageRef>[]):
 async function linkTargets(run: BatchRun): Promise<string[]> {
   const byTitle = (a: PageRef, b: PageRef): number => a.title.localeCompare(b.title);
   const current = new ExternalSorter<PageRef>(run, "ltc:", byTitle);
-  for await (const row of run.scan("go:")) await current.add(row.v as PlannedPageV1);
+  for await (const row of run.scan("go:")) if (!(row.v as PlannedPageV1).refresh) await current.add(row.v as PlannedPageV1);
   const existing = new ExternalSorter<PageRef>(run, "lte:", byTitle);
   await existingTitles(run, existing);
   return selectTargets(run, [current.sorted(), existing.sorted()]);

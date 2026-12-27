@@ -246,7 +246,7 @@ The [`examples/basic/`](examples/basic/) directory includes a small pre-generate
 | `llmwiki ingest <url-or-file>` | Fetch a URL or copy a local file into `sources/`. |
 | `llmwiki ingest-session <path>` | Import exported Claude, Codex, or Cursor sessions into `sources/`. |
 | `llmwiki quickstart <source>` | Ingest, compile, and optionally open the viewer in one step. |
-| `llmwiki compile` | Incrementally extract concepts and generate wiki pages. |
+| `llmwiki compile [--dry-run] [--rebuild-source <ids...>] [--max-concepts <n>]` | Incrementally extract concepts and generate wiki pages. `--dry-run` prints the plan with no model call or write. |
 | `llmwiki rm <source> [--dry-run]` | Delete a source and the concept pages derived exclusively from it. |
 | `llmwiki refresh --stale [--dry-run]` | Recompile changed owners of stale pages and clean selected orphaned ownership. |
 | `llmwiki template list\|inspect\|init` | Discover and install validated declarative profile templates. |
@@ -378,9 +378,9 @@ Provider selection is environment-driven:
 | Nodecode | `LLMWIKI_PROVIDER=nodecode`, `NODECODE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Straitly (on main) | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Straitly | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 
-See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx).
+See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the provider notes before sending private sources.
 
 ## Quality and safety model
 
@@ -430,8 +430,8 @@ expected-scale record.
   restores the indexed stores.
 - On that layout, with its segmented compile state prepared, `llmwiki compile`
   runs as a bounded, resumable batch run. It needs `--no-embeddings` and does
-  not support `--review` or `--no-pages-limit`. There is no `--dry-run` or
-  `--rebuild-source`.
+  not support `--review` or `--no-pages-limit`. `--dry-run`, `--rebuild-source`
+  and `--max-concepts` work on it too.
 - Compiling still needs a model you configure, for example a local
   OpenAI-compatible server. None is bundled.
 
@@ -485,7 +485,7 @@ Use them independently or together. The [`@atomicmemory/llmwiki`](https://github
 
 Contributions are welcome. If llmwiki is missing something you need, open an issue or PR and describe the workflow you are trying to support - need-driven improvements are often the best ones. If you want to contribute more generally, roadmap items are a good place to start. For larger changes to core compile, review, import/export, or retrieval semantics, please start with an issue or design discussion so we can align on the contract first.
 
-For repository development, use the Bun version pinned in `package.json` (currently `1.4.2`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
+For repository development, use the Bun version pinned in `package.json` (currently `1.4.5`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
 
 Install dependencies and run the code-change checks from the repository root:
 

@@ -230,9 +230,14 @@
         "feature": "claim findings"
       },
       {
+        "prefix": "src/sources/store",
+        "allocation": "public-scaling-addition",
+        "feature": "kept originals: getSourceOriginal and its SourceOriginal result type (approved public allocation)"
+      },
+      {
         "prefix": "src/sources/attest",
-        "allocation": "internal-product-excluded",
-        "feature": "page source attestation"
+        "allocation": "public-scaling-addition",
+        "feature": "page source attestation: attestPageSources, its input/result types and AttestationRefusedError (approved public allocation)"
       },
       {
         "prefix": "src/sdk/core-types",
@@ -266,8 +271,8 @@
       },
       {
         "prefix": "src/commands/attest",
-        "allocation": "internal-product-excluded",
-        "feature": "page source attestation"
+        "allocation": "public-scaling-addition",
+        "feature": "attest CLI handler (approved public allocation)"
       },
       {
         "prefix": "src/commands/changes",
@@ -307,6 +312,34 @@
       "initWiki": {
         "allocation": "public-scaling-addition",
         "feature": "expected wiki scale at creation (Root ruling)"
+      },
+      "CompileDryRunPlanV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type, the compileDryRun result (approved public allocation)"
+      },
+      "DryRunCountsV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "DryRunEstimatesV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "DryRunListV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "SelectedSourceV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan type (approved public allocation)"
+      },
+      "checkedRebuildSources": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile --rebuild-source validation, exported on the compiler-cli entry (approved public allocation)"
+      },
+      "MAX_CONCEPT_BUDGET": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile --max-concepts upper bound, exported on the compiler-cli entry (approved public allocation)"
       }
     },
     "cli": {
@@ -315,6 +348,7 @@
         "src/cli/"
       ],
       "scalingAdditions": [
+        "attest",
         "catalog",
         "init",
         "project",
@@ -324,7 +358,6 @@
         "proof"
       ],
       "excluded": {
-        "attest": "internal-product-excluded",
         "changes": "internal-product-excluded",
         "chats": "internal-product-excluded",
         "claims": "internal-product-excluded",
@@ -347,7 +380,7 @@
       }
     },
     "shapePolicies": {
-      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog) were accepted by Root at the checkpoint-13 review within their stated scope. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the three members.",
+      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog; the PROPOSED additions compileDryRun and attestPageSources await the same Root review; getSourceOriginal was approved by the owner on 2026-12-25) were accepted by Root at the checkpoint-13 review within their stated scope. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the six members.",
       "libraryOutputTypes": [
         {
           "facade": "core",
@@ -356,11 +389,14 @@
             "module": "src/sdk/core-types.ts",
             "name": "WikiCore"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the three members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the six members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
-            "catalog"
+            "catalog",
+            "compileDryRun",
+            "attestPageSources",
+            "getSourceOriginal"
           ]
         },
         {
@@ -370,11 +406,14 @@
             "module": "src/sdk/types.ts",
             "name": "Wiki"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's three additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the three members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's six additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the six members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
-            "catalog"
+            "catalog",
+            "compileDryRun",
+            "attestPageSources",
+            "getSourceOriginal"
           ]
         }
       ]
@@ -450,7 +489,7 @@
     ]
   },
   "internalProducts": {
-    "note": "Features of the internal product line that this tree does not contain: knowledge-change history, claims, source attestation, the chat products and their CLI, MCP and viewer surfaces. None of these modules exists here and the core has no seam to them. The prefixes are kept so the gate proves it: a module under one of them that becomes reachable from a public entry fails the graph check, and one named in a shipped source map fails the artifact check. coreEmbedded stays empty; an entry added there is a pending ruling and fails the gate.",
+    "note": "Features of the internal product line that this tree does not contain: knowledge-change history, claims, the chat products and their CLI, MCP and viewer surfaces. None of these modules exists here and the core has no seam to them. The prefixes are kept so the gate proves it: a module under one of them that becomes reachable from a public entry fails the graph check, and one named in a shipped source map fails the artifact check. coreEmbedded stays empty; an entry added there is a pending ruling and fails the gate.",
     "prefixes": [
       "src/changes/",
       "src/chat-import/",
@@ -458,12 +497,10 @@
       "src/chat-viewer/",
       "src/chat-workspace/",
       "src/claims/",
-      "src/cli/attest-commands",
       "src/cli/changes-commands",
       "src/cli/chats-commands",
       "src/cli/claims-commands",
       "src/cli/internal-product-commands",
-      "src/commands/attest",
       "src/commands/changes",
       "src/commands/chats/",
       "src/commands/claims",
@@ -471,7 +508,6 @@
       "src/mcp/change-tools",
       "src/mcp/claim-tools",
       "src/sdk/internal-wiki",
-      "src/sources/attest",
       "src/viewer/knowledge-changes.ts"
     ],
     "coreEmbedded": {
@@ -504,6 +540,7 @@
           "p-limit": "^6.0.0",
           "pdf-parse": "^2.4.5",
           "sanitize-html": "^2.17.6",
+          "saxes": "^6.0.0",
           "turndown": "^7.2.0",
           "youtube-transcript": "^1.3.1",
           "zod": "^4.4.3"
@@ -528,6 +565,7 @@
           "p-limit": "^6.0.0",
           "pdf-parse": "^2.4.5",
           "sanitize-html": "^2.17.6",
+          "saxes": "^6.0.0",
           "turndown": "^7.2.0",
           "youtube-transcript": "^1.3.1",
           "zod": "^4.4.3"
@@ -543,7 +581,22 @@
         }
       }
     },
-    "approvedAdditions": []
+    "approvedAdditions": [
+      {
+        "package": "llm-wiki-compiler",
+        "field": "dependencies",
+        "name": "saxes",
+        "range": "^6.0.0",
+        "reason": "reads the XML inside local spreadsheets for ingest; already installed through jsdom, so it adds no new package to an install (approved by the owner)"
+      },
+      {
+        "package": "@atomicstrata/llmwiki-core",
+        "field": "dependencies",
+        "name": "saxes",
+        "range": "^6.0.0",
+        "reason": "reads the XML inside local spreadsheets for ingest; already installed through jsdom, so it adds no new package to an install (approved by the owner)"
+      }
+    ]
   },
   "artifact": {
     "note": "What a staged public tarball may contain beyond its built code. Approved package exports and bin maps are the public baseline's, read from baseline.json. The viewer port bundles exactly @atomicstrata/themes 0.3.0 (the exact devDependency pin) under dist/viewer/assets/atomicstrata-themes/ in place of the baseline's vendored fonts and themes; this bundle is approved for that exact version only, and any other version or later non-MIT/OFL asset is not covered. The package's code and styles are MIT and its font files are SIL OFL 1.1; the viewer's existing D3 is separately ISC and sits outside the theme prefix.",
@@ -576,14 +629,6 @@
   "deferredFromSource": {
     "note": "Features the internal branch's public composition carries that this candidate deliberately does not (Root ruling, checkpoint 8). They are recorded debt, not parity: this candidate does not claim the full source roadmap.",
     "items": [
-      {
-        "feature": "compile --dry-run / compileDryRun",
-        "reason": "built on the source branch's classic-compile contract (completed-empty extraction, rebuild selection); this tree keeps the public baseline's compile contract"
-      },
-      {
-        "feature": "compile --rebuild-source / rebuildSources",
-        "reason": "same: it changes the classic compile's change detection and run identity"
-      },
       {
         "feature": "batch compile under --no-pages-limit",
         "reason": "the public baseline's concept withdrawal is not implemented for a batch run; the batch driver refuses the option before any effect"

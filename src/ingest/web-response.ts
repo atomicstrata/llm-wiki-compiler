@@ -17,6 +17,7 @@
  * logging in are unaffected; it makes no claim about why the prompt was served.
  */
 
+import { decodeHtmlText } from "./html-charset.js";
 import { hasPdfSignature } from "./pdf.js";
 
 /** The extractor a fetched body is routed to. */
@@ -101,20 +102,19 @@ export function classifyWebBody(bytes: Uint8Array, mediaType: string | null, url
 }
 
 /**
- * Decode an HTML body as UTF-8 with replacement (invalid sequences become
- * U+FFFD, a leading BOM is removed; this is not fatal UTF-8 validation), then
- * apply a heuristic sniff that refuses bodies that look binary despite a
- * textual label.
+ * Decode an HTML body ({@link decodeHtmlText}), then apply a heuristic sniff
+ * that refuses bodies that look binary despite a textual label.
  *
+ * @param contentTypeHeader - The response's Content-Type header, parameters included.
  * @throws When the decoded sample contains NUL characters or many replacement characters.
  */
-export function decodeHtmlBody(bytes: Uint8Array, mediaType: string | null, url: string): string {
-  const text = new TextDecoder("utf-8").decode(bytes);
+export function decodeHtmlBody(bytes: Uint8Array, contentTypeHeader: string | null, url: string): string {
+  const text = decodeHtmlText(bytes, contentTypeHeader);
   const sample = text.slice(0, BINARY_SNIFF_CHARS);
   const replacementChars = sample.split("�").length - 1;
   if (sample.includes("\u0000") || replacementChars / Math.max(sample.length, 1) > MAX_REPLACEMENT_CHAR_RATIO) {
     throw new Error(
-      `Binary response from ${url} labelled ${mediaType ?? "without a content type"}: ` +
+      `Binary response from ${url} labelled ${mediaTypeOf(contentTypeHeader) ?? "without a content type"}: ` +
         "the body is not readable text, so it was not converted.",
     );
   }

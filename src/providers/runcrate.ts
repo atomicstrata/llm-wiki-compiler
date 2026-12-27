@@ -6,11 +6,11 @@
  * model is verified for llmwiki, so `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { RUNCRATE_BASE_URL } from "../utils/constants.js";
 
 /** Runcrate-backed LLM provider using the OpenAI-compatible endpoint. */
-export class RuncrateProvider extends OpenAIProvider {
+export class RuncrateProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: RUNCRATE_BASE_URL, apiKey });
   }

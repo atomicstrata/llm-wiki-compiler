@@ -83,7 +83,7 @@ export function contentDispositionFor(member: string): string {
   return `inline; filename="${ascii}"; filename*=UTF-8''${percentEncodeUtf8(member)}`;
 }
 /** The PDF response's own CSP: nothing may load inside it, only the same-origin viewer may frame it. */
-const PDF_RESPONSE_CSP = "default-src 'none'; frame-ancestors 'self'";
+export const PDF_RESPONSE_CSP = "default-src 'none'; frame-ancestors 'self'";
 
 /** A pdfRef as a verified stage row carries it. */
 type StagePdfRef = { artifactType: string; slug: string; sha256: string; member: string };

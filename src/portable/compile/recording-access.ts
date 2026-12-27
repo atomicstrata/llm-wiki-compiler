@@ -301,4 +301,9 @@ export class RecordingCompileAccess implements CompileAccess {
 
   /** A review-mode compile writes no live page, so there is never anything to discard. */
   async discardCandidatesForSlug(): Promise<void> {}
+
+  /** The prototype compile keeps no proposal queue, so no edit is ever unresolved. */
+  async hasUnresolvedEdit(): Promise<boolean> {
+    return false;
+  }
 }

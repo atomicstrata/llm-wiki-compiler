@@ -10,17 +10,20 @@
  * results feed the page-generation phase in the orchestration spine.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
 import {
-  CONCEPT_EXTRACTION_TOOL,
-  buildExtractionPrompt,
   parseConceptExtraction,
   parseConcepts,
 } from "./prompts.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
-import { parseReExtraction, reExtractionTool } from "./re-extraction.js";
+import { parseReExtraction } from "./re-extraction.js";
+import { fitSourceRequest, oversizedSources, requiredSourceBytes } from "./prompt-fit.js";
+import { readInSections } from "./section-reading.js";
+import { sectionsOf } from "./source-sections.js";
+import { enforceConceptBudget } from "./concept-policy.js";
 import {
   findLateAffectedSources,
   type ExtractionResult,
@@ -28,8 +31,13 @@ import {
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { SOURCES_DIR } from "../utils/constants.js";
+import { expectWork, workDone } from "../utils/compile-progress.js";
+import { promptLimit, PromptLimitError } from "../utils/prompt-limit.js";
 import pLimit from "p-limit";
-import { reusableExtraction } from "./extraction-snapshot.js";
+import { attestedSlugs } from "../freshness/authored.js";
+import { slugify } from "../utils/markdown.js";
+import { rebuildsPages, reusableExtraction, withoutSavedText } from "./extraction-snapshot.js";
+import { withoutSummaries } from "./indexgen.js";
 import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import type {
   ExtractedConcept,
@@ -54,7 +62,53 @@ async function extractSourcesLimited(
   limit: ReturnType<typeof pLimit>,
   reuse: ExtractionReuse,
 ): Promise<ExtractionResult[]> {
-  return runLimitedUntilFailure(limit, files, (file) => extractForSource(access, file, reuse));
+  await requireSourcesFit(access, files, reuse);
+  expectWork("reading-sources", files.length);
+  return runLimitedUntilFailure(limit, files, async (file) => {
+    const result = await extractForSource(access, file, reuse);
+    workDone("reading-sources");
+    return result;
+  });
+}
+
+/**
+ * With a prompt limit, refuse a batch before its first model call when the
+ * request that reads one of its sources cannot fit, naming every such source.
+ * Text is never cut there, whether a source is read whole or in sections: it
+ * would be missing from the wiki without a trace.
+ */
+async function requireSourcesFit(access: CompileAccess, files: readonly string[], reuse: ExtractionReuse): Promise<void> {
+  const limit = promptLimit();
+  if (limit === undefined) return;
+  const index = await knownPages(access, reuse);
+  const sources: { name: string; bytes: number }[] = [];
+  for (const name of files) {
+    const content = await access.readSource(name);
+    if (savedExtraction(reuse, name, content)) continue;
+    const previous = reassessedSlugs(reuse.state.sources[name]?.concepts ?? []);
+    sources.push({ name, bytes: largestRequest(content, index, previous) });
+  }
+  const oversized = oversizedSources(sources);
+  if (oversized.length > 0) throw new PromptLimitError(limit, oversized);
+}
+
+/** The bytes the largest request that reads `content` needs at least; there is one request per section. */
+function largestRequest(content: string, index: string, previous: readonly string[]): number {
+  const sections = sectionsOf(content);
+  if (sections.length === 1) return requiredSourceBytes(content, index, previous);
+  return Math.max(...sections.map(({ start, end }, position) =>
+    requiredSourceBytes(content.slice(start, end), index, previous, { number: position + 1, count: sections.length, found: [] })));
+}
+
+/** The wiki index as extraction may see it: without summaries in a run that removes or rebuilds pages. */
+async function knownPages(access: CompileAccess, reuse: ExtractionReuse): Promise<string> {
+  const index = await access.readExtractionIndex();
+  return reuse.rebuildsPages ? withoutSummaries(index) : index;
+}
+
+/** The saved extraction this run may use for a source instead of reading it again. */
+function savedExtraction(reuse: ExtractionReuse, sourceFile: string, sourceContent: string): ExtractedConcept[] | undefined {
+  return reuse.eligible.has(sourceFile) ? reusableExtraction(reuse.state.sources[sourceFile], sourceContent) : undefined;
 }
 
 /**
@@ -73,6 +127,8 @@ export interface ChangeSets {
 interface ExtractionReuse {
   state: WikiState;
   eligible: ReadonlySet<string>;
+  /** Whether this run removes or rebuilds pages, so no text learned from a removed source may be carried on. */
+  rebuildsPages: boolean;
 }
 
 /**
@@ -91,7 +147,7 @@ export async function runExtractionPhases(
   reusableSources: ReadonlySet<string> = new Set(),
 ): Promise<ExtractionResult[]> {
   const limit = pLimit(concurrency);
-  const reuse = { state, eligible: reusableSources };
+  const reuse = { state, eligible: reusableSources, rebuildsPages: rebuildsPages(state, changeSets.detected) };
   const extractions = await extractSourcesLimited(access, toCompile.map((c) => c.file), limit, reuse);
 
   while (true) {
@@ -107,7 +163,23 @@ export async function runExtractionPhases(
     extractions.push(...batch);
   }
 
-  return extractions;
+  const authored = new Set(attestedSlugs(state));
+  return authored.size === 0 ? extractions : extractions.map((result) => withoutAuthoredConcepts(result, authored));
+}
+
+/**
+ * Drop concepts whose slug names an attested authored page. The compiler did not
+ * write that page, so it must never generate, overwrite or take ownership of it;
+ * the rest of the source is compiled as usual. Shared by the classic and the batch
+ * extraction, which differ only in how they know the attested slugs.
+ */
+export function withoutAuthoredConcepts(result: ExtractionResult, authored: ReadonlySet<string>): ExtractionResult {
+  const kept = result.concepts.filter((concept) => !authored.has(slugify(concept.concept)));
+  if (kept.length === result.concepts.length) return result;
+  output.status("!", output.warn(
+    `${result.sourceFile}: skipped concept(s) named like an attested authored page; the authored page is left unchanged.`,
+  ));
+  return { ...result, concepts: kept, ...(kept.length === 0 ? { authoredOnly: true as const } : {}) };
 }
 
 /**
@@ -123,19 +195,21 @@ export async function extractForSource(
   // later read of the source goes back through the access seam by file name.
   const sourcePath = path.join(SOURCES_DIR, sourceFile);
   const sourceContent = await access.readSource(sourceFile);
-  const cached = reuse.eligible.has(sourceFile)
-    ? reusableExtraction(reuse.state.sources[sourceFile], sourceContent) : undefined;
+  const cached = savedExtraction(reuse, sourceFile, sourceContent);
   if (cached) {
     output.status("~", output.dim(`Reusing extraction: ${sourceFile}`));
-    return { sourceFile, sourcePath, sourceContent, concepts: cached, reused: true };
+    const concepts = reuse.rebuildsPages ? withoutSavedText(cached, sourceContent) : cached;
+    // Nothing left to lose means an earlier run already cleaned the source's pages and committed that.
+    const cleaned = !isDeepStrictEqual(concepts, cached);
+    return { sourceFile, sourcePath, sourceContent, concepts, reused: true, ...(cleaned ? { cleaned } : {}) };
   }
   output.status("*", output.info(`Extracting: ${sourceFile}`));
   const lines = sourceContent.split("\n").length;
   const chars = sourceContent.length;
   verbose(`source ${sourceFile}: ${lines} lines, ${chars} chars`);
-  const existingIndex = await access.readExtractionIndex();
+  const existingIndex = await knownPages(access, reuse);
   const previousConcepts = reuse.state.sources[sourceFile]?.concepts ?? [];
-  const concepts = await extractConcepts(sourceContent, existingIndex, previousConcepts);
+  const concepts = await extractConcepts(sourceFile, sourceContent, existingIndex, previousConcepts);
 
   if (concepts && concepts.length > 0) {
     const names = concepts.map((c) => c.concept).join(", ");
@@ -146,27 +220,37 @@ export async function extractForSource(
     previousConcepts };
 }
 
+/** The previous slugs the model is asked to decide on: none when the run set no page limit. */
+function reassessedSlugs(prior: readonly string[]): readonly string[] {
+  return noPagesLimitEnabled() ? [] : prior;
+}
+
 /**
  * Call Claude to extract concepts from a source document.
+ * @param sourceFile - The source's name, for the report of what a prompt limit left out.
  * @param sourceContent - Full source document text.
  * @param existingIndex - Current wiki index for deduplication.
  * @param prior - Slugs previously assigned to this source.
  * @returns Parsed array of extracted concepts.
  */
 async function extractConcepts(
+  sourceFile: string,
   sourceContent: string,
   existingIndex: string,
   prior: readonly string[],
 ): Promise<ExtractedConcept[] | undefined> {
-  const previous = noPagesLimitEnabled() ? [] : prior;
-  const system = buildExtractionPrompt(sourceContent, existingIndex, previous);
-  const rawOutput = await callClaude({
-    purpose: "compile.extract-concepts",
-    system,
-    messages: [{ role: "user", content: "Extract the key concepts from this source." }],
-    tools: [previous.length ? reExtractionTool : CONCEPT_EXTRACTION_TOOL],
-  });
+  const previous = reassessedSlugs(prior);
+  const sections = sectionsOf(sourceContent);
+  if (sections.length > 1) return readInSections({ name: sourceFile, text: sourceContent, sections, index: existingIndex, previous });
+  const rawOutput = await callClaude(fitSourceRequest(sourceFile, sourceContent, existingIndex, previous));
 
+  const concepts = parseExtractionAnswer(rawOutput, previous);
+  // An explicit concept budget is enforced before generation; an unusable answer has no concepts to count.
+  return concepts && enforceConceptBudget(concepts);
+}
+
+/** Classify the model's answer under the run's extraction mode. */
+function parseExtractionAnswer(rawOutput: string, previous: readonly string[]): ExtractedConcept[] | undefined {
   if (noPagesLimitEnabled()) return parseConceptExtraction(rawOutput);
   if (previous.length) return parseReExtraction(rawOutput, previous);
   const concepts = parseConcepts(rawOutput);

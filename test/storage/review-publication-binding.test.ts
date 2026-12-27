@@ -32,10 +32,10 @@ import type { PlannedReviewApproval } from "../../src/commands/review-batch-plan
 import {
   checkCandidatePublication, checkCandidatePublicationWith, genericPublicationRefusalWith, publicationCheckReadsOver, type PublicationCheckReads,
 } from "../../src/commands/review-publication.js";
-import { targetUnchangedSincePropose, targetUnchangedSinceProposeFrom } from "../../src/commands/review-target-precondition.js";
+import { targetUnchangedSincePropose, targetUnchangedSinceProposeFrom } from "../../src/review/target-precondition.js";
 import { sha256Text } from "../../src/connectors/hash.js";
 import * as profileBlock from "../../src/profile/block.js";
-import * as diskLocalReads from "../../src/storage/disk-local-reads.js";
+import * as hardenedReads from "../../src/review/hardened-page-reads.js";
 import { parseFrontmatter } from "../../src/utils/markdown.js";
 import type { LoadedProfile } from "../../src/profile/types.js";
 import * as output from "../../src/utils/output.js";
@@ -161,11 +161,11 @@ describe("the bound compositions and the root forms", () => {
     ]);
   });
 
-  it("B3 the root destination precondition reads the routed page through the incumbent disk reads for the root", async () => {
+  it("B3 the root destination precondition reads the routed page through the hardened reader for the root", async () => {
     const readText = vi.fn(async () => "page");
-    const disk = vi.spyOn(diskLocalReads, "diskLocalReads").mockReturnValue({ readText } as never);
+    const hardened = vi.spyOn(hardenedReads, "hardenedPageReads").mockReturnValue({ readText } as never);
     expect(await targetUnchangedSincePropose("/project", candidate({ expectedTargetHash: sha256Text("page") }))).toBe(true);
     expect(await targetUnchangedSincePropose("/project", candidate({ expectedTargetHash: sha256Text("edited") }))).toBe(false);
-    expect([disk.mock.calls, readText.mock.calls]).toEqual([[["/project"], ["/project"]], [[path.join("wiki", "concepts", "deployment.md")], [path.join("wiki", "concepts", "deployment.md")]]]);
+    expect([hardened.mock.calls, readText.mock.calls]).toEqual([[["/project"], ["/project"]], [[path.join("wiki", "concepts", "deployment.md")], [path.join("wiki", "concepts", "deployment.md")]]]);
   });
 });

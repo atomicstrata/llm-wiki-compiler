@@ -45,6 +45,8 @@ const COMMANDS: LazyCommand[] = [
     () => import("./cli/review-commands.js").then((m) => m.registerReviewCommands)],
   ["state", "Back up and reset .llmwiki/state.json (recovery for a state written by a newer llmwiki version).",
     () => import("./cli/state-commands.js").then((m) => m.registerStateCommands)],
+  ["attest [options] <page>", "Attest that an authored concept page was written from exact source versions (no LLM)",
+    () => import("./cli/attest-command.js").then((m) => m.registerAttestCommand)],
   ["recover", "Recover an incomplete compile (revert a crashed compile's journal) without a full recompile.",
     () => import("./cli/recover-command.js").then((m) => m.registerRecoverCommand)],
   ["rules", "Extract, review, and export machine-actionable RuleCandidate records for a downstream rule importer",

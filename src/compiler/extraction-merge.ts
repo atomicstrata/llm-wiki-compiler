@@ -10,9 +10,12 @@
 
 import { slugify } from "../utils/markdown.js";
 import { verbose } from "../utils/output.js";
+import { noteLeftOut } from "../utils/prompt-limit.js";
 import {
-  buildBudgetedCombinedContent,
+  budgetSlices,
+  formatSlices,
   resolvePromptBudgetChars,
+  sourceSlice,
   type SourceSlice,
 } from "./prompt-budget.js";
 import type { ExtractionResult } from "./deps.js";
@@ -32,6 +35,11 @@ function affectedPageSlugs(extractions: ExtractionResult[], rebuild: ReadonlySet
     for (const concept of result.concepts) affected.add(slugify(concept.concept));
   }
   return affected;
+}
+
+/** The pages of sources that lose saved text in this run: those no other work writes again still need new metadata. */
+function ownedByCleaned(extractions: ExtractionResult[]): Set<string> {
+  return new Set(extractions.filter((result) => result.cleaned).flatMap((result) => result.concepts.map((concept) => slugify(concept.concept))));
 }
 
 /** Add one extracted concept to the slug-indexed merge accumulators. */
@@ -58,40 +66,32 @@ function mergeConcept(
     bySlug.set(slug, entry);
     slicesBySlug.set(slug, []);
   }
-  slicesBySlug.get(slug)!.push({
-    file: result.sourceFile,
-    content: result.sourceContent,
-  });
+  // The old page may repeat the text this contributor loses.
+  if (result.cleaned) bySlug.get(slug)!.rebuild = true;
+  slicesBySlug.get(slug)!.push(sourceSlice(result.sourceFile, result.sourceContent, concept.spans));
 }
 
 /**
- * Reconcile metadata from a later-extracted concept into an existing merged entry.
- * Called when multiple sources contribute the same slug — produces the most
- * pessimistic aggregate view of confidence, provenance, and contradictions.
+ * What two statements about one concept come to, whoever made them.
  *
  * Rules:
+ * - summary: the first that is not empty
  * - confidence: min (most pessimistic value wins)
- * - provenanceState: always 'merged' once two sources are involved
  * - contradictedBy: union by slug (deduplicating on slug identity)
  *
  * `inferredParagraphs` is no longer reconciled — it is derived from the
  * rendered page body at lint time, not from extraction metadata.
  */
-export function reconcileConceptMetadata(
-  existing: ExtractedConcept,
-  incoming: ExtractedConcept,
-): ExtractedConcept {
-  const reconciled = { ...existing };
+export function combineStatements(existing: ExtractedConcept, incoming: ExtractedConcept): ExtractedConcept {
+  // A contributor without a summary of its own (its saved text was left out) leaves it to the next one.
+  const combined = { ...existing, summary: existing.summary || incoming.summary };
 
-  // Minimum confidence — the weaker source's score governs the whole page.
+  // Minimum confidence — the weaker statement's score governs the whole page.
   if (typeof incoming.confidence === "number") {
-    reconciled.confidence = typeof existing.confidence === "number"
+    combined.confidence = typeof existing.confidence === "number"
       ? Math.min(existing.confidence, incoming.confidence)
       : incoming.confidence;
   }
-
-  // Merged state is the canonical answer when multiple sources contribute.
-  reconciled.provenanceState = "merged";
 
   // Union contradictedBy entries, deduplicating by slug.
   const refs = [...(existing.contradictedBy ?? [])];
@@ -102,9 +102,39 @@ export function reconcileConceptMetadata(
       seenSlugs.add(ref.slug);
     }
   }
-  reconciled.contradictedBy = refs.length > 0 ? refs : undefined;
+  combined.contradictedBy = refs.length > 0 ? refs : undefined;
 
-  return reconciled;
+  return combined;
+}
+
+/**
+ * Reconcile metadata from a later-extracted concept into an existing merged entry.
+ * Called when multiple sources contribute the same slug: {@link combineStatements},
+ * and `merged` is the canonical provenance state once two sources are involved.
+ */
+export function reconcileConceptMetadata(
+  existing: ExtractedConcept,
+  incoming: ExtractedConcept,
+): ExtractedConcept {
+  return { ...combineStatements(existing, incoming), provenanceState: "merged" };
+}
+
+/** Give every page that will be generated the text of its sources, within the prompt budget. */
+function addCombinedContent(bySlug: ReadonlyMap<string, MergedConcept>, slicesBySlug: ReadonlyMap<string, SourceSlice[]>): void {
+  const budget = resolvePromptBudgetChars();
+  for (const merged of bySlug.values()) {
+    if (merged.refresh) continue;
+    const slices = slicesBySlug.get(merged.slug) ?? [];
+    merged.sourceSlices = budgetSlices(merged.concept.concept, slices);
+    merged.combinedContent = formatSlices(merged.sourceSlices);
+    for (const { file, cutBytes = 0 } of merged.sourceSlices) {
+      noteLeftOut({ prompt: "page", name: merged.slug, part: "source-text", from: file, bytes: cutBytes });
+    }
+    verbose(
+      `concept ${merged.slug}: ${slices.length} source(s), ` +
+      `${merged.combinedContent.length} chars combined (budget ${budget})`,
+    );
+  }
 }
 
 /**
@@ -122,7 +152,8 @@ export function reconcileConceptMetadata(
  * concatenation. Slugs in `rebuildSlugs` carry a clean-rebuild marker so page
  * rendering does not feed stale content from removed sources back to the LLM.
  * Reused contributors participate only in affected concepts, without widening
- * the page set to their unrelated assignments.
+ * the page set to their unrelated assignments, unless they lose saved text in
+ * this run: then their other pages are listed too, marked `refresh`.
  */
 export function mergeExtractions(
   extractions: ExtractionResult[],
@@ -132,29 +163,20 @@ export function mergeExtractions(
   const bySlug = new Map<string, MergedConcept>();
   const slicesBySlug = new Map<string, SourceSlice[]>();
   const affected = affectedPageSlugs(extractions, rebuildSlugs);
+  const cleaned = ownedByCleaned(extractions);
 
   for (const result of extractions) {
     if (result.concepts.length === 0) continue;
 
     for (const concept of result.concepts) {
       const slug = slugify(concept.concept);
-      if (frozenSlugs.has(slug) || !affected.has(slug)) continue;
+      if (frozenSlugs.has(slug) || !(affected.has(slug) || cleaned.has(slug))) continue;
       mergeConcept(result, concept, bySlug, slicesBySlug, rebuildSlugs);
+      const merged = bySlug.get(slug)!;
+      if (!affected.has(slug)) merged.refresh = [...merged.refresh ?? [], ...concept.tags ?? []];
     }
   }
 
-  const budget = resolvePromptBudgetChars();
-  for (const merged of bySlug.values()) {
-    const slices = slicesBySlug.get(merged.slug) ?? [];
-    merged.combinedContent = buildBudgetedCombinedContent(
-      merged.concept.concept,
-      slices,
-    );
-    verbose(
-      `concept ${merged.slug}: ${slices.length} source(s), ` +
-      `${merged.combinedContent.length} chars combined (budget ${budget})`,
-    );
-  }
-
+  addCombinedContent(bySlug, slicesBySlug);
   return Array.from(bySlug.values());
 }

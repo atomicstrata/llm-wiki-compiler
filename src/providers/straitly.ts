@@ -6,11 +6,11 @@
  * `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { STRAITLY_BASE_URL } from "../utils/constants.js";
 
 /** Straitly-backed LLM provider using the OpenAI-compatible endpoint. */
-export class StraitlyProvider extends OpenAIProvider {
+export class StraitlyProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: STRAITLY_BASE_URL, apiKey });
   }

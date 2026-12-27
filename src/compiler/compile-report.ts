@@ -16,6 +16,7 @@
 import { appendLog, formatList, formatWikilinkList, type LogEntryOptions } from "../utils/activity-log.js";
 import * as output from "../utils/output.js";
 import { CONCEPTS_DIR } from "../utils/constants.js";
+import type { LeftOutOfPrompt } from "../utils/prompt-limit.js";
 import type { SchemaConfig } from "../schema/index.js";
 import type { ExtractionResult } from "./deps.js";
 import type {
@@ -116,6 +117,15 @@ export function summarizeCompile(
     baseResult.review = generation.review;
   }
   return baseResult;
+}
+
+/** Say how many requests lost text to the prompt limit, and name the pages that lost source text. */
+export function reportLeftOut(leftOut: readonly LeftOutOfPrompt[]): void {
+  if (leftOut.length === 0) return;
+  const requests = new Set(leftOut.map(({ prompt, name }) => `${prompt} ${name}`));
+  output.status("i", output.dim(`Text was left out of ${requests.size} request(s) to stay within the prompt limit.`));
+  const cut = new Set(leftOut.filter(({ part }) => part === "source-text").map(({ name }) => name));
+  if (cut.size > 0) output.status("!", output.warn(`Written from only part of their sources: ${[...cut].join(", ")}`));
 }
 
 /** Human completion line for candidates created this run. */

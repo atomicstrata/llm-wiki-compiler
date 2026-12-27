@@ -38,7 +38,9 @@ export { ensureCompileProviderAvailable, ensureProviderAvailable } from "./utils
 export { readStateClassified } from "./utils/state.js";
 
 // Single-node scaling additions (expected scale, local catalog, batch compile, portable project path).
-export { compileReportCommand } from "./commands/compile.js";
+export { compileDryRunCommand, compileReportCommand } from "./commands/compile.js";
+export { checkedRebuildSources } from "./compiler/rebuild-sources.js";
+export { MAX_CONCEPT_BUDGET } from "./compiler/concept-policy.js";
 export { initCommand, scalePrepareCommand, scaleSetCommand, scaleStatusCommand } from "./commands/scale.js";
 export { scaleArchiveListCommand, scaleArchiveReportCommand, scaleDowngradeCommand, scalePreviewCommand } from "./commands/scale-downgrade.js";
 export type { ScaleArchiveCommandOptions, ScaleDowngradeCommandOptions, ScalePreviewCommandOptions } from "./commands/scale-downgrade.js";

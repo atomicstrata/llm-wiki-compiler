@@ -21,6 +21,7 @@
  * suites show those. The dry-run preview is `okf-import-binding` P1, P2.
  */
 
+import * as precondition from "../../src/review/target-precondition.js";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as candidates from "../../src/compiler/candidates.js";
@@ -148,6 +149,7 @@ describe("the OKF apply leg as a root-free body", () => {
 
 describe("the root form", () => {
   it("Z1 hands each incumbent the root and its old arguments", async () => {
+    vi.spyOn(precondition, "withObservedTarget").mockImplementation(async (_root, draft) => ({ ...draft, expectTargetAbsent: true }));
     const spies = {
       lock: vi.spyOn(lockGate, "acquireMutationLock").mockResolvedValue(true), release: vi.spyOn(lock, "releaseLock").mockResolvedValue(),
       intake: vi.spyOn(okfImport, "importOkfBundle").mockResolvedValue(PROFILED), list: vi.spyOn(candidates, "listCandidates").mockResolvedValue([]),

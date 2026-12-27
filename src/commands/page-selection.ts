@@ -13,10 +13,13 @@ import { callClaude } from "../utils/llm.js";
 import type { LLMTool } from "../utils/provider.js";
 import { QUERY_PAGE_LIMIT } from "../utils/constants.js";
 
+/** The selection tool's description, without any page limit. */
+const SELECTION_DESCRIPTION = "Select the most relevant wiki pages to answer a question";
+
 /** Tool schema for page selection (provider-agnostic). */
 export const PAGE_SELECTION_TOOL: LLMTool = {
   name: "select_pages",
-  description: "Select the most relevant wiki pages to answer a question",
+  description: SELECTION_DESCRIPTION,
   input_schema: {
     type: "object" as const,
     properties: {
@@ -37,6 +40,24 @@ export const PAGE_SELECTION_TOOL: LLMTool = {
   },
 };
 
+/**
+ * {@link PAGE_SELECTION_TOOL} for one call. A query passes its configured page
+ * limit, which sets `maxItems` and is stated in the description; `search` passes
+ * none and gets the tool unchanged.
+ */
+function pageSelectionTool(queryPageLimit?: number): LLMTool {
+  if (queryPageLimit === undefined) return PAGE_SELECTION_TOOL;
+  const schema = PAGE_SELECTION_TOOL.input_schema as { properties: { pages: object } };
+  return {
+    ...PAGE_SELECTION_TOOL,
+    description: `${SELECTION_DESCRIPTION} (at most ${queryPageLimit})`,
+    input_schema: {
+      ...schema,
+      properties: { ...schema.properties, pages: { ...schema.properties.pages, maxItems: queryPageLimit } },
+    },
+  };
+}
+
 /** Parsed result of an LLM page-selection call. */
 export interface PageSelectionResult {
   pages: string[];
@@ -47,11 +68,15 @@ export interface PageSelectionResult {
  * Select the most relevant wiki pages for a question using Claude tool_use.
  * @param question - The user's natural language question.
  * @param indexContent - The full text of wiki/index.md (or a filtered index).
- * @returns Parsed page slugs and reasoning from the model.
+ * @param queryPageLimit - A query's page limit; omitted by `search`.
+ * @returns Parsed page ids, each once, and reasoning from the model. Not every
+ *   provider enforces `maxItems`, so there can be more than the limit: a query
+ *   applies it after dropping unknown ids.
  */
 export async function selectPages(
   question: string,
   indexContent: string,
+  queryPageLimit?: number,
 ): Promise<PageSelectionResult> {
   const systemPrompt =
     "You are a knowledge base assistant. Given a question and a wiki index, select the most relevant pages.";
@@ -64,13 +89,16 @@ export async function selectPages(
     purpose: "query.select-pages",
     system: systemPrompt,
     messages: [{ role: "user", content: userMessage }],
-    tools: [PAGE_SELECTION_TOOL],
+    tools: [pageSelectionTool(queryPageLimit)],
   });
 
   try {
     const parsed = JSON.parse(rawResult);
+    const ids: string[] = Array.isArray(parsed.pages)
+      ? parsed.pages.filter((p: unknown) => typeof p === "string")
+      : [];
     return {
-      pages: Array.isArray(parsed.pages) ? parsed.pages.filter((p: unknown) => typeof p === "string") : [],
+      pages: [...new Set(ids)],
       reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning : "No reasoning provided",
     };
   } catch {

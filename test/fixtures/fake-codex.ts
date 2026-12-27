@@ -18,10 +18,11 @@
  * offline guard before any of their own work. Unconfigured, they are unchanged.
  */
 
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { childGuardPrologue, readChildGuardConfig, type ChildGuardConfig } from "./child-guard-bootstrap.js";
+import { removeDirectoryBounded } from "./bounded-wait.js";
 import { placeCompiledLauncher } from "./fake-codex-launcher.js";
 
 /**
@@ -235,7 +236,7 @@ export async function installFakeCodex(options: FakeCodexOptions = {}): Promise<
   await chmod(binaryPath, 0o755);
   if (options.compiledLauncher ?? process.platform === "win32") {
     // Fail closed: no launcher means no fake, never a fallback to whatever `codex` the PATH might offer.
-    await placeCompiledLauncher(binDir).catch(async (error: unknown) => { await rm(root, { recursive: true, force: true }); throw error; });
+    await placeCompiledLauncher(binDir).catch(async (error: unknown) => { await removeDirectoryBounded(root); throw error; });
   }
   return {
     binDir,
@@ -253,6 +254,7 @@ export async function installFakeCodex(options: FakeCodexOptions = {}): Promise<
     },
     ready: () => waitForFileContent(readyPath, "ready\n"),
     waitForSignal: (signal) => waitForFileContent(signalPath, `${signal}\n`),
-    cleanup: () => rm(root, { recursive: true, force: true }),
+    // Holds a copy of the launcher, which Windows can keep busy for a moment after it exits.
+    cleanup: () => removeDirectoryBounded(root),
   };
 }
