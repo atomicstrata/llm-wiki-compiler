@@ -13,17 +13,20 @@ export const MAX_SOURCE_CHARS = 100_000;
  * A long PDF keeps its full text instead of being cut at the default. An
  * unusable value throws rather than silently falling back, so a typo cannot
  * look like a limit that was applied.
+ *
+ * @param given - The caller's own limit for one source (SDK `maxSourceChars`), which wins over the environment.
  */
-export function resolveMaxSourceChars(): number {
+export function resolveMaxSourceChars(given?: number): number {
+  if (given !== undefined) return requireSourceLimit("maxSourceChars", given);
   const raw = process.env.LLMWIKI_MAX_SOURCE_CHARS?.trim();
   if (!raw) return MAX_SOURCE_CHARS;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < MIN_SOURCE_CHARS) {
-    throw new Error(
-      `LLMWIKI_MAX_SOURCE_CHARS must be an integer of at least ${MIN_SOURCE_CHARS}`
-    );
-  }
-  return value;
+  return requireSourceLimit("LLMWIKI_MAX_SOURCE_CHARS", Number(raw));
+}
+
+/** `value` when it can be a source limit, or a refusal that names where it was set. */
+function requireSourceLimit(name: string, value: number): number {
+  if (Number.isSafeInteger(value) && value >= MIN_SOURCE_CHARS) return value;
+  throw new Error(`${name} must be an integer of at least ${MIN_SOURCE_CHARS}`);
 }
 
 /**

@@ -373,6 +373,8 @@ export interface WikiCore {
     source: string; allowedPrivateOrigins?: readonly string[];
     /** See {@link IngestTextInput.ingestedAt}. */
     ingestedAt?: string;
+    /** See {@link IngestTextInput.maxSourceChars}. */
+    maxSourceChars?: number;
   }): Promise<IngestResult>;
   /**
    * Ingest raw text as a new source document. Requires no LLM credentials.
