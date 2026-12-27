@@ -747,7 +747,7 @@ llmwiki compile
 
 **Choosing a model**
 
-`GET https://api.bf16.ai/v1/models` lists the live catalogue without an API key, and [bf16.ai/pricing.json](https://bf16.ai/pricing.json) publishes current per-token pricing. As of December 2026, the catalogue exposes 11 tool-capable endpoints (1M context window, 131K max output): 4 smart routers (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`) and 7 concrete uncensored models, including the default `deepseek/deepseek-v4.1-flash-uncensored` ($0.14 / $0.045 cached / $0.55 per 1M tokens) and `zai-org/glm-5.4-uncensored` ($2.00 / $0.28 cached / $4.40 per 1M tokens; slower output than GLM-5.3).
+`GET https://api.bf16.ai/v1/models` lists the live catalogue without an API key, and [bf16.ai/pricing.json](https://bf16.ai/pricing.json) publishes current per-token pricing. As of December 2026, the catalogue exposes 11 tool-capable endpoints (1M context window, 131K max output): 4 smart routers (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`) and 7 concrete uncensored models, including the default `deepseek/deepseek-v4.1-flash-uncensored` ($0.0765 / $0.03 cached / $0.342 per 1M tokens) and `zai-org/glm-5.4-uncensored` ($2.00 / $0.28 cached / $4.40 per 1M tokens; slower output than GLM-5.3).
 
 **Embeddings**
 
