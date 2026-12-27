@@ -14,10 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
 - **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
   tool calls to TrustedRouter's OpenAI-compatible router using
-  `TRUSTEDROUTER_API_KEY`, with `deepseek/deepseek-v4-flash` as the default model.
+  `TRUSTEDROUTER_API_KEY`, with `cerebras/gpt-oss-120b` as the default model.
   `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
-  tool calls. The adapter handles chat and tool calls only; disable embedding
-  refreshes or choose a separate embedding provider.
+  tool calls. Retention depends on the model's upstream providers; the provider
+  docs show how to require zero retention. The adapter handles chat and tool
+  calls only; disable embedding refreshes or choose a separate embedding provider.
 
 ### Review
 

@@ -165,9 +165,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
-  // TrustedRouter ids are `vendor/model`; this low-cost default supports the tool
-  // calls compile's extraction pass needs.
-  trustedrouter: "deepseek/deepseek-v4-flash",
+  // TrustedRouter ids are `vendor/model`; every route it lists for this default
+  // supports the tool calls compile needs and is marked zero data retention.
+  trustedrouter: "cerebras/gpt-oss-120b",
 };
 
 /** Default Ollama API base URL. */
