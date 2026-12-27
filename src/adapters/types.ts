@@ -41,7 +41,8 @@ export interface SessionAdapter {
   name: string;
   /**
    * Return true if this adapter recognises the file at `filePath`.
-   * Implementations should probe extension + first-line content only.
+   * Implementations should probe the extension and as little content as the
+   * format allows.
    */
   detect(filePath: string): Promise<boolean>;
   /**
