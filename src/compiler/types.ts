@@ -9,6 +9,7 @@
  */
 
 import type { CompilePageWrite } from "./compile-write.js";
+import type { SourceSlice } from "./prompt-budget.js";
 import type {
   ExtractedConcept,
   ReviewedCandidateRef,
@@ -25,6 +26,8 @@ export interface MergedConcept {
   concept: ExtractedConcept;
   sourceFiles: string[];
   combinedContent: string;
+  /** The text of {@link combinedContent} by source, so that a run with a prompt limit can cut it fairly. */
+  sourceSlices?: readonly SourceSlice[];
   /** Rebuild from live sources without feeding the prior page back to the model. */
   rebuild?: boolean;
   /** Only the page's summary and tags are replaced, without a model call (see `refreshPageMetadata`). Lists every tag its sources support. */

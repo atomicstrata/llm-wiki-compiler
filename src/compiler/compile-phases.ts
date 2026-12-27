@@ -15,6 +15,7 @@
  * review-mode compile, not a second pipeline written for another backend.
  */
 
+import { requirePagesFit } from "./prompt-fit.js";
 import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
 import type { CompileAccess, PendingSourceState } from "./compile-access.js";
@@ -228,6 +229,8 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // could not undo. Any page may be staged under review or a policy; a plain compile stages only held ones.
   if (options.review || !isPolicyOff(policy)) await requireSourcesReadable(access, sourceStates);
   else await requireHeldSourcesReadable(access, sourceStates, concepts);
+  // For the same reason, a page that cannot fit a prompt limit is refused here and not when its turn comes.
+  requirePagesFit(merged.filter((entry) => !entry.refresh).map(({ slug, concept, sourceSlices }) => ({ slug, concept: concept.concept, sourceSlices })));
   // Collect per-outcome errors and candidate info AFTER every page settles, then
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and

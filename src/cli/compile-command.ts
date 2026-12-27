@@ -56,6 +56,7 @@ interface CompileOptions extends ProviderOption {
   rebuildSource?: string[];
   dryRun?: boolean;
   maxConcepts?: string;
+  maxPromptBytes?: string;
 }
 
 /** The checks `compile` runs before work; injectable so a test can observe the credential guard. */
@@ -86,6 +87,13 @@ function conceptBudgetOption(value: string | undefined): { maxConceptsPerSource?
   return value === undefined ? {} : { maxConceptsPerSource: parseMaxConcepts(value) };
 }
 
+/** The limit of `--max-prompt-bytes`; nothing when omitted. */
+function promptLimitOption(value: string | undefined): { maxPromptBytes?: number } {
+  if (value === undefined) return {};
+  if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error(`--max-prompt-bytes must be a positive whole number (got ${value.slice(0, 40)})`);
+  return { maxPromptBytes: Number(value) };
+}
+
 /** The compile options of the parsed flags (the batch ones only when given). */
 function compileOptionsOf(options: CompileOptions, systemPolicy: string | undefined): Parameters<typeof compileCommand>[0] {
   return {
@@ -95,6 +103,7 @@ function compileOptionsOf(options: CompileOptions, systemPolicy: string | undefi
     ...(options.batchSize === undefined ? {} : { batchSize: parseBatchSize(options.batchSize) }),
     ...(options.restart ? { restart: true } : {}),
     ...conceptBudgetOption(options.maxConcepts),
+    ...promptLimitOption(options.maxPromptBytes),
   };
 }
 
@@ -119,6 +128,7 @@ async function preparedEnvironment(options: CompileOptions): Promise<string | un
 const FLAG_CONFLICTS: ReadonlyArray<readonly [(options: CompileOptions) => boolean, string]> = [
   [(o) => o.report !== undefined && (o.rebuildSource !== undefined || o.dryRun === true), "--report reads a batch run's report; it takes no --rebuild-source or --dry-run"],
   [(o) => o.report !== undefined && o.maxConcepts !== undefined, "--report reads a batch run's report; it takes no --max-concepts"],
+  [(o) => o.maxPromptBytes !== undefined && (o.report !== undefined || o.dryRun === true), "--max-prompt-bytes applies to a real compile; it takes no --report or --dry-run"],
   [(o) => o.cursor !== undefined && o.report === undefined, "--cursor applies only with --report <runId>"],
   [(o) => o.dryRun === true && (o.restart === true || o.batchSize !== undefined), "--dry-run plans the next compile; --restart and --batch-size apply only to a real batch run"],
 ];
@@ -167,6 +177,10 @@ function addCompileOptions(command: Command): Command {
     .option(
       "--max-concepts <n>",
       `Explicit per-source concept budget for extraction (1-${MAX_CONCEPT_BUDGET}; the default request when omitted). The prompt and tool schema state it; an extraction returning more fails before page generation instead of being trimmed. Changing it recompiles affected pages`,
+    )
+    .option(
+      "--max-prompt-bytes <n>",
+      "The most one model request may hold, in UTF-8 bytes. Context such as related pages is left out first and source text last; a source that cannot be read whole refuses the compile",
     )
     .option("--no-embeddings", "Skip the semantic-search embeddings refresh for this compile")
     .option("--batch-size <n>", "Segmented projects only: sources (or pages) per resumable checkpoint (default 100)")

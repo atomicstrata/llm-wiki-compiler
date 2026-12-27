@@ -14,7 +14,8 @@ import {
 } from "../utils/markdown.js";
 import { asCompileAccess, type CompileAccess, type CompileProject } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
-import { buildPagePrompt } from "./prompts.js";
+import type { SourceSlice } from "./prompt-budget.js";
+import { fitPageRequest, type ContextPage } from "./prompt-fit.js";
 import { addObsidianMeta } from "./obsidian.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
 import { normalizeCitationsInBody } from "./citation-normalize.js";
@@ -37,6 +38,7 @@ interface RenderableConcept {
   concept: ExtractedConcept;
   sourceFiles: string[];
   combinedContent: string;
+  sourceSlices?: readonly SourceSlice[];
   rebuild?: boolean;
   linkTargets?: readonly string[];
 }
@@ -74,26 +76,21 @@ export async function renderMergedPage(
   const target = observeTarget(entry.slug, existingPage, listing);
   const relatedPages = await loadRelatedPages(access, entry.slug, listing);
 
-  const system = buildPagePrompt(
-    entry.concept.concept,
-    entry.combinedContent,
-    entry.rebuild ? "" : existingPage,
+  const { request, combinedContent } = fitPageRequest({
+    slug: entry.slug,
+    concept: entry.concept.concept,
+    combinedContent: entry.combinedContent,
+    sourceSlices: entry.sourceSlices,
+    existingPage: entry.rebuild ? "" : existingPage,
     relatedPages,
-    entry.linkTargets,
-  );
-
-  const rawPageBody = await callClaude({
-    purpose: "compile.generate-page",
-    system,
-    messages: [
-      { role: "user", content: `Write the wiki page for "${entry.concept.concept}".` },
-    ],
+    linkTargets: entry.linkTargets,
   });
+  const rawPageBody = await callClaude(request);
 
   const pageBody = canonicalizeGeneratedLinks(normalizeCitationsInBody(
     rawPageBody,
     entry.sourceFiles,
-    entry.combinedContent,
+    combinedContent,
     entry.rebuild === true,
   ), entry);
 
@@ -169,28 +166,29 @@ function buildMergedFrontmatter(
 
 /**
  * Load related wiki pages to provide cross-referencing context.
- * Returns concatenated content of up to RELATED_PAGE_CONTEXT_LIMIT pages.
+ * Returns up to RELATED_PAGE_CONTEXT_LIMIT pages.
  * Each per-file read is confined to `wiki/concepts`: a symlinked entry whose
  * target escapes that dir is dropped (warned, skipped) so its bytes never enter
  * the generation prompt.
  * @param access - The project's access seam.
  * @param excludeSlug - Slug of the current page to exclude.
  * @param files - The concept listing already taken for this render (one enumeration serves target and context).
- * @returns Concatenated related page contents (empty when there are no concept pages).
+ * @returns The related pages (none when there are no concept pages).
  */
-async function loadRelatedPages(access: CompileAccess, excludeSlug: string, files: readonly string[]): Promise<string> {
+async function loadRelatedPages(access: CompileAccess, excludeSlug: string, files: readonly string[]): Promise<ContextPage[]> {
   const related = files
     .filter((f) => f.endsWith(".md") && f !== `${excludeSlug}.md`)
     .slice(0, RELATED_PAGE_CONTEXT_LIMIT);
 
-  const contents: string[] = [];
+  const pages: ContextPage[] = [];
   for (const f of related) {
-    const content = await access.readConceptPage(f.replace(/\.md$/, ""));
+    const slug = f.replace(/\.md$/, "");
+    const content = await access.readConceptPage(slug);
     if (!content) continue;
     const { meta } = parseFrontmatter(content);
     if (meta.orphaned) continue;
-    contents.push(content);
+    pages.push({ slug, content });
   }
 
-  return contents.join("\n\n---\n\n");
+  return pages;
 }

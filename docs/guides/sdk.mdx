@@ -21,7 +21,7 @@ requires SHA-256 hashes for `wiki/index.md` and the authoritative embedding
 file. It verifies the hashes before model calls and makes no project writes.
 Review and the segmented `local-indexed` layout are outside this operation
 surface. The host owns authorization, callback cancellation and any deadlines.
-A compile also accepts `compiledAt` and `onProgress`; see [Repeatable attempts](#repeatable-attempts) and [Following progress](#following-progress).
+A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes` and `rebuildSources`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress) and [Limiting request size](#limiting-request-size).
 
 Use the SDK when you are embedding llmwiki in your own tooling: a build script, a CI harness, a REST API, a test suite, or any context where you want structured results and clean composability. Use the CLI when you are working interactively from the terminal. Use the MCP server when you want AI agents to drive the pipeline - see [MCP Integration](/guides/mcp-agent-integration).
 
@@ -287,6 +287,7 @@ Both also accept `maxSourceChars`, the most characters of this source to keep. I
 
   Source content is sent to the configured LLM provider during compilation. Do not compile wikis containing confidential data unless the provider's data-handling policies are acceptable for that content.
 
+  - `options.maxPromptBytes` - the most one request to the chat model may hold, in UTF-8 bytes. Embedding requests are not limited. See [Limiting request size](#limiting-request-size).
   - `options.onProgress` - called as the compile proceeds. See [Following progress](#following-progress).
 </ParamField>
 
@@ -341,6 +342,36 @@ The steps, in order:
 - The callback is not awaited, and an error in it is ignored. Keep it short: slow synchronous work in it delays the compile.
 - A [batch compile](#batch-compile) does not call it.
 - `SDK_FEATURES.onProgress` is `true` in versions that support it.
+
+#### Limiting request size
+
+Pass `maxPromptBytes` to `wiki.compile()` or to a `runCompilerOperation` compile when the model or the service in front of it limits the size of a request:
+
+```ts
+const { leftOut } = await wiki.compile({ maxPromptBytes: 400_000 });
+for (const { prompt, name, part, from, bytes } of leftOut ?? []) {
+  if (part === "source-text") console.warn(`${prompt} ${name}: ${bytes} bytes of ${from} were left out`);
+}
+```
+
+It counts UTF-8 bytes, not characters. What counts, and what is left out in which order, is described under [`compile --max-prompt-bytes`](/cli/compile#limiting-request-size).
+
+`leftOut` is present exactly when the option was set, and empty when everything fit. Each entry has:
+
+| Field | Meaning |
+| --- | --- |
+| `prompt` | What the request was for: `source`, `page` or `seed-page`. |
+| `name` | The source that was read, or the slug of the page that was written. |
+| `part` | `source-text`, `existing-page`, `related-page`, `index-summaries`, `index-titles` or `link-targets`. `index-summaries` is everything in the wiki index but the names of concept and saved-query pages; `index-titles` is those names. |
+| `from` | The source or page the text belongs to, for `source-text` and `related-page`. |
+| `bytes` | How much of that text was left out, in UTF-8 bytes. The entry never holds the text itself. |
+
+- Warn a user about `source-text`: the page was written from only part of its sources. This includes text cut by `LLMWIKI_PROMPT_BUDGET_CHARS` or `promptBudgetChars`. For a `seed-page`, `related-page` means the same, but its `from` is the slug of a page, not a source.
+- Nothing writes such a page again by itself when the limit grows. Keep the `from` of the `source-text` entries, and pass them as `rebuildSources` to the next `wiki.compile()` or `runCompilerOperation` compile with more room. Those sources are read again, and their pages are written again. A name whose source no longer exists refuses the compile before any request, so leave out sources that were removed.
+- Every source a page lists had some of its text in the request, so `source-text` means shortened, never unused. Sources are named as `ingest` and `ingestText` return them in `filename`.
+- A request whose required text cannot fit rejects with a `PromptLimitError`: `code` is `prompt_limit_exceeded`, `limit` is the limit, and `prompts` lists what did not fit, each with `prompt`, `name` and the `bytes` it needs. A `source` is too long to read. For a `page`, not even the smallest part of each of its sources fits next to the instructions; `sources` says how many it has, and many sources are the usual reason. Compare `code` rather than the message. Sources are checked before the first request that would read them, and pages before the first one is written. [Which refusals can come after paid requests](/cli/compile#limiting-request-size) is described with the CLI option.
+- A [batch compile](#batch-compile) refuses the option.
+- `SDK_FEATURES.maxPromptBytes` is `true` in versions that support it. Versions without it ignore the option.
 
 #### Batch compile
 

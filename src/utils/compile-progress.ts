@@ -49,14 +49,27 @@ export function assertProgressCallback(onProgress: unknown): void {
   if (onProgress !== undefined && typeof onProgress !== "function") throw new Error("onProgress must be a function");
 }
 
+/** The options of a compile that stay the caller's own objects in a plain copy. */
+interface CallerOwned {
+  readonly onProgress?: OnCompileProgress;
+  readonly rebuildSources?: readonly string[];
+}
+
 /**
- * `options` with the callback tied to the async context it was passed in. Call
- * it before a compile enters any scope of its own: a search or compile the
- * callback starts must be the host's, not refused or counted as part of this one.
+ * A host's `options` as they are at the call, whatever it does with them
+ * afterwards. Call it before anything is awaited and before a compile enters
+ * any scope of its own: the callback is tied to the async context it was
+ * passed in, because a search or compile it starts must be the host's, not
+ * refused or counted as part of this one.
  */
-export function inHostContext<T extends { onProgress?: OnCompileProgress }>(options: T): T {
-  const { onProgress } = options;
-  return typeof onProgress === "function" ? { ...options, onProgress: AsyncResource.bind(onProgress) } : { ...options };
+export function captureCompileOptions<T extends CallerOwned>(options: T): T {
+  const { onProgress, rebuildSources } = options;
+  return {
+    ...options,
+    ...(typeof onProgress === "function" ? { onProgress: AsyncResource.bind(onProgress) } : {}),
+    // Anything but a list is left for the check that refuses it.
+    ...(Array.isArray(rebuildSources) ? { rebuildSources: [...rebuildSources] } : {}),
+  };
 }
 
 /** Add `items` to what `step` has to do. A step with nothing to do is not reported. */

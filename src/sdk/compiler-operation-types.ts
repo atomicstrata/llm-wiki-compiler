@@ -67,7 +67,7 @@ export type CompilerOperationRequest = Readonly<{
   content?: CompilerOperationContent;
   signal?: AbortSignal;
 }> & (
-  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string; onProgress?: OnCompileProgress }>
+  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string; maxPromptBytes?: number; rebuildSources?: readonly string[]; onProgress?: OnCompileProgress }>
   | Readonly<{
       kind: "query";
       question: string;

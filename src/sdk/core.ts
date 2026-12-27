@@ -23,10 +23,11 @@
  */
 
 import { removeSource } from "../sources/remove-source.js";
-import { assertProgressCallback, inHostContext } from "../utils/compile-progress.js";
+import { assertProgressCallback, captureCompileOptions } from "../utils/compile-progress.js";
 import path from "node:path";
 import { locationIsNonDirectorySync } from "../storage/disk-locations.js";
 import { withQuiet } from "../utils/output.js";
+import { assertPromptLimit } from "../utils/prompt-limit.js";
 import { assertRecordTime } from "../utils/record-time.js";
 import { ingestSource, ingestTextSource } from "../commands/ingest.js";
 import { compileAndReport } from "../compiler/index.js";
@@ -113,7 +114,7 @@ function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport
   return {
     compile: (given: SdkCompileOptions = {}) => {
       // Read once, before anything is awaited: the caller may change its object meanwhile.
-      const opts = inHostContext(given);
+      const opts = captureCompileOptions(given);
       return runQuiet(async () => {
         // A project blocked by its expected scale refuses before the provider check; the lock rechecks.
         await assertScaleReady(root);
@@ -123,6 +124,7 @@ function compileMembers(root: string): Pick<WikiCore, "compile" | "compileReport
         assertConceptBudget(opts.maxConceptsPerSource);
         assertRecordTime("compiledAt", opts.compiledAt);
         assertProgressCallback(opts.onProgress);
+        assertPromptLimit(opts.maxPromptBytes);
         await checkedRebuildSources(root, opts.rebuildSources);
         ensureCompileProviderAvailable(opts.embeddings !== false);
         return compileAndReport(root, opts);

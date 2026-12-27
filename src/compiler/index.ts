@@ -65,6 +65,7 @@ import {
   printChangesSummary,
   reportFrozenSlugs,
   summarizeCompile,
+  reportLeftOut,
 } from "./compile-report.js";
 import type { ChangeBuckets, MergedConcept, PageGenerationResult } from "./types.js";
 import type {
@@ -74,6 +75,7 @@ import type {
   SourceState,
 } from "../utils/types.js";
 import { assertProgressCallback, withCompileProgress } from "../utils/compile-progress.js";
+import { assertPromptLimit, withPromptLimit } from "../utils/prompt-limit.js";
 import { recordTime, withCompileTime } from "../utils/record-time.js";
 import { timeStage } from "../utils/stage-timing.js";
 import { reconcileCatalogIfIndexed } from "../catalog/routes.js";
@@ -176,12 +178,16 @@ async function compileChecked(root: string, options: CompileOptions & BatchRunOp
   // An invalid concept budget refuses before any lock, page, state or run effect.
   assertConceptBudget(options.maxConceptsPerSource);
   assertProgressCallback(options.onProgress);
+  assertPromptLimit(options.maxPromptBytes);
   // An explicit rebuild selection is normalized and checked before any lock, page, state or run effect.
   const rebuildSources = await checkedRebuildSources(root, options.rebuildSources);
   const checked = rebuildSources === undefined ? options : { ...options, rebuildSources };
   // A project whose segmented compile state is the authority compiles through the bounded batch body.
   if (await routesToBatch(root, checked)) return compileBatch(root, checked);
-  return withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked)));
+  const result = await withPromptLimit(options.maxPromptBytes, () =>
+    withCompileProgress(options.onProgress, () => runInSharedReadWindow(() => compileAndReportWith(localCompileRunSteps, root, checked))));
+  reportLeftOut(result.leftOut ?? []);
+  return result;
 }
 
 /**
