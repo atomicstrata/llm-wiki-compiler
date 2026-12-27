@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Export
 
-- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. When a concept and a saved query share a slug, the query's node gets its own id instead of a duplicate of the concept's: `queries/<slug>` in JSON-LD and `queries:<slug>` in GraphML. GraphML ids contain only characters its schema allows; a page file name with any other character, such as a space, has it escaped. All other ids are unchanged.
+- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. A link to a page that is not exported, such as one without a title, connects to no other page of the same name. When a concept and a saved query share a slug, the query's node gets its own id instead of a duplicate of the concept's: `queries/<slug>` in JSON-LD and `queries:<slug>` in GraphML. GraphML ids contain only characters its schema allows; a page file name with any other character, such as a space, has it escaped. All other ids are unchanged.
 
 ### Ingest
 
