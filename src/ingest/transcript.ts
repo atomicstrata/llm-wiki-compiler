@@ -28,6 +28,25 @@ const SRT_SEQUENCE_PATTERN = /^\d+$/;
 /** Pattern for SRT/VTT timestamp lines. */
 const TIMESTAMP_PATTERN = /\d{2}:\d{2}[:.]\d{2}/;
 
+/** The settings after a WebVTT cue's times, which only place it on the screen. */
+const VTT_CUE_SETTINGS_PATTERN = /(-->\s*\S+)\s.*$/;
+
+/** A WebVTT voice tag, such as `<v Alice>` or `<v.loud Alice Smith>`. */
+const VTT_VOICE_PATTERN = /<v(?:\.[^\s>]*)?[ \t]+([^>]+)>/g;
+
+/** Any other WebVTT cue tag: styling, ruby, language or a word's time. */
+const VTT_TAG_PATTERN = /<\/?(?:c|i|b|u|v|ruby|rt|lang)(?:[.\s][^>]*)?>|<(?:\d{2,}:)?\d{2}:\d{2}\.\d{3}>/g;
+
+/** The character references that WebVTT writers use in cue text. */
+const VTT_ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&nbsp;": " ",
+  "&lrm;": "",
+  "&rlm;": "",
+};
+
 /** Number of milliseconds in one minute. */
 const MS_PER_MINUTE = 60_000;
 
@@ -77,6 +96,19 @@ function isCueTimestamp(trimmed: string): boolean {
   return TIMESTAMP_PATTERN.test(trimmed) && trimmed.includes("-->");
 }
 
+/**
+ * Read a line of WebVTT cue text as plain text. A voice tag becomes the
+ * `Speaker: text` form that the other transcript types use. References are
+ * decoded last, so an escaped `&lt;i&gt;` stays text.
+ */
+function vttCueText(line: string): string {
+  return line
+    .replace(VTT_VOICE_PATTERN, (_, speaker: string) => `${speaker.trim()}: `)
+    .replace(VTT_TAG_PATTERN, "")
+    .replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g, (reference) => VTT_ENTITIES[reference])
+    .trim();
+}
+
 /** Parse a VTT file, preserving speaker cues and timestamps. */
 function parseVtt(raw: string, filePath: string): IngestedSource {
   const lines = raw.split("\n");
@@ -90,12 +122,13 @@ function parseVtt(raw: string, filePath: string): IngestedSource {
       continue;
     }
     if (isCueTimestamp(trimmed)) {
-      output.push(`\n**[${trimmed}]**`);
+      output.push(`\n**[${trimmed.replace(VTT_CUE_SETTINGS_PATTERN, "$1")}]**`);
       inCue = true;
       continue;
     }
-    if (inCue && trimmed.length > 0) {
-      output.push(trimmed);
+    const text = inCue ? vttCueText(trimmed) : "";
+    if (text.length > 0) {
+      output.push(text);
     }
   }
 
