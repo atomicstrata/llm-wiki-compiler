@@ -8,6 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { initWiki, runCompilerOperation, SDK_FEATURES, type CompilerChatCall, type PromptLimitError, type Wiki } from "../../src/index.js";
+import { parseFrontmatter } from "../../src/utils/markdown.js";
 import { fileExists, hostModels } from "./host-models.js";
 
 const SECTION = 2_000;
@@ -191,6 +192,42 @@ it("reads a source again when the saved position of a topic is not in its text",
   await writeFile(statePath, state.replace(/("end":\s*)\d+/, "$1999999"));
   await add("note", "<Beta> has a note of its own. ".repeat(4));
   expect((await compile({ sectionBytes: SECTION })).reads).toHaveLength(3);
+});
+
+describe("what sections of one source say about the same topic", () => {
+  /** A section's answer about Alpha alone. */
+  const alpha = (provenance_state: string, confidence: number, ...tags: string[]): string =>
+    JSON.stringify({ concepts: [{ concept: "Alpha", summary: "About Alpha.", is_new: true, provenance_state, confidence, tags }], withdrawn_slugs: [] });
+  const compileParts = (...answers: string[]) =>
+    compile({ sectionBytes: SECTION }, (text) => answers.find((_, index) => text.includes(`## Part${index}`)));
+  const pageOf = async () => parseFrontmatter(await readFile(path.join(root, "wiki/concepts/alpha.md"), "utf-8")).meta;
+
+  it("keeps every tag and the more careful origin, and is merged only with another source", async () => {
+    await add("book", book(chapter("Part0", "Alpha"), chapter("Part1", "Alpha")));
+    const expected = { provenanceState: "ambiguous", confidence: 0.5, tags: ["finance", "history", "risk"] };
+    expect((await compileParts(alpha("ambiguous", 0.9, "finance", "history"), alpha("extracted", 0.5, "history", "risk"))).error).toBeUndefined();
+    const state = JSON.parse(await readFile(path.join(root, ".llmwiki/state.json"), "utf-8"));
+    expect(state.sources["book.md"].extraction.concepts).toEqual([expect.objectContaining(expected)]);
+    expect(await pageOf()).toMatchObject(expected);
+
+    await add("note", "<Alpha> has a note of its own. ".repeat(4));
+    expect((await compile({ sectionBytes: SECTION })).error).toBeUndefined();
+    expect(await pageOf()).toMatchObject({ provenanceState: "merged", confidence: 0.5 });
+  });
+
+  it.each([
+    ["extracted", "inferred", "inferred"],
+    ["inferred", "ambiguous", "ambiguous"],
+    ["extracted", "extracted", "extracted"],
+    ["not stated", "extracted", "extracted"],
+    ["not stated", "not stated", undefined],
+  ])("%s and %s give the origin %s, in either order", async (first, second, expected) => {
+    for (const [one, two] of [[first, second], [second, first]]) {
+      await add("book", book(chapter("Part0", "Alpha"), chapter("Part1", "Alpha"), `Written ${one} first.`));
+      expect((await compileParts(alpha(one, 1), alpha(two, 1))).error).toBeUndefined();
+      expect((await pageOf()).provenanceState).toBe(expected);
+    }
+  });
 });
 
 describe("sectionBytes and other settings", () => {

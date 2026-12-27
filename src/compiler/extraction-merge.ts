@@ -72,35 +72,26 @@ function mergeConcept(
 }
 
 /**
- * Reconcile metadata from a later-extracted concept into an existing merged entry.
- * Called when multiple sources contribute the same slug — produces the most
- * pessimistic aggregate view of confidence, provenance, and contradictions.
+ * What two statements about one concept come to, whoever made them.
  *
  * Rules:
  * - summary: the first that is not empty
  * - confidence: min (most pessimistic value wins)
- * - provenanceState: always 'merged' once two sources are involved
  * - contradictedBy: union by slug (deduplicating on slug identity)
  *
  * `inferredParagraphs` is no longer reconciled — it is derived from the
  * rendered page body at lint time, not from extraction metadata.
  */
-export function reconcileConceptMetadata(
-  existing: ExtractedConcept,
-  incoming: ExtractedConcept,
-): ExtractedConcept {
+export function combineStatements(existing: ExtractedConcept, incoming: ExtractedConcept): ExtractedConcept {
   // A contributor without a summary of its own (its saved text was left out) leaves it to the next one.
-  const reconciled = { ...existing, summary: existing.summary || incoming.summary };
+  const combined = { ...existing, summary: existing.summary || incoming.summary };
 
-  // Minimum confidence — the weaker source's score governs the whole page.
+  // Minimum confidence — the weaker statement's score governs the whole page.
   if (typeof incoming.confidence === "number") {
-    reconciled.confidence = typeof existing.confidence === "number"
+    combined.confidence = typeof existing.confidence === "number"
       ? Math.min(existing.confidence, incoming.confidence)
       : incoming.confidence;
   }
-
-  // Merged state is the canonical answer when multiple sources contribute.
-  reconciled.provenanceState = "merged";
 
   // Union contradictedBy entries, deduplicating by slug.
   const refs = [...(existing.contradictedBy ?? [])];
@@ -111,9 +102,21 @@ export function reconcileConceptMetadata(
       seenSlugs.add(ref.slug);
     }
   }
-  reconciled.contradictedBy = refs.length > 0 ? refs : undefined;
+  combined.contradictedBy = refs.length > 0 ? refs : undefined;
 
-  return reconciled;
+  return combined;
+}
+
+/**
+ * Reconcile metadata from a later-extracted concept into an existing merged entry.
+ * Called when multiple sources contribute the same slug: {@link combineStatements},
+ * and `merged` is the canonical provenance state once two sources are involved.
+ */
+export function reconcileConceptMetadata(
+  existing: ExtractedConcept,
+  incoming: ExtractedConcept,
+): ExtractedConcept {
+  return { ...combineStatements(existing, incoming), provenanceState: "merged" };
 }
 
 /** Give every page that will be generated the text of its sources, within the prompt budget. */

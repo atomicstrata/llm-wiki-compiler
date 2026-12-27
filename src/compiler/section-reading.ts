@@ -12,8 +12,8 @@
 import { callClaude } from "../utils/llm.js";
 import { slugify } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
-import type { ExtractedConcept, TextSpan } from "../utils/types.js";
-import { reconcileConceptMetadata } from "./extraction-merge.js";
+import type { ExtractedConcept, ProvenanceState, TextSpan } from "../utils/types.js";
+import { combineStatements } from "./extraction-merge.js";
 import { fitSourceRequest } from "./prompt-fit.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
 import type { SourcePart } from "./prompts.js";
@@ -33,6 +33,9 @@ export interface SectionedSource {
 
 /** How often one section is asked for: a single bad answer should not cost all the others. */
 const SECTION_ATTEMPTS = 2;
+
+/** Origins from the one that needs most care to the one that needs least. */
+const MOST_CAREFUL_FIRST: readonly ProvenanceState[] = ["ambiguous", "inferred", "merged", "imported", "extracted"];
 
 /**
  * The concepts of a source, each with the sections that named it. A previous
@@ -80,6 +83,19 @@ function addConcept(found: Map<string, ExtractedConcept>, concept: ExtractedConc
   const slug = slugify(concept.concept);
   const known = found.get(slug);
   found.set(slug, known
-    ? { ...reconcileConceptMetadata(known, concept), spans: joinSpans([...known.spans ?? [], span]) }
+    ? { ...combineSections(known, concept), spans: joinSpans([...known.spans ?? [], span]) }
     : { ...concept, spans: [span] });
+}
+
+/**
+ * What two sections of one source say about a concept. They are not two
+ * sources, so nothing here makes it `merged`: the more careful origin stays.
+ */
+function combineSections(known: ExtractedConcept, incoming: ExtractedConcept): ExtractedConcept {
+  const tags = [...new Set([...known.tags ?? [], ...incoming.tags ?? []])];
+  return {
+    ...combineStatements(known, incoming),
+    tags: tags.length > 0 ? tags : undefined,
+    provenanceState: MOST_CAREFUL_FIRST.find((state) => state === known.provenanceState || state === incoming.provenanceState),
+  };
 }
