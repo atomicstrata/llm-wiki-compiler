@@ -64,7 +64,7 @@ Web ingest refuses, and saves nothing for:
 
 A URL source's frontmatter keeps `source` as the URL you requested and adds a `retrieval` block with `finalUrl` (where redirects ended), `contentType` (the response media type, or `null` when absent) and `format` (`html` or `pdf`).
 
-Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies.
+Content longer than 100,000 characters is truncated. The saved file records `truncated: true` and `originalChars: <n>` in its frontmatter so downstream tooling knows the source is partial, and the ingest warning names how many characters were dropped. Set `LLMWIKI_MAX_SOURCE_CHARS` to keep more of a long document - a PDF whose text runs past 100k characters, for example - before truncation applies. To compile a source that is too long for one model request, use [`compile --section-bytes`](/cli/compile#reading-long-sources-in-sections).
 
 ### Keep tables in a PDF
 

@@ -37,6 +37,7 @@ source even without another edit and reconciles any confirmed withdrawals.
 | `--review` | Write generated pages to `.llmwiki/candidates/` instead of `wiki/`. Pages are held for human review and don't appear in the live wiki until you approve them with `llmwiki review approve <id>`. |
 | `--no-pages-limit` | Opt into extraction without the default requested 3–8 concepts per source, including zero concepts. Changing or removing this flag recompiles affected sources; see [Extraction without a requested page count](#extraction-without-a-requested-page-count). |
 | `--max-prompt-bytes <n>` | The most one request to the chat model may hold, in UTF-8 bytes. See [Limiting request size](#limiting-request-size). |
+| `--section-bytes <n>` | Read a source longer than this many UTF-8 bytes in sections of at most that size, one model request each, instead of whole. See [Reading long sources in sections](#reading-long-sources-in-sections). |
 | `--max-concepts <n>` | Explicit per-source concept budget for extraction, from `1` to `20`. See [Concept budget](#concept-budget). |
 | `--rebuild-source <ids...>` | Extract the named sources again even when unchanged. Additive: every other pending change is still compiled. See [Rebuilding named sources](#rebuilding-named-sources). |
 | `--dry-run` | Print the next compile's plan as JSON, with no model call, no provider check and no project write. See [Planning with `--dry-run`](#planning-with---dry-run). |
@@ -115,7 +116,7 @@ When a request is too large, text is left out in a fixed order:
 
 | Request | Left out first to last |
 | --- | --- |
-| Reading a source | Everything in the wiki index but the names of concept and saved-query pages, then those names. The source's own text is never cut. |
+| Reading a source | Everything in the wiki index but the names of concept and saved-query pages, then those names. The source's own text is never cut. With [`--section-bytes`](#reading-long-sources-in-sections), the titles found in earlier sections go last. |
 | Writing a page | Related pages, the list of link targets, the existing page, then source text. |
 | Writing a seed page | Text of its related pages. |
 
@@ -129,6 +130,27 @@ When a request is too large, text is left out in a fixed order:
 - Setting or changing the limit recompiles nothing by itself. A page written from part of a source stays that way, also when the limit is raised or removed. To write it again, name that source with `--rebuild-source`.
 
 It works together with `LLMWIKI_PROMPT_BUDGET_CHARS`, which limits only the source text of a page. With both, each source of a page still keeps its frontmatter and about 500 characters after it, however small that budget is. It cannot be combined with `--dry-run` or `--report`, and a [batch compile](#batch-compile-on-an-indexed-project) refuses it.
+
+## Reading long sources in sections
+
+```bash
+LLMWIKI_MAX_SOURCE_CHARS=2000000 llmwiki ingest manual.pdf
+llmwiki compile --section-bytes 60000
+```
+
+By default a source is read in one model request, however long it is. A source too long for the model fails, and a very long one gives few pages for its length. With `--section-bytes <n>` (SDK: `sectionBytes`), a source longer than `n` UTF-8 bytes is read in sections of at most that size, one request each. `n` is at least 1,000. Ingest cuts text at 100,000 characters unless you raise that limit, as above.
+
+- **Where it splits:** at a Markdown heading if there is one in the second half of a section, else at a blank line, a line or a word. Sections cover the whole text once, without overlap.
+- **Requests:** every section but the last fills about half of the size or more, so a source of `b` bytes takes between `b / n` and about `2b / n` requests to read. Sections of one source are read one after another; different sources are read side by side.
+- **Concepts:** each request lists the titles found in earlier sections, so that a topic of several sections gets one page. Each section is asked for at most 8 new ones (for no set number with `--no-pages-limit`) and may have none, so a long source gives more pages. The number is a request, not a limit that is enforced. Each page is one more request.
+- **Pages:** a page is written from the sections that named its concept, not from the whole source. Line numbers in citations are those of the source, and a mark shows where lines are missing.
+- **After a change to the source:** all its sections are read again. A concept is dropped only when no section keeps it and every section says that it does not support it. If one section both keeps and drops it, it is kept. If no section keeps it and one leaves it out of its answer, nothing changes for the source and the next compile reads it again.
+- **Unusable answers:** if the answer for one section cannot be used, that section is asked for once more. If that fails too, nothing is saved for the source, the output names the section, and the next compile reads the source again from the start. The usual cause is an answer cut off at [`LLMWIKI_MAX_TOKENS`](/configuration/environment-variables). A [separate extraction endpoint](/configuration/providers) reports such an answer as an error, and is not asked again.
+- **Changing the option:** setting, changing or removing it recompiles nothing by itself, and shorter sources are not affected. A source once read in sections keeps its [saved extraction](#incremental-behaviour), and pages it shares are written from those sections, until it is read again. To read a source again, name it with `--rebuild-source`.
+
+To see how many requests reading will take, add [`--dry-run`](#planning-with---dry-run).
+
+It cannot be combined with `--max-concepts` or `--report`, and a [batch compile](#batch-compile-on-an-indexed-project) refuses it. With `--max-prompt-bytes`, every section must fit, so choose a size well below that limit: the request also holds instructions and the wiki index.
 
 ## Rebuilding named sources
 
@@ -148,7 +170,15 @@ llmwiki compile --dry-run --rebuild-source notes/a.md
 
 Prints the plan the next compile would follow as JSON: the selected sources and what detection found, counts, sources affected by shared concepts, the pages current ownership names, call estimates with their basis, unpriced costs, and a verdict (including why a compile would refuse). It needs no credentials and calls no model.
 
-The plan reads and hashes every selected source, writes no page, state, candidate or run store, and takes no lock. On a project with segmented compile state, it registers only the standard transient reader lease under `.llmwiki/indexed-readers/`. Page figures are estimates from current ownership and can move either way once extraction runs. A pending journal batch is reported and not reverted. `--dry-run` refuses `--batch-size`, `--restart` and `--report`.
+The plan reads and hashes every selected source, writes no page, state, candidate or run store, and takes no lock. On a project with segmented compile state, it registers only the standard transient reader lease under `.llmwiki/indexed-readers/`. Page figures are estimates from current ownership and can move either way once extraction runs. A pending journal batch is reported and not reverted. `--dry-run` refuses `--batch-size`, `--restart`, `--max-prompt-bytes` and `--report`.
+
+With `--section-bytes`, the plan has `sections`. It splits the scheduled sources as the compile would:
+
+- `requests` - how many requests read them if every one is read anew. A source that is not split counts once.
+- `reuseEligibleRequests` - how many of those are for sources whose saved extraction may be used instead, which sends none.
+- `sources` - the sources read in more than one section with their number of requests, most first. The list holds at most 50; `total` says how many there are.
+
+An answer that cannot be used is asked for once more. That, retries, and further sources the compile finds while it runs, add requests.
 
 ## Batch compile on an indexed project
 
@@ -172,7 +202,7 @@ A batch run prints a run id. Its summary reports counts only (`compiled`, `skipp
 A batch compile refuses, before it changes anything:
 
 - `--review`, or a project with a review policy that is not off;
-- `--no-pages-limit` and `--max-prompt-bytes`;
+- `--no-pages-limit`, `--max-prompt-bytes` and `--section-bytes`;
 - pending review candidates (approve or reject them first);
 - an embeddings refresh (pass `--no-embeddings`);
 - a custom profile without the typed entity catalog.
@@ -458,7 +488,7 @@ own output limits and ignore this setting.
 
 This is not an input-context limit. `LLMWIKI_PROMPT_BUDGET_CHARS` limits combined
 source text during page generation, not the complete source passed to concept
-extraction. [`--max-prompt-bytes`](#limiting-request-size) limits both requests. For textbooks, split sources into coherent chapters or sections and
+extraction. [`--max-prompt-bytes`](#limiting-request-size) limits both requests. For textbooks, use [`--section-bytes`](#reading-long-sources-in-sections) or split sources into coherent chapters, and
 inspect the stored files under `sources/` to check what ingestion retained.
 Extraction asks for 3–8 concepts per source by default; `--no-pages-limit` removes
 that requested range. Neither mode promises an exhaustive textbook index, and

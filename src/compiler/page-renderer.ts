@@ -92,6 +92,7 @@ export async function renderMergedPage(
     entry.sourceFiles,
     combinedContent,
     entry.rebuild === true,
+    new Set(entry.sourceSlices?.filter(({ runs }) => runs).map(({ file }) => file)),
   ), entry);
 
   const frontmatter = buildMergedFrontmatter(entry, existingPage, schema, pageBody);

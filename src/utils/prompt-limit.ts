@@ -31,6 +31,7 @@ export type LeftOutPart =
   | "related-page"
   | "index-summaries"
   | "index-titles"
+  | "earlier-titles"
   | "link-targets";
 
 /** One piece of text left out of one request. It never holds the text itself. */
@@ -70,7 +71,7 @@ export class PromptLimitError extends Error {
 
   constructor(readonly limit: number, readonly prompts: readonly OversizedPrompt[]) {
     const needs = prompts.map(({ prompt, name, bytes }) => `${prompt} ${name} (needs ${bytes})`).join(", ");
-    super(`maxPromptBytes is ${limit}, too small for: ${needs}. Raise the limit or split the source.`);
+    super(`maxPromptBytes is ${limit}, too small for: ${needs}. Raise the limit, or read long sources in sections (sectionBytes).`);
     this.name = "PromptLimitError";
   }
 }
@@ -85,6 +86,16 @@ const limitScope = new AsyncLocalStorage<LimitRun | undefined>();
 /** The size of `text` in UTF-8 bytes. */
 export function utf8Bytes(text: string): number {
   return Buffer.byteLength(text, "utf-8");
+}
+
+/** The start of `text` in at most `room` UTF-8 bytes, ending between two characters. */
+export function utf8Start(text: string, room: number): string {
+  const bytes = Buffer.from(text, "utf-8");
+  if (bytes.length <= room) return text;
+  let end = Math.max(0, Math.floor(room));
+  // A byte of the form 10xxxxxx continues a character, so the cut moves back to that character's start.
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return bytes.toString("utf-8", 0, end);
 }
 
 /** The size of a request as the limit counts it. */

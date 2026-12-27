@@ -15,6 +15,7 @@
 
 import * as output from "../utils/output.js";
 import { promptLimit, utf8Bytes } from "../utils/prompt-limit.js";
+import type { TextSpan } from "../utils/types.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 import {
   DEFAULT_PROMPT_BUDGET_CHARS,
@@ -35,14 +36,45 @@ export const LEAST_BODY_BYTES = 500;
 /** Frontmatter at the start of a text, with or without line numbers. */
 export const FRONTMATTER = /^(?: *\d+ \| )?---\r?\n[^]*?\n(?: *\d+ \| )?---(?=\r?\n|$)/;
 
+/** Stands between two parts of a source when what lies between them is not shown. It has no line number, so it cannot be cited. */
+const GAP_MARKER = "[…lines not shown…]";
+
+/** The same after a part that ends inside a long line. */
+const LINE_GAP_MARKER = "[…rest of the line not shown…]";
+
+/** That mark with the line number after it, if the text was not cut right there. */
+const LINE_GAP_PATTERN = /\n\[…rest of the line not shown…\](?:\n *\d+ \| )?/g;
+
+/** A run of source lines inside a slice. */
+interface LineRun {
+  readonly at: number;
+  readonly line: number;
+}
+
 /** A single source's contribution to the combined per-concept content. */
 export interface SourceSlice {
   /** Source filename (e.g. "ml-paper.md") shown as a section header in the prompt. */
   file: string;
   /** Raw extracted source content, before any budgeting. */
   content: string;
+  /** Where in {@link content} each separate run of source lines starts, and the source line it starts on; absent for a whole source. */
+  runs?: readonly LineRun[];
   /** How much of the source {@link budgetSlices} cut off, in UTF-8 bytes; absent when nothing. */
   cutBytes?: number;
+}
+
+/** What a page is given of a source: the parts that named its concept, or all of it. */
+export function sourceSlice(file: string, text: string, spans?: readonly TextSpan[]): SourceSlice {
+  if (!spans) return { file, content: text };
+  const runs: LineRun[] = [];
+  let content = "";
+  for (const { start, end } of spans) {
+    runs.push({ at: content.length, line: text.slice(0, start).split("\n").length });
+    content += text.slice(start, end);
+  }
+  // A line break at the end would number the line after it, which is not shown.
+  const isCutShort = spans.at(-1)!.end < text.length;
+  return { file, content: isCutShort ? content.replace(/\n$/, "") : content, runs };
 }
 
 /**
@@ -112,12 +144,33 @@ function keptChars(content: string, share: number): number {
  * Prepend right-aligned 1-indexed line numbers to each line of source content.
  * Gives the LLM explicit anchors so its ^[file.md:N-M] citations are accurate.
  */
-export function numberLines(content: string): string {
+function numberLines(content: string, first = 1): string {
   const lines = content.split("\n");
-  const width = String(lines.length).length;
+  const width = String(first + lines.length - 1).length;
   return lines
-    .map((line, i) => `${String(i + 1).padStart(width)} | ${line}`)
+    .map((line, i) => `${String(first + i).padStart(width)} | ${line}`)
     .join("\n");
+}
+
+/** A slice's text with the line numbers of its source, and a mark wherever lines between its parts are not shown. */
+export function numberSlice(slice: SourceSlice): string {
+  if (!slice.runs) return numberLines(slice.content);
+  const isCut = slice.cutBytes !== undefined;
+  const text = sourceTextOf(slice);
+  const runs = slice.runs.filter(({ at }) => at === 0 || at < text.length);
+  const parts = runs.map(({ at, line }, index) => {
+    const next = runs[index + 1];
+    const part = text.slice(at, next?.at);
+    // As in `sourceSlice`: the line after a part is not shown.
+    const numbered = numberLines(next || isCut ? part.replace(/\n$/, "") : part, line);
+    return next ? `${numbered}\n${part.endsWith("\n") ? GAP_MARKER : LINE_GAP_MARKER}\n` : numbered;
+  });
+  return parts.join("") + (isCut ? TRUNCATION_MARKER : "");
+}
+
+/** Text from {@link numberSlice} as it is in its source. */
+export function withoutLineNumbers(numbered: string): string {
+  return numbered.replaceAll(`\n${GAP_MARKER}\n`, "\n").replaceAll(LINE_GAP_PATTERN, "").replace(/^ *\d+ \| /gm, "");
 }
 
 /**
@@ -151,7 +204,7 @@ export function sourceBlock(file: string, numberedText: string): string {
 
 /** Render the slice list, each under its own header. */
 export function formatSlices(slices: readonly SourceSlice[]): string {
-  return slices.map((s) => sourceBlock(s.file, numberLines(s.content))).join("\n\n");
+  return slices.map((s) => sourceBlock(s.file, numberSlice(s))).join("\n\n");
 }
 
 /** The usual cut, as {@link warnTruncation} says it. */

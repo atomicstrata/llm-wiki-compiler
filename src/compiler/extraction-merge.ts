@@ -15,6 +15,7 @@ import {
   budgetSlices,
   formatSlices,
   resolvePromptBudgetChars,
+  sourceSlice,
   type SourceSlice,
 } from "./prompt-budget.js";
 import type { ExtractionResult } from "./deps.js";
@@ -67,10 +68,7 @@ function mergeConcept(
   }
   // The old page may repeat the text this contributor loses.
   if (result.cleaned) bySlug.get(slug)!.rebuild = true;
-  slicesBySlug.get(slug)!.push({
-    file: result.sourceFile,
-    content: result.sourceContent,
-  });
+  slicesBySlug.get(slug)!.push(sourceSlice(result.sourceFile, result.sourceContent, concept.spans));
 }
 
 /**

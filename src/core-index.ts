@@ -213,4 +213,4 @@ export { openFederation, type OpenFederationOptions } from "./portable/federatio
 export { FEDERATION_CAPABILITY, FEDERATION_LIMITS, FEDERATION_PROTOCOL_V2 } from "./portable/federation/contracts.js";
 export type * from "./portable/federation/contracts.js";
 export type { BatchCompileSummaryV1, BatchCountersV1, BatchPhase } from "./compiler/batch/contracts.js";
-export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";
+export type { CompileDryRunPlanV1, DryRunCountsV1, DryRunEstimatesV1, DryRunListV1, DryRunSectionsV1, SectionedSourceV1, SelectedSourceV1 } from "./compiler/dry-run-plan.js";

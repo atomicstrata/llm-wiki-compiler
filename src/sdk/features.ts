@@ -22,4 +22,6 @@ export const SDK_FEATURES = Object.freeze({
   maxPromptBytes: true,
   /** `rebuildSources` on `compile` and on a `runCompilerOperation` compile. */
   rebuildSources: true,
+  /** `sectionBytes` on `compile`, on a `runCompilerOperation` compile and on `compileDryRun`. */
+  sectionBytes: true,
 } as const);

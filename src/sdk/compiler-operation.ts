@@ -43,7 +43,8 @@ function validEmbeddingIdentity(embedding: CompilerOperationModels["embedding"],
 async function runCompile(scope: CompilerModelScope, root: string, request: CompileRequest): Promise<CompileResult> {
   const result = await compileAndReport(root, {
     embeddings: true, systemPolicy: request.systemPolicy, concurrency: request.concurrency,
-    compiledAt: request.compiledAt, maxPromptBytes: request.maxPromptBytes, onProgress: request.onProgress,
+    compiledAt: request.compiledAt, maxPromptBytes: request.maxPromptBytes, sectionBytes: request.sectionBytes,
+    onProgress: request.onProgress,
     ...(request.rebuildSources === undefined ? {} : { rebuildSources: request.rebuildSources }),
   });
   scope.check();
