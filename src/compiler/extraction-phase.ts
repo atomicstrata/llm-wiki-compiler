@@ -42,6 +42,7 @@ import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import type {
   ExtractedConcept,
   SourceChange,
+  TextSpan,
   WikiState,
 } from "../utils/types.js";
 
@@ -85,16 +86,16 @@ async function requireSourcesFit(access: CompileAccess, files: readonly string[]
   for (const name of files) {
     const content = await access.readSource(name);
     if (savedExtraction(reuse, name, content)) continue;
-    const previous = reassessedSlugs(reuse.state.sources[name]?.concepts ?? []);
-    sources.push({ name, bytes: largestRequest(content, index, previous) });
+    sources.push({ name, bytes: largestRequest(content, index, reuse.state.sources[name]?.concepts ?? []) });
   }
   const oversized = oversizedSources(sources);
   if (oversized.length > 0) throw new PromptLimitError(limit, oversized);
 }
 
 /** The bytes the largest request that reads `content` needs at least; there is one request per section. */
-function largestRequest(content: string, index: string, previous: readonly string[]): number {
+function largestRequest(content: string, index: string, prior: readonly string[]): number {
   const sections = sectionsOf(content);
+  const previous = reassessedSlugs(prior, sections);
   if (sections.length === 1) return requiredSourceBytes(content, index, previous);
   return Math.max(...sections.map(({ start, end }, position) =>
     requiredSourceBytes(content.slice(start, end), index, previous, { number: position + 1, count: sections.length, found: [] })));
@@ -220,9 +221,13 @@ export async function extractForSource(
     previousConcepts };
 }
 
-/** The previous slugs the model is asked to decide on: none when the run set no page limit. */
-function reassessedSlugs(prior: readonly string[]): readonly string[] {
-  return noPagesLimitEnabled() ? [] : prior;
+/**
+ * The previous slugs the model is asked to decide on: none for a source read
+ * whole in a run without a page limit. One section can speak only for itself,
+ * so for a source read in sections silence must never drop a page.
+ */
+function reassessedSlugs(prior: readonly string[], sections: readonly TextSpan[]): readonly string[] {
+  return noPagesLimitEnabled() && sections.length === 1 ? [] : prior;
 }
 
 /**
@@ -239,8 +244,8 @@ async function extractConcepts(
   existingIndex: string,
   prior: readonly string[],
 ): Promise<ExtractedConcept[] | undefined> {
-  const previous = reassessedSlugs(prior);
   const sections = sectionsOf(sourceContent);
+  const previous = reassessedSlugs(prior, sections);
   if (sections.length > 1) return readInSections({ name: sourceFile, text: sourceContent, sections, index: existingIndex, previous });
   const rawOutput = await callClaude(fitSourceRequest(sourceFile, sourceContent, existingIndex, previous));
 
