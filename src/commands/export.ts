@@ -39,7 +39,7 @@ import { createRequire } from "module";
 import { atomicWrite } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
-import { collectExportPagesFrom, diskExportPageSources, type ExportPageSources } from "../export/collect.js";
+import { collectExportPagesFrom, collectExportWikiFrom, diskExportPageSources, type ExportPageSources } from "../export/collect.js";
 import { buildLlmsTxt, buildLlmsFullTxt } from "../export/llms-txt.js";
 import {
   buildJsonExport,
@@ -61,7 +61,7 @@ import { buildMarp } from "../export/marp.js";
 import { diskOkfExportSources, runOkfExportFrom, type OkfExportSources } from "../export/okf/run.js";
 import { EXPORT_DIR } from "../utils/constants.js";
 import { EXPORT_TARGETS, DEFAULT_EXPORT_TARGETS, MARP_SOURCES } from "../export/types.js";
-import type { ExportPage, ExportTarget, MarpSource } from "../export/types.js";
+import type { ExportPage, ExportTarget, LinkPage, MarpSource } from "../export/types.js";
 
 const require = createRequire(import.meta.url);
 
@@ -158,6 +158,8 @@ function resolveMarpSource(rawSource: string | undefined): MarpSource {
 interface BuildContentInputs {
   target: ExportTarget;
   pages: ExportPage[];
+  /** Every page a link can name; only consumed by the graph targets. */
+  linkPages: LinkPage[];
   projectTitle: string;
   marpSource: MarpSource;
   /** Optional bridge identifier; only consumed by the json target. */
@@ -187,7 +189,7 @@ function buildJsonOptions(
 
 /** Build the content string for a single target. */
 function buildContent(inputs: BuildContentInputs): string {
-  const { target, pages, projectTitle, marpSource, projectId, profile, warnings } = inputs;
+  const { target, pages, linkPages, projectTitle, marpSource, projectId, profile, warnings } = inputs;
   switch (target) {
     case "llms-txt":
       return buildLlmsTxt(pages, projectTitle);
@@ -196,9 +198,9 @@ function buildContent(inputs: BuildContentInputs): string {
     case "json":
       return buildJsonExport(pages, buildJsonOptions(projectId, profile, warnings));
     case "json-ld":
-      return buildJsonLd(pages);
+      return buildJsonLd(pages, linkPages);
     case "graphml":
-      return buildGraphml(pages);
+      return buildGraphml(pages, linkPages);
     case "marp":
       return buildMarp(pages, projectTitle, marpSource);
     case "okf":
@@ -284,7 +286,7 @@ async function writeTarget(sources: RunExportSources, root: string, target: Expo
 export async function runExportFrom(sources: RunExportSources, root: string, options: ExportOptions = {}): Promise<ExportResult> {
   const projectId =
     options.projectId !== undefined ? validateProjectId(options.projectId) : undefined;
-  const pages = await collectExportPagesFrom(sources.pages);
+  const { pages, linkPages } = await collectExportWikiFrom(sources.pages);
   const projectTitle = resolveProjectTitleFrom(sources.loadPackageJson, root);
   const profile = await buildExportProfileBlockFrom(sources.profile);
   const warnings = await collectExportWarningsFrom(sources.journal);
@@ -299,7 +301,7 @@ export async function runExportFrom(sources: RunExportSources, root: string, opt
       written.push(...(await exportOkfTarget(sources.okf, root, options.out)));
       continue;
     }
-    const content = buildContent({ target, pages, projectTitle, marpSource, projectId, profile, warnings });
+    const content = buildContent({ target, pages, linkPages, projectTitle, marpSource, projectId, profile, warnings });
     written.push(await writeTarget(sources, root, target, content));
   }
 

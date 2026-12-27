@@ -10,7 +10,7 @@
  */
 
 import { graphIdsFor, type GraphIds } from "./graph-ids.js";
-import type { ExportPage } from "./types.js";
+import type { ExportPage, LinkPage } from "./types.js";
 
 /** XML special characters that must be escaped in attribute values and text. */
 const XML_ESCAPES: Record<string, string> = {
@@ -57,13 +57,13 @@ const ID_ESCAPED_CHARS =
 
 /**
  * The GraphML node id of a page: its slug, with any character an NMTOKEN can't
- * hold written as `:<hex code>:`. A shadowed query also gets a `queries:`
- * prefix. No two pages share an id: escapes come with two colons each, so only
+ * hold written as `:<hex code>:`. A page that needs its directory gets it as a
+ * prefix, as in `queries:retrieval`. No two pages share an id: escapes come with two colons each, so only
  * a prefixed id has an odd number of them.
  */
-function graphmlId({ pageDirectory, slug }: ExportPage, isShadowed: boolean): string {
+function graphmlId({ pageDirectory, slug }: ExportPage, needsDirectory: boolean): string {
   const escaped = slug.replace(ID_ESCAPED_CHARS, (char) => `:${char.codePointAt(0)!.toString(16)}:`);
-  return isShadowed ? `${pageDirectory}:${escaped}` : escaped;
+  return needsDirectory ? `${pageDirectory}:${escaped}` : escaped;
 }
 
 /** Serialise one ExportPage as a GraphML <node> element. */
@@ -96,10 +96,11 @@ function pageToEdges(page: ExportPage, ids: GraphIds): string[] {
  * Only edges whose target resolves to a page in the set are included so the
  * graph contains no dangling references.
  * @param pages - Sorted array of export pages.
+ * @param linkPages - Every page a link can name; see {@link graphIdsFor}.
  * @returns GraphML XML string.
  */
-export function buildGraphml(pages: ExportPage[]): string {
-  const ids = graphIdsFor(pages, graphmlId);
+export function buildGraphml(pages: ExportPage[], linkPages: readonly LinkPage[] = pages): string {
+  const ids = graphIdsFor(pages, linkPages, graphmlId);
   const nodes = pages.map((p) => pageToNode(p, ids)).join("\n");
   const edges = pages.flatMap((p) => pageToEdges(p, ids)).join("\n");
 
