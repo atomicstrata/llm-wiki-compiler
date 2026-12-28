@@ -23,7 +23,7 @@ Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The su
 - **Web ingest is public-only by default.** `llmwiki ingest <url>` now refuses private and loopback destinations, including on redirects, and limits downloads to 32 MiB, five redirects and 30 seconds. For a trusted intranet site, pass its exact origin with `--allow-private-origin <origin>` (SDK: `allowedPrivateOrigins`). `quickstart` and MCP cannot grant that exception. Scripts that ingest private addresses must add the flag. [Upgrade notes](CHANGELOG.md#security-and-upgrade-notes).
 - **More providers.** `nodecode`, `atlara` and `hopscotch`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
 - **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` works, with repeated `--allowed-host <name>` for names you control. [Viewer docs](docs/cli/view.mdx).
-- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it.
+- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it, except for a source read in sections.
 - **Fixes.** Digits-only SRT captions are kept, CRLF-frontmatter pages get their orphan marker, and oversized chunks no longer split an emoji's surrogate pair (affected chunks can be re-embedded at the next embedding refresh).
 - **Existing wikis need no migration.** Back up a wiki you care about first. Compilation prompt version is now `v8`.
 
@@ -485,7 +485,7 @@ Use them independently or together. The [`@atomicmemory/llmwiki`](https://github
 
 Contributions are welcome. If llmwiki is missing something you need, open an issue or PR and describe the workflow you are trying to support - need-driven improvements are often the best ones. If you want to contribute more generally, roadmap items are a good place to start. For larger changes to core compile, review, import/export, or retrieval semantics, please start with an issue or design discussion so we can align on the contract first.
 
-For repository development, use the Bun version pinned in `package.json` (currently `1.4.2`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
+For repository development, use the Bun version pinned in `package.json` (currently `1.4.5`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
 
 Install dependencies and run the code-change checks from the repository root:
 
