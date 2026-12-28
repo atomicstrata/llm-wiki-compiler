@@ -21,6 +21,7 @@ const gateways = [
   ["nodecode", "NODECODE_API_KEY", "https://api.nodecode.ai/v1"],
   ["atlara", "ATLARA_API_KEY", "https://api.atlara.ai/v1"],
   ["hopscotch", "HOPSCOTCH_API_KEY", "https://api.hopscotchlabs.ai/v1"],
+  ["trustedrouter", "TRUSTEDROUTER_API_KEY", "https://api.trustedrouter.com/v1"],
   ["kunavo", "KUNAVO_API_KEY", "https://api.kunavo.com/v1"],
   // Ollama takes no key variable; its client always sends the placeholder "ollama".
   ["ollama", null, "http://ollama.invalid:11434/v1"],

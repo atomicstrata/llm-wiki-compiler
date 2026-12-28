@@ -36,6 +36,7 @@ import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
 import { KunavoProvider } from "../providers/kunavo.js";
+import { TrustedRouterProvider } from "../providers/trustedrouter.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -108,6 +109,7 @@ const KEYED_GATEWAYS = {
   nodecode: { label: "Nodecode", keyVar: "NODECODE_API_KEY", Provider: NodecodeProvider },
   atlara: { label: "Atlara", keyVar: "ATLARA_API_KEY", Provider: AtlaraProvider },
   hopscotch: { label: "Hopscotch", keyVar: "HOPSCOTCH_API_KEY", Provider: HopscotchProvider },
+  trustedrouter: { label: "TrustedRouter", keyVar: "TRUSTEDROUTER_API_KEY", Provider: TrustedRouterProvider },
 } satisfies Record<string, KeyedGateway>;
 
 function isKeyedGateway(providerName: string): providerName is keyof typeof KEYED_GATEWAYS {
