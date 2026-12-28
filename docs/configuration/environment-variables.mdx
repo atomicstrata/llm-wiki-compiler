@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `atlascloud` (aliases: `atlas-cloud`, `atlas`). `straitly`, `trustedrouter`, `kunavo` and `sidehop` are on `main` and not in `1.7.0` |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -254,6 +254,8 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ## Straitly
 
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=straitly`.
+
 | Variable | Required | Description |
 |---|---|---|
 | `STRAITLY_API_KEY` | Yes (for `straitly` provider) | API key for [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1` (keys at [straitly.ai/app/keys](https://straitly.ai/app/keys)). The default model is `deepseek/deepseek-v4-1-flash-1017` and `LLMWIKI_MODEL` overrides it |
@@ -263,6 +265,8 @@ For concept extraction, choose a model that accepts `tool_choice: "required"` an
 ---
 
 ## TrustedRouter
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=trustedrouter`.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -274,6 +278,8 @@ For concept extraction, choose a model and route that accept `tool_choice: "requ
 
 ## Kunavo
 
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=kunavo`.
+
 | Variable | Required | Description |
 |---|---|---|
 | `KUNAVO_API_KEY` | Yes for `LLMWIKI_PROVIDER=kunavo` | Inference key for the [Kunavo chat endpoint](https://kunavo.com/docs/chat). The provider rejects a missing or blank value. |
@@ -284,6 +290,8 @@ Choose a separate embedding backend or disable embedding writes. See [Kunavo set
 ---
 
 ## Sidehop
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=sidehop`.
 
 | Variable | Required | Description |
 |---|---|---|
