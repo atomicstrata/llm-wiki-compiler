@@ -855,6 +855,44 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+
+  <Tab title="Xindu">
+
+[Xindu](https://xindu.xyz) handles chat, streaming and tool calls through
+`https://xindu.xyz/v1/chat/completions`.
+
+<Warning>
+  Prompts, source excerpts and wiki content leave your machine and may reach
+  upstream model providers. llmwiki has not verified who serves each route or
+  how long they retain data. Check the terms for your route before sending private sources.
+</Warning>
+
+[Get API Key](https://xindu.xyz) and supply `XINDU_API_KEY` through your shell or secret manager.
+A missing or blank key stops the request. The adapter uses its own key and endpoint
+even when you have OpenAI credentials configured.
+
+Run this in a wiki with sources you can share:
+
+```bash
+export LLMWIKI_PROVIDER=xindu
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+This writes pages under `wiki/` and skips embedding refreshes. For semantic search,
+unset `LLMWIKI_EMBEDDINGS` and set `LLMWIKI_EMBEDDING_PROVIDER` to a configured backend
+such as `ollama`. The Xindu adapter refuses embedding calls.
+
+The default is `gpt-6.3-astra`. Set `LLMWIKI_MODEL` to a model available to your key,
+such as `claude-opus-5-6` or `gemini-4-argon`. For concept extraction, choose a route
+that accepts `tool_choice: required`. To check the model IDs available to your key:
+
+```bash
+curl -fsS https://xindu.xyz/v1/models \
+  -H "Authorization: Bearer ${XINDU_API_KEY:?Set XINDU_API_KEY first}"
+```
+
+  </Tab>
 </Tabs>
 
 ## Dedicated extraction endpoint

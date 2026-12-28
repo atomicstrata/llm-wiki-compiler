@@ -75,6 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Providers
 
+- Add `LLMWIKI_PROVIDER=xindu` for chat, streaming and tool calls with
+  `XINDU_API_KEY`. The default model is `gpt-6.3-astra`. Configure a separate
+  embedding provider or disable embedding refreshes for compile.
+- OpenAI-compatible clients now send `stream_options` from `LLMWIKI_OPENAI_EXTRA_BODY`
+  only on streaming requests. Enabling usage receipts preserves other stream options.
+
 - **Sidehop provider.** `LLMWIKI_PROVIDER=sidehop` sends chat and tool calls to
   Sidehop's OpenAI-compatible API for open and uncensored models using
   `SIDEHOP_API_KEY`, with `glm-5.3` as the default model. `LLMWIKI_MODEL`

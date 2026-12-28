@@ -139,6 +139,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("SIDEHOP_API_KEY");
   });
 
+  it("reports the missing Xindu key even with a separate embedding credential", () => {
+    process.env.LLMWIKI_PROVIDER = "xindu";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "openai";
+    process.env.OPENAI_EMBEDDINGS_API_KEY = "embedding-only";
+    delete process.env.XINDU_API_KEY;
+    expect(assertUnavailableError(catchGuardError(), "xindu").missing).toEqual(["XINDU_API_KEY"]);
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;

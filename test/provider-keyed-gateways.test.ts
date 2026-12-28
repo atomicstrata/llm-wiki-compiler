@@ -16,6 +16,7 @@ describe.each([
   ["atlara", "Atlara", "ATLARA_API_KEY"],
   ["hopscotch", "Hopscotch", "HOPSCOTCH_API_KEY"],
   ["straitly", "Straitly", "STRAITLY_API_KEY"],
+  ["xindu", "Xindu", "XINDU_API_KEY"],
 ])("the %s gateway", (name, label, keyVar) => {
   it.each([undefined, "", " "])("names the missing key when it is %j", (key) => {
     stubEnv(keyVar, key);
