@@ -74,6 +74,7 @@ const PROVIDER_KEY_VARS: Record<string, string | readonly string[] | null> = {
   straitly: "STRAITLY_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   kunavo: "KUNAVO_API_KEY",
+  sidehop: "SIDEHOP_API_KEY",
   copilot: "GITHUB_TOKEN",
   atlascloud: ATLASCLOUD_API_KEY_ENV_VARS,
 };
@@ -123,7 +124,7 @@ export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
 }
 
 /** Chat providers whose own embedding call always fails, so embeddings need a separate backend. */
-const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode", "atlara", "hopscotch", "straitly", "trustedrouter", "kunavo"];
+const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode", "atlara", "hopscotch", "straitly", "trustedrouter", "kunavo", "sidehop"];
 
 /** Validate the provider capabilities required by one entry point. */
 function ensureRequiredProvidersAvailable(requireEmbeddings: boolean): void {
