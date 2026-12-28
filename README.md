@@ -117,7 +117,7 @@ Do not use llmwiki as a general static-site generator, a heavy ontology database
 - **SDK.** `createWiki({ root })` drives ingest, compile, query, context, status, export, eval, and OKF import/export from TypeScript without shelling out.
 - **Open Knowledge Format exchange.** Export and import OKF bundles for portable, markdown-native knowledge exchange. External OKF imports are staged through the review queue by default; trusted bundles can be written live explicitly.
 - **Other portable exports.** Export JSON, JSON-LD, GraphML, Marp slides, and `llms.txt` for downstream systems.
-- **Provider portable.** Anthropic, Claude Agent SDK local login, OpenAI Codex CLI local login, OpenAI-compatible servers, Ollama, GitHub Copilot, Atlas Cloud, OrcaRouter, Runcrate, Morse, Nodecode, Atlara, Hopscotch, Straitly, TrustedRouter, Kunavo, Sidehop, Converse-compatible gateways, and local OpenAI-compatible runtimes.
+- **Provider portable.** Anthropic, Claude Agent SDK local login, OpenAI Codex CLI local login, OpenAI-compatible servers, Ollama, GitHub Copilot, Atlas Cloud, OrcaRouter, Runcrate, Morse, Nodecode, Atlara, Hopscotch, Converse-compatible gateways, and local OpenAI-compatible runtimes. On `main` and not yet in a release: Straitly, TrustedRouter, Kunavo and Sidehop.
 
 ## Configurable Lifecycle Profiles (CLP)
 
@@ -378,7 +378,7 @@ Provider selection is environment-driven:
 | Nodecode | `LLMWIKI_PROVIDER=nodecode`, `NODECODE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Straitly | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Straitly (on main) | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | TrustedRouter (on main) | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Kunavo (on main) | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
 | Sidehop (on main) | `LLMWIKI_PROVIDER=sidehop`, `SIDEHOP_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |

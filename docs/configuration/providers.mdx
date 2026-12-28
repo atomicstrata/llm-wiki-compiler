@@ -720,7 +720,13 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Straitly">
 
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=straitly`.
+
 The `straitly` provider sends chat and tool calls to [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1`. Prompts and source excerpts sent to the model leave your machine.
+
+<Warning>
+  [Straitly's retention guide](https://straitly.ai/docs/data-retention) says it discards prompts and completions after delivery and bars their use for training. Its [privacy policy](https://straitly.ai/privacy) says it keeps billing metadata, refusal reasons and provider errors. Error messages can quote parts of a request. The policy also says contracted inference infrastructure providers cannot train on request content or retain it beyond transient processing. It lists an infrastructure provider or a third-party host for DeepSeek models. Its public pages do not say which company runs the default model, `deepseek/deepseek-v4-1-flash-1017`, or how long that company keeps content.
+</Warning>
 
 **Variables**
 
@@ -728,7 +734,7 @@ The `straitly` provider sends chat and tool calls to [Straitly](https://straitly
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `straitly` |
 | `STRAITLY_API_KEY` | Yes | Your Straitly API key |
-| `LLMWIKI_MODEL` | No | Model override. Defaults to `deepseek/deepseek-v4-1-flash-1017`; must be a model that supports tool calls |
+| `LLMWIKI_MODEL` | No | Defaults to `deepseek/deepseek-v4-1-flash-1017`. For concept extraction, choose a model that accepts `tool_choice: "required"` and returns a tool call |
 
 **Setup**
 
@@ -754,10 +760,12 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="TrustedRouter">
 
-The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1`. Model ids are `vendor/model`, such as `cerebras/gpt-oss-120b`, `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5.5` or `google/gemini-3.8-flash`. `GET https://api.trustedrouter.com/v1/models` lists the full catalogue without a key.
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=trustedrouter`.
+
+The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1`. Use a model id from its catalogue, such as `cerebras/gpt-oss-120b`, `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5.5` or `google/gemini-3.8-flash`. `GET https://api.trustedrouter.com/v1/models` lists models without a key.
 
 <Warning>
-  What TrustedRouter keeps and what an upstream provider keeps are separate. TrustedRouter's [privacy policy](https://trustedrouter.com/privacy) states that ordinary inference does not retain prompts or outputs. Upstream retention depends on the route. On 27 December 2026 the public [route list](https://api.trustedrouter.com/v1/models/cerebras/gpt-oss-120b/endpoints) for the default model named only Cerebras and marked every route as zero data retention. Other models may be served by providers that retain content: `deepseek/deepseek-v4-flash` can go to DeepSeek, which the [subprocessor list](https://trustedrouter.com/legal/subprocessors) marks as not zero retention. To require zero retention for any model, set `LLMWIKI_OPENAI_EXTRA_BODY='{"provider":{"min_privacy":"zdr"}}'`; TrustedRouter's [docs](https://trustedrouter.com/docs#require-zero-retention) say the request then fails if no route qualifies. These are the vendors' statements, which llmwiki has not verified.
+  What TrustedRouter keeps and what an upstream provider keeps are separate. TrustedRouter's [privacy policy](https://trustedrouter.com/privacy) states that ordinary inference does not retain prompts or outputs. Upstream retention depends on the route. On 27 December 2026 the public [route list](https://api.trustedrouter.com/v1/models/cerebras/gpt-oss-120b/endpoints) for the default model named only Cerebras and marked every route as zero data retention. Cerebras [says](https://inference-docs.cerebras.ai/capabilities/prompt-caching.md) cached prompt prefixes stay in memory for up to one hour. The route list can change, and llmwiki does not ask for zero retention unless you do. Other models may be served by providers that retain content: `deepseek/deepseek-v4-flash` can go to DeepSeek, which the [subprocessor list](https://trustedrouter.com/legal/subprocessors) marks as not zero retention. To require zero retention for any model, set `LLMWIKI_OPENAI_EXTRA_BODY='{"provider":{"min_privacy":"zdr"}}'`; TrustedRouter's [docs](https://trustedrouter.com/docs#require-zero-retention) say the request then fails if no route qualifies. These are the vendors' statements, which llmwiki has not verified.
 </Warning>
 
 **Variables**
@@ -766,7 +774,7 @@ The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https:
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `trustedrouter` |
 | `TRUSTEDROUTER_API_KEY` | Yes | Your TrustedRouter API key |
-| `LLMWIKI_MODEL` | No | Model override. Defaults to `cerebras/gpt-oss-120b`; must be a model that supports tool calls |
+| `LLMWIKI_MODEL` | No | Defaults to `cerebras/gpt-oss-120b`. For concept extraction, choose a model and route that accept `tool_choice: "required"` |
 
 The default model has a 131,072-token context window, and its reasoning counts toward `LLMWIKI_MAX_TOKENS`. Raise that limit if answers are cut off.
 
@@ -795,9 +803,13 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
   <Tab title="Kunavo">
 
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=kunavo`.
+
 The `kunavo` provider sends chat and tool calls to the [Kunavo](https://kunavo.com/) gateway at `https://api.kunavo.com/v1/chat/completions`.
-Calls use a [prepaid balance](https://kunavo.com/docs/billing). Prompts and source excerpts go to Kunavo and the upstream model provider.
-[Kunavo's privacy policy](https://kunavo.com/legal/privacy) describes retention of prompts and outputs for up to 180 days for troubleshooting and support. Upstream policies also apply.
+Calls use a [prepaid balance](https://kunavo.com/docs/billing).
+<Warning>
+  Prompts and source excerpts go to Kunavo and on to the upstream provider that runs the model. Kunavo [says](https://kunavo.com/) a request can pass through up to three upstream channels, which it does not name. [Kunavo's draft privacy policy](https://kunavo.com/legal/privacy), effective December 10, 2026, says Kunavo keeps prompts and outputs for up to 180 days for troubleshooting and support. Upstream providers' own retention policies also apply.
+</Warning>
 
 **Setup**
 
@@ -823,7 +835,13 @@ The Kunavo adapter rejects embedding calls, so leaving refreshes on without a se
 
   <Tab title="Sidehop">
 
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=sidehop`.
+
 The `sidehop` provider sends chat and tool calls to [Sidehop](https://sidehop.com/), an OpenAI-compatible API for open and uncensored models at `https://api.sidehop.com/v1`. Model ids are bare, such as `glm-5.3` or `deepseek-v4.1-flash-1214-uncensored`; the full list is at [sidehop.com/models](https://sidehop.com/models/).
+
+<Warning>
+  [Sidehop's privacy policy](https://sidehop.com/privacy/) says Sidehop passes requests to companies that run models or route requests. It normally discards request and response content after serving a request, with exceptions for features that store content and requests you ask support to inspect. Other companies may keep request content under their own terms. If you turn on [zero data retention](https://sidehop.com/docs/api/zero-data-retention/) for your API key, Sidehop says it passes model requests only to companies that have committed not to keep prompts or outputs. The option is not available for every model.
+</Warning>
 
 **Variables**
 
@@ -831,11 +849,11 @@ The `sidehop` provider sends chat and tool calls to [Sidehop](https://sidehop.co
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `sidehop` |
 | `SIDEHOP_API_KEY` | Yes | Your Sidehop API key, from [sidehop.com/dashboard/settings/keys](https://sidehop.com/dashboard/settings/keys/) |
-| `LLMWIKI_MODEL` | No | Model override. Defaults to `glm-5.3`; must be a model that supports forced tool calls (not `glm-5.4`, `qwen3.6-plus-uncensored` or `glm-4.7-flash-heretic`, which accept only `auto`) |
+| `LLMWIKI_MODEL` | No | Defaults to `glm-5.3`. For concept extraction, choose a model marked **Yes** in the **Tools** column of the [catalogue](https://sidehop.com/models/). Sidehop lists `glm-5.4`, `qwen3.6-plus-uncensored` and `glm-4.7-flash-heretic` as **Auto only**. These models do not support the forced tool choice llmwiki uses. |
 
 **Setup**
 
-Sidehop has no embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+llmwiki does not use Sidehop for embeddings, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
 
 ```bash
 export LLMWIKI_PROVIDER=sidehop
