@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "bun:test";
+import ts from "typescript";
 import { afterEach, beforeEach } from "../config/storage-profile-hooks.js";
 import { BUILD_INPUT_FILES } from "../../scripts/build-public-release.mjs";
 import { refusedModuleKind } from "../../scripts/public-boundary/artifact.mjs";
@@ -135,6 +136,18 @@ describe("the real tree", () => {
     expect(BUILD_INPUT_FILES).toContain("scripts/public-boundary/composition.mjs");
     expect(BUILD_INPUT_FILES).not.toContain("package-lock.json");
     expect(BUILD_INPUT_FILES.filter((file) => !existsSync(path.join(REPO, file)))).toEqual([]);
+  });
+
+  it("records every local module the release gate loads as a build input", () => {
+    const loaded = new Set(["scripts/check-public-boundary.mjs"]);
+    for (const file of loaded) {
+      const { importedFiles } = ts.preProcessFile(readFileSync(path.join(REPO, file), "utf8"), true, true);
+      for (const { fileName } of importedFiles) {
+        if (fileName.startsWith(".")) loaded.add(path.posix.join(path.posix.dirname(file), fileName));
+      }
+    }
+    expect([...loaded]).toContain("scripts/public-boundary/graph.mjs");
+    expect([...loaded].filter((file) => !BUILD_INPUT_FILES.includes(file))).toEqual([]);
   });
 
   it("resolves every per-module import the public CLI makes, and the core package exports ./modules/*", () => {
