@@ -289,6 +289,14 @@ export interface ExportWiki {
 }
 
 /**
+ * The one collation the export's page order comes from, whatever the host's locale is.
+ * `localeCompare` with no locale follows the host, and under zh-CN Han characters sort
+ * before Latin ones: the same wiki exported its CJK-titled pages first there and last
+ * everywhere else, and a golden of the export held only on an English host.
+ */
+const TITLE_COLLATOR = new Intl.Collator("en");
+
+/**
  * {@link collectExportPages} over {@link ExportPageSources}: THE ONE BODY. One
  * step after another: the raw pages; the classified state, then the freshness
  * snapshot over it; then the filters, the decoration and the title sort.
@@ -301,7 +309,7 @@ export async function collectExportWikiFrom(sources: ExportPageSources): Promise
   const pages = kept
     .map((page) => toExportPage(page, snapshot, sourceHashes))
     .filter((page) => page.freshnessStatus !== "orphaned");
-  pages.sort((a, b) => a.title.localeCompare(b.title));
+  pages.sort((a, b) => TITLE_COLLATOR.compare(a.title, b.title));
   return { pages, linkPages: raw.map(toLinkPage) };
 }
 
