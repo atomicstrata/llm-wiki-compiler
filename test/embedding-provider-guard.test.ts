@@ -38,6 +38,7 @@ const { setEnv, restore } = createEnvSnapshot([
   "ATLARA_API_KEY",
   "HOPSCOTCH_API_KEY",
   "STRAITLY_API_KEY",
+  "TRUSTEDROUTER_API_KEY",
 ]);
 
 afterEach(restore);
@@ -114,6 +115,8 @@ const CHAT_ONLY_GATEWAYS = [
   { provider: "atlara", keyVar: "ATLARA_API_KEY" },
   { provider: "hopscotch", keyVar: "HOPSCOTCH_API_KEY" },
   { provider: "straitly", keyVar: "STRAITLY_API_KEY" },
+  { provider: "trustedrouter", keyVar: "TRUSTEDROUTER_API_KEY" },
+  { provider: "kunavo", keyVar: "KUNAVO_API_KEY" },
 ] as const;
 
 for (const { provider, keyVar } of CHAT_ONLY_GATEWAYS) {
