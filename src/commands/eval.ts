@@ -164,7 +164,7 @@ export async function evalHistoryCommand(options: HistoryOptions = {}): Promise<
 
 /** {@link evalHistoryCommand} over the history file's reads: THE ONE BODY. */
 export async function evalHistoryCommandFrom(reads: EvalFileReads, options: HistoryOptions): Promise<void> {
-  const n = parseInt(options.n ?? "10", 10);
+  const n = parsePositiveCount(options.n ?? "10", "--n");
   const reports = await loadHistoryFrom(reads, n);
   if (options.out === "json") {
     console.log(JSON.stringify(reports, null, 2));
@@ -175,11 +175,38 @@ export async function evalHistoryCommandFrom(reads: EvalFileReads, options: Hist
 
 interface JudgementsOptions { score?: string; page?: string; n?: string; out?: string }
 
+/**
+ * Parse a `--n <count>` value as a positive integer, the same way `--sample` is.
+ * `parseInt` accepted "2abc" and turned "abc" into NaN, and `slice` then read a
+ * negative or zero count from the wrong end or not at all.
+ * @throws if the value is not a positive integer.
+ */
+function parsePositiveCount(raw: string, flag: string): number {
+  if (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 1) {
+    throw new Error(`${flag} must be a positive integer (got "${raw}")`);
+  }
+  return Number(raw);
+}
+
+/**
+ * Parse `eval judgements --score` as one of the three support scores.
+ * @throws if the value is not 0, 1 or 2.
+ */
+function parseJudgementScore(raw: string): number {
+  if (!/^[012]$/.test(raw.trim())) {
+    throw new Error(`--score must be 0, 1 or 2 (got "${raw}")`);
+  }
+  return Number(raw);
+}
+
 function filterJudgements(judgements: Awaited<ReturnType<typeof loadCitationCacheFrom>>, options: JudgementsOptions) {
   let result = judgements;
-  if (options.score !== undefined) result = result.filter((j) => j.score === parseInt(options.score!, 10));
+  if (options.score !== undefined) {
+    const score = parseJudgementScore(options.score);
+    result = result.filter((j) => j.score === score);
+  }
   if (options.page) result = result.filter((j) => j.pageSlug === options.page);
-  if (options.n !== undefined) result = result.slice(0, parseInt(options.n, 10));
+  if (options.n !== undefined) result = result.slice(0, parsePositiveCount(options.n, "--n"));
   return result;
 }
 
