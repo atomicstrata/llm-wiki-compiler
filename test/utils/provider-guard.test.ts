@@ -131,6 +131,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(assertUnavailableError(catchGuardError(), "kunavo").missing).toEqual(["KUNAVO_API_KEY"]);
   });
 
+  it("throws ProviderUnavailableError naming SIDEHOP_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "sidehop";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.SIDEHOP_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "sidehop");
+    expect(err.missing).toContain("SIDEHOP_API_KEY");
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;
