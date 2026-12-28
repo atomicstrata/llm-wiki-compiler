@@ -93,6 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `llmwiki eval history --n`, `llmwiki eval judgements --n` and `--score` refuse invalid values with an error. Before, `--n abc` showed every run and `--n -1` left out the oldest. A count is written in digits only, so `--n +2` is refused too. Thanks to lurui1997 ([#411](https://github.com/atomicstrata/llm-wiki-compiler/pull/411)).
 - `.vtt` transcripts no longer keep WebVTT markup. A voice tag such as `<v Alice>`, which Microsoft Teams writes, starts a line with `Alice: `. Styling and word-timing tags and cue settings are removed, and character references such as `&amp;`, `&quot;` and `&#38;` are decoded. Ingest a transcript again to update text saved earlier.
 - A provider that streams a large reply in many small pieces is decoded in linear time; before, each piece copied everything received so far (#366, thanks to Ciastekbatak). The decoder also accepts plain `Uint8Array` chunks again, which a host backend may hand over.
 
