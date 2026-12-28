@@ -258,7 +258,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 |---|---|---|
 | `STRAITLY_API_KEY` | Yes (for `straitly` provider) | API key for [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1` (keys at [straitly.ai/app/keys](https://straitly.ai/app/keys)). The default model is `deepseek/deepseek-v4-1-flash-1017` and `LLMWIKI_MODEL` overrides it |
 
-An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.straitly.ai/v1/models` lists the catalogue). Embeddings are not wired up for this provider.
+For concept extraction, choose a model that accepts `tool_choice: "required"` and returns a tool call. `GET https://api.straitly.ai/v1/models` lists the models and the parameters they support. Embeddings are not wired up for this provider.
 
 ---
 
@@ -266,9 +266,9 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 | Variable | Required | Description |
 |---|---|---|
-| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). Model ids are `vendor/model`. The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the model; see the [provider notes](/configuration/providers) for how to require zero retention |
+| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the route; see the [provider notes](/configuration/providers) for how to require zero retention |
 
-An override can be any model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.trustedrouter.com/v1/models` lists the catalogue without a key). Embeddings are not wired up for this provider.
+For concept extraction, choose a model and route that accept `tool_choice: "required"`. `GET https://api.trustedrouter.com/v1/models/{vendor}/{model}/endpoints` lists the routes of a model. Embeddings are not wired up for this provider.
 
 ---
 

@@ -9,21 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Providers
 
-- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
-  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
-  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
-  overrides it. Straitly embeddings are not wired up in llmwiki; disable
-  embedding refreshes or choose a separate embedding provider.
 - `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` now apply only to the `openai` provider. Before, `atlara`, `atlascloud`, `copilot`, `hopscotch`, `minimax`, `morse`, `nodecode`, `orcarouter`, `runcrate` and `ollama` inherited these settings from the OpenAI client, so the organization, project and custom headers could reach those services, and an `Authorization` line in `OPENAI_CUSTOM_HEADERS` replaced the provider's own key. `OPENAI_ADMIN_KEY` is now also turned off for them as a precaution; chat and embedding requests did not send it. If you relied on `OPENAI_CUSTOM_HEADERS` to add headers for one of these providers, such as for a proxy in front of Ollama, those headers are no longer sent. A key or endpoint made only of whitespace is now refused when the provider is created.
 - With `morse` or `nodecode` and no `LLMWIKI_MODEL`, the CLI now warns once per process, unless output is quiet, that the default is an uncensored or abliterated model and names it. The SDK and MCP server do not warn, so pin the model there. The defaults are unchanged. Set `LLMWIKI_MODEL` explicitly; a future release will require it.
 - The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
-- **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
-  tool calls to TrustedRouter's OpenAI-compatible router using
-  `TRUSTEDROUTER_API_KEY`, with `cerebras/gpt-oss-120b` as the default model.
-  `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
-  tool calls. Retention depends on the model's upstream providers; the provider
-  docs show how to require zero retention. The adapter handles chat and tool
-  calls only; disable embedding refreshes or choose a separate embedding provider.
+- Add three chat gateways: `kunavo` (`KUNAVO_API_KEY`, default model `claude-haiku-4-5`), `trustedrouter` (`TRUSTEDROUTER_API_KEY`, `cerebras/gpt-oss-120b`) and `straitly` (`STRAITLY_API_KEY`, `deepseek/deepseek-v4-1-flash-1017`). Select one with `LLMWIKI_PROVIDER` and another model with `LLMWIKI_MODEL`; extracting concepts through one of these gateways needs a model that accepts `tool_choice: "required"`. They serve no embeddings in llmwiki: for `compile`, choose a separate embedding provider or skip the refresh with `--no-embeddings` or `LLMWIKI_EMBEDDINGS=off`. What each service says it keeps is in the provider docs. Thanks to dk ([#346](https://github.com/atomicstrata/llm-wiki-compiler/pull/346)), Joseph Perla ([#371](https://github.com/atomicstrata/llm-wiki-compiler/pull/371)) and Hashim Syed ([#352](https://github.com/atomicstrata/llm-wiki-compiler/pull/352)).
 
 ### Review
 

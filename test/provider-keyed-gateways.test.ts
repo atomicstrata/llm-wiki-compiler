@@ -15,6 +15,7 @@ describe.each([
   ["nodecode", "Nodecode", "NODECODE_API_KEY"],
   ["atlara", "Atlara", "ATLARA_API_KEY"],
   ["hopscotch", "Hopscotch", "HOPSCOTCH_API_KEY"],
+  ["trustedrouter", "TrustedRouter", "TRUSTEDROUTER_API_KEY"],
   ["straitly", "Straitly", "STRAITLY_API_KEY"],
 ])("the %s gateway", (name, label, keyVar) => {
   it.each([undefined, "", " "])("names the missing key when it is %j", (key) => {

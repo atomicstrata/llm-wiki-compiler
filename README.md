@@ -379,8 +379,8 @@ Provider selection is environment-driven:
 | Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Straitly | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| TrustedRouter (on main) | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Kunavo (on main) | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
+| TrustedRouter | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Kunavo | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
 
 See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the provider notes before sending private sources.
 
