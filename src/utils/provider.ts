@@ -35,6 +35,7 @@ import { MorseProvider } from "../providers/morse.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
+import { KunavoProvider } from "../providers/kunavo.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -165,6 +166,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getCopilotProvider();
     case "atlascloud":
       return getAtlasCloudProvider();
+    case "kunavo":
+      return new KunavoProvider(getModelForProvider("kunavo"), process.env.KUNAVO_API_KEY);
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
