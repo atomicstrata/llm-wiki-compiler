@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Ingest
 
-- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its byte-order mark, `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters.
+- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its byte-order mark, `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters. A `<meta>` tag that is only text in a script or title is ignored. So is a `utf-16le` or `utf-16be` header on a page served as HTML or XML that starts with an ordinary one-byte doctype or `<html>`, `<head>`, `<meta>`, `<title>` or `<body>` tag.
 - `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file".
 - Add `maxSourceChars` to SDK `ingest` and `ingestText`: the most characters of one source to keep, in place of `LLMWIKI_MAX_SOURCE_CHARS` for that call. The default stays 100,000. `SDK_FEATURES.maxSourceChars` tells whether a version supports it.
 - Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
