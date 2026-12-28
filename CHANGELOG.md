@@ -9,9 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Providers
 
+- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
+  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
+  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
+  overrides it. Straitly embeddings are not wired up in llmwiki; disable
+  embedding refreshes or choose a separate embedding provider.
 - `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` now apply only to the `openai` provider. Before, `atlara`, `atlascloud`, `copilot`, `hopscotch`, `minimax`, `morse`, `nodecode`, `orcarouter`, `runcrate` and `ollama` inherited these settings from the OpenAI client, so the organization, project and custom headers could reach those services, and an `Authorization` line in `OPENAI_CUSTOM_HEADERS` replaced the provider's own key. `OPENAI_ADMIN_KEY` is now also turned off for them as a precaution; chat and embedding requests did not send it. If you relied on `OPENAI_CUSTOM_HEADERS` to add headers for one of these providers, such as for a proxy in front of Ollama, those headers are no longer sent. A key or endpoint made only of whitespace is now refused when the provider is created.
 - With `morse` or `nodecode` and no `LLMWIKI_MODEL`, the CLI now warns once per process, unless output is quiet, that the default is an uncensored or abliterated model and names it. The SDK and MCP server do not warn, so pin the model there. The defaults are unchanged. Set `LLMWIKI_MODEL` explicitly; a future release will require it.
 - The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
+- **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
+  tool calls to TrustedRouter's OpenAI-compatible router using
+  `TRUSTEDROUTER_API_KEY`, with `cerebras/gpt-oss-120b` as the default model.
+  `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
+  tool calls. Retention depends on the model's upstream providers; the provider
+  docs show how to require zero retention. The adapter handles chat and tool
+  calls only; disable embedding refreshes or choose a separate embedding provider.
 
 ### Review
 
@@ -60,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `llmwiki compile --rebuild-source <ids...>` and SDK `rebuildSources`: extract named unchanged sources again without a stored snapshot. The request is additive and is bound to a batch run's identity.
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
 - Add an optional dedicated extraction route (`LLMWIKI_EXTRACTION_MODEL`, `LLMWIKI_EXTRACTION_BASE_URL`, `LLMWIKI_EXTRACTION_API_KEY`, all three or none). Only concept extraction uses it; page writing and embeddings keep their own provider and keys, and the extraction request does not inherit SDK custom headers, admin key, organization or project settings, or `LLMWIKI_OPENAI_EXTRA_BODY`. A partial set fails before any request. The endpoint receives the concept schema as a non-strict JSON `response_format`, and llmwiki validates the reply locally; a refused, truncated or schema-invalid reply fails without retry or fallback. The extraction reuse fingerprint covers the route's model and base URL, never the key, and the active concept budget. With none set, behavior is unchanged.
+
+### Providers
+
+- **Sidehop provider.** `LLMWIKI_PROVIDER=sidehop` sends chat and tool calls to
+  Sidehop's OpenAI-compatible API for open and uncensored models using
+  `SIDEHOP_API_KEY`, with `glm-5.3` as the default model. `LLMWIKI_MODEL`
+  overrides it. Sidehop has no embeddings endpoint; disable embedding refreshes
+  or choose a separate embedding provider.
 
 ### Viewer
 
