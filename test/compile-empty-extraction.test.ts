@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { compileAndReport } from "../src/compiler/index.js";
 import { createWiki } from "../src/sdk/wiki.js";
 import { AnthropicProvider } from "../src/providers/anthropic.js";
@@ -28,6 +29,21 @@ async function readBatch() {
   return parseFrontmatter(await readFile(path.join(ctx.dir, "wiki/concepts/batch.md"), "utf8"));
 }
 
+/** Compile, and return the line with the totals, without its colors. */
+async function totalsOfCompile(): Promise<string | undefined> {
+  const log = vi.spyOn(console, "log").mockClear();
+  await compileAndReport(ctx.dir, { embeddings: false });
+  return log.mock.calls.flat().map((line) => stripVTControlCharacters(String(line))).find((line) => line.includes(" skipped, "));
+}
+
+/** Remove the saved extractions, as in a project last compiled by a version without them. */
+async function forgetExtractions(): Promise<void> {
+  const file = path.join(ctx.dir, ".llmwiki/state.json");
+  const state = JSON.parse(await readFile(file, "utf8"));
+  for (const source of Object.values<Record<string, unknown>>(state.sources)) delete source.extraction;
+  await writeFile(file, JSON.stringify(state));
+}
+
 describe("successful empty concept extraction", () => {
   it("keeps the default no-concepts result retryable through the SDK", async () => {
     const extract = vi.spyOn(AnthropicProvider.prototype, "toolCall").mockResolvedValue(EMPTY);
@@ -38,6 +54,27 @@ describe("successful empty concept extraction", () => {
     await wiki.compile({ embeddings: false });
     expect(extract).toHaveBeenCalledTimes(2);
   });
+
+  it("counts a source without a usable answer as failed, not as compiled", async () => {
+    vi.spyOn(AnthropicProvider.prototype, "toolCall").mockImplementation(async (system) => system.endsWith("Batch evidence.") ? TOPIC : EMPTY);
+    vi.spyOn(AnthropicProvider.prototype, "complete").mockResolvedValue("Documented batch.");
+    expect(await totalsOfCompile()).toBe("✓ 0 compiled, 0 skipped, 0 deleted, 1 failed");
+    await writeFile(path.join(ctx.dir, "sources/other.md"), "Batch evidence.");
+    expect(await totalsOfCompile()).toBe("✓ 1 compiled, 0 skipped, 0 deleted, 1 failed");
+  });
+
+  it.each([[TOPIC, "✓ 2 compiled, 1 skipped, 0 deleted"], [EMPTY, "✓ 1 compiled, 1 skipped, 0 deleted, 1 failed"]])(
+    "counts an unchanged source once when a new one makes it be read again (%s)", async (again, totals) => {
+      const own = TOPIC.replace("Batch", "Other");
+      const extract = vi.spyOn(AnthropicProvider.prototype, "toolCall").mockImplementation(async (system) => system.endsWith("Other evidence.") ? own : TOPIC);
+      vi.spyOn(AnthropicProvider.prototype, "complete").mockResolvedValue("Documented batch.");
+      await writeFile(path.join(ctx.dir, "sources/other.md"), "Other evidence.");
+      await compileAndReport(ctx.dir, { embeddings: false });
+      await forgetExtractions();
+      extract.mockImplementation(async (system) => system.endsWith("New evidence.") ? TOPIC : again);
+      await writeFile(path.join(ctx.dir, "sources/new.md"), "New evidence.");
+      expect(await totalsOfCompile()).toBe(totals);
+    });
 
   it("records a no-page success and skips the next unchanged compile", async () => {
     const extract = vi.spyOn(AnthropicProvider.prototype, "toolCall").mockResolvedValue(EMPTY);
@@ -114,4 +151,37 @@ describe("invalid concept extraction", () => {
       expect(render).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("a source read in sections without a page limit", () => {
+  const FILLER = "Filler text.\n".repeat(90);
+  const OPTIONS = { noPagesLimit: true, sectionBytes: 1_000, embeddings: false } as const;
+  const previousIn = (system: string): string[] => JSON.parse(/Previous slugs \(data\): (.*)/.exec(system)?.[1] ?? "[]");
+
+  /** Compile a source with Batch in its first section, then remove it and compile with one answer per section. */
+  async function removeBatch(...answers: object[]) {
+    const extract = vi.spyOn(AnthropicProvider.prototype, "toolCall").mockImplementation(async (system) => system.includes("Batch evidence.") ? TOPIC : EMPTY);
+    vi.spyOn(AnthropicProvider.prototype, "complete").mockResolvedValue("Documented batch.");
+    await writeFile(path.join(ctx.dir, "sources/sample.md"), `Batch evidence.\n${FILLER}`);
+    await compileAndReport(ctx.dir, OPTIONS);
+    const asked: string[][] = [];
+    extract.mockImplementation(async (system) => JSON.stringify(answers[asked.push(previousIn(system)) - 1]));
+    await writeFile(path.join(ctx.dir, "sources/sample.md"), FILLER);
+    const { errors } = await compileAndReport(ctx.dir, OPTIONS);
+    expect(asked).toEqual([["batch"], ["batch"]]);
+    return errors;
+  }
+  const SILENT = { concepts: [] };
+  const WITHDRAWN = { concepts: [], withdrawn_slugs: ["batch"] };
+
+  it.each([[SILENT, SILENT], [WITHDRAWN, SILENT], [SILENT, WITHDRAWN]])("keeps a page unless both sections withdraw it: %j, %j", async (...answers) => {
+    expect(await removeBatch(...answers)).toEqual(["No concepts extracted from sample.md"]);
+    expect((await readBatch()).meta.orphaned).toBeUndefined();
+    expect((await readState(ctx.dir)).sources["sample.md"].hash).toBe("");
+  });
+
+  it("drops a page once every section says that it does not support it", async () => {
+    expect(await removeBatch(WITHDRAWN, WITHDRAWN)).toEqual([]);
+    expect((await readBatch()).meta.orphaned).toBe(true);
+  });
 });

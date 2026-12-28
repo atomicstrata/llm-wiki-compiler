@@ -73,6 +73,17 @@ export async function logCompileWith(
   await append("compile", heading, { details });
 }
 
+/**
+ * What happened to each source, every one counted once. An unchanged source
+ * that was used again because it shares a page with a changed one is not skipped.
+ */
+function totalsLine(buckets: ChangeBuckets, extractions: readonly ExtractionResult[], failed: number): string {
+  const used = new Set(extractions.map((result) => result.sourceFile));
+  const skipped = buckets.unchanged.filter(({ file }) => !used.has(file)).length;
+  const totals = `${used.size - failed} compiled, ${skipped} skipped, ${buckets.deleted.length} deleted`;
+  return failed > 0 ? `${totals}, ${failed} failed` : totals;
+}
+
 /** Build the structured CompileResult and emit the CLI completion banner. */
 export function summarizeCompile(
   buckets: ChangeBuckets,
@@ -81,9 +92,8 @@ export function summarizeCompile(
   options: CompileOptions,
 ): CompileResult {
   output.header("Compilation complete");
-  output.status("✓", output.success(
-    `${buckets.toCompile.length} compiled, ${buckets.unchanged.length} skipped, ${buckets.deleted.length} deleted`,
-  ));
+  const failed = extractions.filter((result) => result.failed).map((result) => result.sourceFile);
+  output.status("✓", output.success(totalsLine(buckets, extractions, failed.length)));
   if (generation.candidates.length > 0) {
     output.status("?", output.info(
       reviewSummaryLine(generation),
@@ -92,12 +102,7 @@ export function summarizeCompile(
     output.status("→", output.dim('Next: llmwiki query "your question here"'));
   }
 
-  const errors = [...generation.errors];
-  for (const result of extractions) {
-    if (result.failed) {
-      errors.push(`No concepts extracted from ${result.sourceFile}`);
-    }
-  }
+  const errors = [...generation.errors, ...failed.map((file) => `No concepts extracted from ${file}`)];
 
   // Concept-page slugs first, then seed-page slugs from the same run, so
   // downstream consumers see every page the compile actually produced.
