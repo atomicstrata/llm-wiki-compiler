@@ -9,10 +9,11 @@ import { PROVIDER_MODELS } from "../src/utils/constants.js";
 import * as output from "../src/utils/output.js";
 import { getProvider } from "../src/utils/provider.js";
 
-const ENV_NAMES = ["LLMWIKI_PROVIDER", "LLMWIKI_MODEL", "MORSE_API_KEY", "NODECODE_API_KEY"] as const;
+const ENV_NAMES = ["LLMWIKI_PROVIDER", "LLMWIKI_MODEL", "MORSE_API_KEY", "NODECODE_API_KEY", "BF16_API_KEY"] as const;
 const WARNED = [
   { name: "morse", keyName: "MORSE_API_KEY", nature: "an uncensored variant" },
   { name: "nodecode", keyName: "NODECODE_API_KEY", nature: "abliterated version of DeepSeek V4.1 Flash" },
+  { name: "bf16", keyName: "BF16_API_KEY", nature: "uncensored variant of DeepSeek V4.1 Flash 1214" },
 ] as const;
 
 let saved: Array<[string, string | undefined]>;

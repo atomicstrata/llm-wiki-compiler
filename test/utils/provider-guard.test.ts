@@ -107,6 +107,21 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("HOPSCOTCH_API_KEY");
   });
 
+  it("throws ProviderUnavailableError naming BF16_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "bf16";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.BF16_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "bf16");
+    expect(err.missing).toContain("BF16_API_KEY");
+  });
+
+  it("accepts the bf16 provider when BF16_API_KEY is set", () => {
+    process.env.LLMWIKI_PROVIDER = "bf16";
+    process.env.BF16_API_KEY = "bf16-test-key";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    expect(() => ensureProviderAvailable()).not.toThrow();
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;

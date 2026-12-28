@@ -118,6 +118,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "bf16",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -164,6 +165,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // bf16.ai exposes uncensored open-weight models and smart routers; this
+  // default supports the tool calls compile's extraction pass needs.
+  bf16: "deepseek/deepseek-v4.1-flash-uncensored",
 };
 
 /** Default Ollama API base URL. */
@@ -195,6 +199,9 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
+
+/** BF16 OpenAI-compatible API base URL. */
+export const BF16_BASE_URL = "https://api.bf16.ai/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

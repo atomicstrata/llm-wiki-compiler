@@ -14,6 +14,7 @@ import { PROVIDER_MODELS } from "../utils/constants.js";
 const DEFAULT_MODEL_NATURE = {
   morse: "an uncensored variant that Morse's catalogue lists with a single provider",
   nodecode: "which Nodecode describes as an abliterated version of DeepSeek V4.1 Flash, modified to refuse less",
+  bf16: "which bf16.ai describes as an uncensored variant of DeepSeek V4.1 Flash 1214 modified for far fewer refusals",
 } as const;
 
 /** Providers already warned about, so a per-call provider build stays quiet. */

@@ -718,6 +718,48 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="BF16">
+
+The `bf16` provider sends chat and tool calls to [bf16.ai](https://bf16.ai), an OpenAI-compatible inference API at `https://api.bf16.ai/v1`. Create an API key at [bf16.ai/docs/api-keys](https://bf16.ai/docs/api-keys).
+
+<Warning>
+  The default model, `deepseek/deepseek-v4.1-flash-uncensored`, is an uncensored variant modified for far fewer refusals. Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it. bf16.ai's [privacy policy](https://bf16.ai/privacy) states zero prompt and completion storage; these are the provider's statements, not guarantees independently verified by llmwiki.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `bf16` |
+| `BF16_API_KEY` | Yes | Your bf16.ai API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `deepseek/deepseek-v4.1-flash-uncensored`; must be a model that supports tool calls |
+
+**Setup**
+
+bf16.ai has no embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=bf16
+export BF16_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Choosing a model**
+
+`GET https://api.bf16.ai/v1/models` lists the live catalogue without an API key, and [bf16.ai/pricing.json](https://bf16.ai/pricing.json) publishes current per-token pricing. As of December 2026, the catalogue exposes 11 tool-capable endpoints (1M context window, 131K max output): 4 smart routers (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`) and 7 concrete uncensored models, including the default `deepseek/deepseek-v4.1-flash-uncensored` ($0.0765 / $0.03 cached / $0.342 per 1M tokens) and `zai-org/glm-5.4-uncensored` ($2.00 / $0.28 cached / $4.40 per 1M tokens; slower output than GLM-5.3).
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep bf16.ai for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=bf16
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
 
 ## Dedicated extraction endpoint
