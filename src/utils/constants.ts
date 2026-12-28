@@ -119,6 +119,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "atlara",
   "hopscotch",
   "trustedrouter",
+  "kunavo",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -168,6 +169,8 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // TrustedRouter ids are `vendor/model`; every route it lists for this default
   // supports the tool calls compile needs and is marked zero data retention.
   trustedrouter: "cerebras/gpt-oss-120b",
+  // Compilation needs a chat model that accepts required tool calls.
+  kunavo: "claude-haiku-4-5",
 };
 
 /** Default Ollama API base URL. */
@@ -202,6 +205,9 @@ export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
 
 /** TrustedRouter OpenAI-compatible API base URL. */
 export const TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1";
+
+/** Kunavo's OpenAI-compatible API root. */
+export const KUNAVO_BASE_URL = "https://api.kunavo.com/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

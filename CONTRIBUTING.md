@@ -28,10 +28,11 @@ Thanks for your interest in contributing! This guide covers the fork-and-PR work
 
 ### Working across packages
 
-Use Bun 1.3 or later and run installation, build and test commands from the
-repository root. Bun workspaces link the supporting packages automatically;
-`bun run build` builds core, local workflows and the public facade in order.
-You do not need to publish packages or open multiple PRs for one feature.
+Use the Bun version pinned in `package.json` and run installation, build and
+test commands from the repository root. Bun workspaces link the supporting
+packages automatically; `bun run build` builds core, local workflows and the
+public facade in order. You do not need to publish packages or open multiple
+PRs for one feature.
 
 Applications import `llm-wiki-compiler`. Its public scoped dependencies,
 `@atomicstrata/llmwiki-core` and `@atomicstrata/llmwiki-local-workflows`, expose
