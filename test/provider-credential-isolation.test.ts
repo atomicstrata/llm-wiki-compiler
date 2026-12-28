@@ -25,6 +25,7 @@ const gateways = [
   ["trustedrouter", "TRUSTEDROUTER_API_KEY", "https://api.trustedrouter.com/v1"],
   ["kunavo", "KUNAVO_API_KEY", "https://api.kunavo.com/v1"],
   ["sidehop", "SIDEHOP_API_KEY", "https://api.sidehop.com/v1"],
+  ["voight", "VOIGHT_API_KEY", "https://gateway.voight.xyz/v1"],
   // Ollama takes no key variable; its client always sends the placeholder "ollama".
   ["ollama", null, "http://ollama.invalid:11434/v1"],
 ] as const;

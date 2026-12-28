@@ -139,6 +139,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("SIDEHOP_API_KEY");
   });
 
+  it("throws ProviderUnavailableError naming VOIGHT_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "voight";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.VOIGHT_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "voight");
+    expect(err.missing).toContain("VOIGHT_API_KEY");
+  });
+
   it("throws ProviderUnavailableError with both Atlas Cloud key aliases when missing", () => {
     process.env.LLMWIKI_PROVIDER = "atlas-cloud";
     delete process.env.ATLASCLOUD_API_KEY;

@@ -80,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SIDEHOP_API_KEY`, with `glm-5.3` as the default model. `LLMWIKI_MODEL`
   overrides it. Sidehop has no embeddings endpoint; disable embedding refreshes
   or choose a separate embedding provider.
+- **Voight provider.** `LLMWIKI_PROVIDER=voight` sends chat and tool calls to
+  Voight's OpenAI-compatible gateway using `VOIGHT_API_KEY`, with
+  `qwen/qwen3.8-27b` as the default model. `LLMWIKI_MODEL` overrides it. Voight
+  has no embeddings endpoint; disable embedding refreshes or choose a separate
+  embedding provider.
 
 ### Viewer
 
