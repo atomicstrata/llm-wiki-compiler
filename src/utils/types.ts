@@ -192,6 +192,7 @@ export interface PageSummary {
 
 /** Structured result returned by the compile pipeline. */
 export interface CompileResult {
+  /** The sources this run set out to compile, also those that failed: see `errors`. */
   compiled: number;
   skipped: number;
   deleted: number;
