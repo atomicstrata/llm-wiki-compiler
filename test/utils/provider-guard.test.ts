@@ -107,6 +107,14 @@ describe("ensureProviderAvailable error taxonomy", () => {
     expect(err.missing).toContain("HOPSCOTCH_API_KEY");
   });
 
+  it("throws ProviderUnavailableError naming STRAITLY_API_KEY when it is missing", () => {
+    process.env.LLMWIKI_PROVIDER = "straitly";
+    process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";
+    delete process.env.STRAITLY_API_KEY;
+    const err = assertUnavailableError(catchGuardError(), "straitly");
+    expect(err.missing).toContain("STRAITLY_API_KEY");
+  });
+
   it("throws ProviderUnavailableError naming TRUSTEDROUTER_API_KEY when it is missing", () => {
     process.env.LLMWIKI_PROVIDER = "trustedrouter";
     process.env.LLMWIKI_EMBEDDING_PROVIDER = "ollama";

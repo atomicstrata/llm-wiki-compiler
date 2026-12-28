@@ -37,6 +37,7 @@ import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
 import { KunavoProvider } from "../providers/kunavo.js";
 import { TrustedRouterProvider } from "../providers/trustedrouter.js";
+import { StraitlyProvider } from "../providers/straitly.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -110,6 +111,7 @@ const KEYED_GATEWAYS = {
   atlara: { label: "Atlara", keyVar: "ATLARA_API_KEY", Provider: AtlaraProvider },
   hopscotch: { label: "Hopscotch", keyVar: "HOPSCOTCH_API_KEY", Provider: HopscotchProvider },
   trustedrouter: { label: "TrustedRouter", keyVar: "TRUSTEDROUTER_API_KEY", Provider: TrustedRouterProvider },
+  straitly: { label: "Straitly", keyVar: "STRAITLY_API_KEY", Provider: StraitlyProvider },
 } satisfies Record<string, KeyedGateway>;
 
 function isKeyedGateway(providerName: string): providerName is keyof typeof KEYED_GATEWAYS {
