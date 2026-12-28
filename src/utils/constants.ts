@@ -122,6 +122,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "trustedrouter",
   "kunavo",
   "sidehop",
+  "voight",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -178,6 +179,9 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // compile's extraction pass sends `tool_choice: required`; this default accepts
   // it, while some Sidehop models only accept `auto`.
   sidehop: "glm-5.3",
+  // Voight ids are `vendor/model`; this default accepts `tool_choice: required`,
+  // which compile's extraction pass sends.
+  voight: "qwen/qwen3.8-27b",
 };
 
 /** Default Ollama API base URL. */
@@ -221,6 +225,9 @@ export const KUNAVO_BASE_URL = "https://api.kunavo.com/v1";
 
 /** Sidehop OpenAI-compatible API base URL. */
 export const SIDEHOP_BASE_URL = "https://api.sidehop.com/v1";
+
+/** Voight OpenAI-compatible API base URL. */
+export const VOIGHT_BASE_URL = "https://gateway.voight.xyz/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

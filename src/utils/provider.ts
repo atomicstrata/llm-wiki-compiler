@@ -39,6 +39,7 @@ import { KunavoProvider } from "../providers/kunavo.js";
 import { TrustedRouterProvider } from "../providers/trustedrouter.js";
 import { StraitlyProvider } from "../providers/straitly.js";
 import { SidehopProvider } from "../providers/sidehop.js";
+import { VoightProvider } from "../providers/voight.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -114,6 +115,7 @@ const KEYED_GATEWAYS = {
   trustedrouter: { label: "TrustedRouter", keyVar: "TRUSTEDROUTER_API_KEY", Provider: TrustedRouterProvider },
   straitly: { label: "Straitly", keyVar: "STRAITLY_API_KEY", Provider: StraitlyProvider },
   sidehop: { label: "Sidehop", keyVar: "SIDEHOP_API_KEY", Provider: SidehopProvider },
+  voight: { label: "Voight", keyVar: "VOIGHT_API_KEY", Provider: VoightProvider },
 } satisfies Record<string, KeyedGateway>;
 
 function isKeyedGateway(providerName: string): providerName is keyof typeof KEYED_GATEWAYS {
