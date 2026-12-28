@@ -37,6 +37,8 @@ const { setEnv, restore } = createEnvSnapshot([
   "NODECODE_API_KEY",
   "ATLARA_API_KEY",
   "HOPSCOTCH_API_KEY",
+  "STRAITLY_API_KEY",
+  "TRUSTEDROUTER_API_KEY",
   "SIDEHOP_API_KEY",
 ]);
 
@@ -113,6 +115,9 @@ const CHAT_ONLY_GATEWAYS = [
   { provider: "nodecode", keyVar: "NODECODE_API_KEY" },
   { provider: "atlara", keyVar: "ATLARA_API_KEY" },
   { provider: "hopscotch", keyVar: "HOPSCOTCH_API_KEY" },
+  { provider: "straitly", keyVar: "STRAITLY_API_KEY" },
+  { provider: "trustedrouter", keyVar: "TRUSTEDROUTER_API_KEY" },
+  { provider: "kunavo", keyVar: "KUNAVO_API_KEY" },
   { provider: "sidehop", keyVar: "SIDEHOP_API_KEY" },
 ] as const;
 

@@ -68,8 +68,8 @@ function decodeSegment(segment: string): string {
 }
 
 /** Extract readable content from an HTML body served from `finalUrl`. */
-async function extractHtml(bytes: Uint8Array, mediaType: string | null, finalUrl: string): Promise<IngestedSource> {
-  const html = decodeHtmlBody(bytes, mediaType, finalUrl);
+async function extractHtml(bytes: Uint8Array, contentTypeHeader: string | null, finalUrl: string): Promise<IngestedSource> {
+  const html = decodeHtmlBody(bytes, contentTypeHeader, finalUrl);
   const { title, markdown } = await htmlToReadableMarkdown(html, finalUrl);
   assertNotAccessPrompt(markdown, finalUrl);
   return { title, content: markdown };
@@ -87,6 +87,6 @@ export default async function ingestWeb(url: string, privateOrigins: readonly st
   const contentType = mediaTypeOf(mediaType);
   const format = classifyWebBody(bytes, contentType, finalUrl);
   const { title, content } =
-    format === "pdf" ? await extractPdf(bytes, pdfFallbackName(finalUrl)) : await extractHtml(bytes, contentType, finalUrl);
+    format === "pdf" ? await extractPdf(bytes, pdfFallbackName(finalUrl)) : await extractHtml(bytes, mediaType, finalUrl);
   return { title, content, meta: { retrieval: { finalUrl, contentType, format } } };
 }

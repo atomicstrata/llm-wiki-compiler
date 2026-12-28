@@ -58,6 +58,16 @@ describe.each(WARNED)("default model notice for $name", ({ name, keyName, nature
     expect(printed()).toBe("");
   });
 
+  it("says nothing when the key is missing, and still warns on the first build with one", () => {
+    select(name, keyName);
+    process.env[keyName] = " ";
+    expect(() => getProvider()).toThrow(keyName);
+    expect(printed()).toBe("");
+    process.env[keyName] = "test-key";
+    getProvider();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
   it("warns once however often the provider is built", () => {
     select(name, keyName);
     getProvider();

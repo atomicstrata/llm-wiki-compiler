@@ -23,7 +23,7 @@ Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The su
 - **Web ingest is public-only by default.** `llmwiki ingest <url>` now refuses private and loopback destinations, including on redirects, and limits downloads to 32 MiB, five redirects and 30 seconds. For a trusted intranet site, pass its exact origin with `--allow-private-origin <origin>` (SDK: `allowedPrivateOrigins`). `quickstart` and MCP cannot grant that exception. Scripts that ingest private addresses must add the flag. [Upgrade notes](CHANGELOG.md#security-and-upgrade-notes).
 - **More providers.** `nodecode`, `atlara` and `hopscotch`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
 - **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` works, with repeated `--allowed-host <name>` for names you control. [Viewer docs](docs/cli/view.mdx).
-- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it.
+- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it, except for a source read in sections.
 - **Fixes.** Digits-only SRT captions are kept, CRLF-frontmatter pages get their orphan marker, and oversized chunks no longer split an emoji's surrogate pair (affected chunks can be re-embedded at the next embedding refresh).
 - **Existing wikis need no migration.** Back up a wiki you care about first. Compilation prompt version is now `v8`.
 
@@ -117,7 +117,7 @@ Do not use llmwiki as a general static-site generator, a heavy ontology database
 - **SDK.** `createWiki({ root })` drives ingest, compile, query, context, status, export, eval, and OKF import/export from TypeScript without shelling out.
 - **Open Knowledge Format exchange.** Export and import OKF bundles for portable, markdown-native knowledge exchange. External OKF imports are staged through the review queue by default; trusted bundles can be written live explicitly.
 - **Other portable exports.** Export JSON, JSON-LD, GraphML, Marp slides, and `llms.txt` for downstream systems.
-- **Provider portable.** Anthropic, Claude Agent SDK local login, OpenAI Codex CLI local login, OpenAI-compatible servers, Ollama, GitHub Copilot, Atlas Cloud, OrcaRouter, Runcrate, Morse, Nodecode, Atlara, Hopscotch, Sidehop, Converse-compatible gateways, and local OpenAI-compatible runtimes.
+- **Provider portable.** Anthropic, Claude Agent SDK local login, OpenAI Codex CLI local login, OpenAI-compatible servers, Ollama, GitHub Copilot, Atlas Cloud, OrcaRouter, Runcrate, Morse, Nodecode, Atlara, Hopscotch, Straitly, TrustedRouter, Kunavo, Sidehop, Converse-compatible gateways, and local OpenAI-compatible runtimes.
 
 ## Configurable Lifecycle Profiles (CLP)
 
@@ -378,6 +378,9 @@ Provider selection is environment-driven:
 | Nodecode | `LLMWIKI_PROVIDER=nodecode`, `NODECODE_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Straitly | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| TrustedRouter (on main) | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Kunavo (on main) | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
 | Sidehop (on main) | `LLMWIKI_PROVIDER=sidehop`, `SIDEHOP_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 
 See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the provider notes before sending private sources.
@@ -485,7 +488,7 @@ Use them independently or together. The [`@atomicmemory/llmwiki`](https://github
 
 Contributions are welcome. If llmwiki is missing something you need, open an issue or PR and describe the workflow you are trying to support - need-driven improvements are often the best ones. If you want to contribute more generally, roadmap items are a good place to start. For larger changes to core compile, review, import/export, or retrieval semantics, please start with an issue or design discussion so we can align on the contract first.
 
-For repository development, use the Bun version pinned in `package.json` (currently `1.4.2`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
+For repository development, use the Bun version pinned in `package.json` (currently `1.4.5`). Dependencies are locked in `bun.lock`, and tests use `bun:test`. Node.js 24 or newer is still required for installed-package checks.
 
 Install dependencies and run the code-change checks from the repository root:
 

@@ -9,9 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Providers
 
+- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
+  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
+  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
+  overrides it. Straitly embeddings are not wired up in llmwiki; disable
+  embedding refreshes or choose a separate embedding provider.
 - `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` now apply only to the `openai` provider. Before, `atlara`, `atlascloud`, `copilot`, `hopscotch`, `minimax`, `morse`, `nodecode`, `orcarouter`, `runcrate` and `ollama` inherited these settings from the OpenAI client, so the organization, project and custom headers could reach those services, and an `Authorization` line in `OPENAI_CUSTOM_HEADERS` replaced the provider's own key. `OPENAI_ADMIN_KEY` is now also turned off for them as a precaution; chat and embedding requests did not send it. If you relied on `OPENAI_CUSTOM_HEADERS` to add headers for one of these providers, such as for a proxy in front of Ollama, those headers are no longer sent. A key or endpoint made only of whitespace is now refused when the provider is created.
 - With `morse` or `nodecode` and no `LLMWIKI_MODEL`, the CLI now warns once per process, unless output is quiet, that the default is an uncensored or abliterated model and names it. The SDK and MCP server do not warn, so pin the model there. The defaults are unchanged. Set `LLMWIKI_MODEL` explicitly; a future release will require it.
 - The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
+- **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
+  tool calls to TrustedRouter's OpenAI-compatible router using
+  `TRUSTEDROUTER_API_KEY`, with `cerebras/gpt-oss-120b` as the default model.
+  `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
+  tool calls. Retention depends on the model's upstream providers; the provider
+  docs show how to require zero retention. The adapter handles chat and tool
+  calls only; disable embedding refreshes or choose a separate embedding provider.
 
 ### Review
 
@@ -37,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Ingest
 
+- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its byte-order mark, `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters. A `<meta>` tag that is only text in a script or title is ignored. So is a `utf-16le` or `utf-16be` header on a page served as HTML or XML that starts with an ordinary one-byte doctype or `<html>`, `<head>`, `<meta>`, `<title>` or `<body>` tag.
 - `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file".
 - Add `maxSourceChars` to SDK `ingest` and `ingestText`: the most characters of one source to keep, in place of `LLMWIKI_MAX_SOURCE_CHARS` for that call. The default stays 100,000. `SDK_FEATURES.maxSourceChars` tells whether a version supports it.
 - Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
@@ -47,7 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compile
 
-- Add `llmwiki compile --section-bytes <n>` and `sectionBytes` on SDK `compile` and `runCompilerOperation` compiles: a source longer than that many UTF-8 bytes is read in sections, one request each, instead of whole. Each page is written from the sections that name its concept, and citations keep the line numbers of the source. A dry run with the option counts the requests that reading will take. Without the option nothing changes. `SDK_FEATURES.sectionBytes` tells whether a version supports it.
+- Add `llmwiki compile --section-bytes <n>` and `sectionBytes` on SDK `compile` and `runCompilerOperation` compiles: a source longer than that many UTF-8 bytes is read in sections, one request each, instead of whole. Each page is written from the sections that name its concept, and citations keep the line numbers of the source. A dry run with the option counts the requests that reading will take. Without the option nothing changes. `SDK_FEATURES.sectionBytes` tells whether a version supports it. A source with many pages may need a higher `LLMWIKI_MAX_TOKENS` when it is read again after a change; until then its pages stay as they were.
+- The last line of `llmwiki compile` counts every source once. A source that gave no usable answer is counted as failed, not as compiled, and an unchanged source that is used again for a shared page is no longer also counted as skipped. The counts of the SDK and MCP result are unchanged. A batch compile prints its totals as before.
 - Add `llmwiki compile --max-prompt-bytes <n>` and `maxPromptBytes` on SDK `compile` and `runCompilerOperation` compiles: the most one request to the chat model may hold, in UTF-8 bytes. Context is left out first and source text last, `leftOut` in the result lists it without its text, and a source that cannot be read whole refuses the compile before that source is sent, with the code `prompt_limit_exceeded`. Without the option nothing changes. `SDK_FEATURES.maxPromptBytes` tells whether a version supports it.
 - `runCompilerOperation` compiles accept `rebuildSources`, as SDK `compile` does: read the named sources again and write their pages again, although they have not changed.
 - Add `onProgress` to SDK `compile` and to `runCompilerOperation` compiles: a callback that receives the current step and how many of its items are finished, as numbers only. An error in it never affects the compile. `SDK_FEATURES.onProgress` tells whether a version supports it.

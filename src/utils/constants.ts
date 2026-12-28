@@ -118,6 +118,9 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "straitly",
+  "trustedrouter",
+  "kunavo",
   "sidehop",
 ] as const;
 
@@ -165,6 +168,13 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // Straitly's default is a low-cost model with the tool calls compile needs.
+  straitly: "deepseek/deepseek-v4-1-flash-1017",
+  // TrustedRouter ids are `vendor/model`; every route it lists for this default
+  // supports the tool calls compile needs and is marked zero data retention.
+  trustedrouter: "cerebras/gpt-oss-120b",
+  // Compilation needs a chat model that accepts required tool calls.
+  kunavo: "claude-haiku-4-5",
   // compile's extraction pass sends `tool_choice: required`; this default accepts
   // it, while some Sidehop models only accept `auto`.
   sidehop: "glm-5.3",
@@ -199,6 +209,15 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
+
+/** Straitly OpenAI-compatible API base URL. */
+export const STRAITLY_BASE_URL = "https://api.straitly.ai/v1";
+
+/** TrustedRouter OpenAI-compatible API base URL. */
+export const TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1";
+
+/** Kunavo's OpenAI-compatible API root. */
+export const KUNAVO_BASE_URL = "https://api.kunavo.com/v1";
 
 /** Sidehop OpenAI-compatible API base URL. */
 export const SIDEHOP_BASE_URL = "https://api.sidehop.com/v1";
