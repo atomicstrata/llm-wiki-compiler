@@ -27,12 +27,12 @@
  *    unknown LATER package refuses the whole plan.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { MECHANISMS, PUBLICATION_ORDER, RECEIPT_FILE, createReceipt, registryPlan, sha256File, sriOf, verifyReceipt } from "../../scripts/public-boundary/release-receipt.mjs";
+import { createTarball } from "../../scripts/public-boundary/tar.mjs";
 
 const SHA = "a".repeat(40);
 const VERSION = "1.6.0";
@@ -50,7 +50,7 @@ function makeTarball(name, manifest = {}) {
   const dir = path.join(root, ".public-release/pack-check", stage);
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${stage}-${VERSION}.tgz`);
-  execFileSync("tar", ["-czf", file, "-C", path.dirname(source), "package"]);
+  createTarball(file, path.dirname(source), "package");
   return { file: path.relative(root, file), sha256: sha256File(file), integrity: sriOf(file) };
 }
 

@@ -20,6 +20,8 @@ import path from "path";
 import { readStateClassified } from "../utils/state.js";
 import type { ClassifiedState } from "../utils/state.js";
 import { SOURCES_DIR } from "../utils/constants.js";
+import type { SourceState } from "../utils/types.js";
+import { attestedSlugs, classifyAuthored, hashAttestedPages } from "./authored.js";
 import { locationExistsSync, locationRealPath, NotRegularFileError, readRegularLocationText } from "../storage/disk-locations.js";
 
 /** Compute the three orthogonal freshness signals for one page. */
@@ -48,6 +50,10 @@ function classify(page: PageFreshnessInput, snapshot: FreshnessSnapshot): Freshn
   // never orphaned/fresh (they also never receive `orphaned` frontmatter).
   if (page.pageDirectory === "queries") return "unverified";
   if (page.frontmatter.orphaned === true) return "orphaned";
+
+  // An authored page is judged by its caller attestation, never by `concepts`.
+  const authored = classifyAuthored(page, snapshot);
+  if (authored !== null) return authored;
 
   const owners = ownersOf(page.slug, snapshot);
   if (owners.length === 0) return "unverified";
@@ -109,6 +115,12 @@ function buildOwnersIndex(snapshot: FreshnessSnapshot): Map<string, SourceFreshn
 export interface SourceFreshnessSources {
   /** Called ONCE per snapshot, and only when the state is `ok`. Never rejects. */
   openSources(): Promise<SourceLocations>;
+  /**
+   * SHA-256 of each named authored concept page (null when unreadable), called
+   * once per snapshot and only when some page is attested. Optional: a binding
+   * without it leaves attested pages `unverified`, never `fresh`.
+   */
+  hashAuthoredPages?(slugs: string[]): Promise<Record<string, string | null>>;
 }
 
 /** One project's sources, as {@link SourceFreshnessSources.openSources} hands them out. */
@@ -162,7 +174,9 @@ export async function buildFreshnessSnapshotFrom(
       classifiedSources[file] = await classifySource(locations, file, entry);
     }
   }
-  return { stateStatus: status, sources: classifiedSources };
+  const authoredSlugs = status === "ok" ? attestedSlugs(state) : [];
+  const authoredPageHashes = authoredSlugs.length > 0 ? await sources.hashAuthoredPages?.(authoredSlugs) : undefined;
+  return { stateStatus: status, sources: classifiedSources, ...(authoredPageHashes ? { authoredPageHashes } : {}) };
 }
 
 /**
@@ -175,7 +189,17 @@ export async function buildFreshnessSnapshotFrom(
 async function classifySource(
   locations: SourceLocations,
   file: string,
-  entry: { hash: string; concepts: string[] },
+  entry: Pick<SourceState, "hash" | "concepts" | "authored">,
+): Promise<SourceFreshness> {
+  const base = await classifySourceFile(locations, file, entry);
+  return entry.authored ? { ...base, authored: entry.authored } : base;
+}
+
+/** Hash and existence of one source file, behind the location gates. */
+async function classifySourceFile(
+  locations: SourceLocations,
+  file: string,
+  entry: Pick<SourceState, "hash" | "concepts">,
 ): Promise<SourceFreshness> {
   const source = await locations.resolveSource(file);
   const content = source === null ? null : await locations.readText(source);
@@ -209,7 +233,22 @@ export function diskSourceFreshnessSources(root: string): SourceFreshnessSources
         readText: (source) => readDiskSourceText(source),
       };
     },
+    hashAuthoredPages: (slugs) => hashAttestedPages(root, slugs),
   };
+}
+
+/**
+ * Current hash of one source file, or null when it is missing or its read is
+ * refused by the same gates the snapshot uses. Lets a writer check a
+ * caller-supplied source version without a second gate.
+ *
+ * @param root - Project root directory.
+ * @param file - Source filename as it would be keyed in state.json.
+ */
+export async function hashSourceInsideRoot(root: string, file: string): Promise<string | null> {
+  const locations = await diskSourceFreshnessSources(root).openSources();
+  const { currentHash } = await classifySourceFile(locations, file, { hash: "", concepts: [] });
+  return currentHash;
 }
 
 /**

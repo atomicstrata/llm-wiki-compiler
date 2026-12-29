@@ -13,17 +13,20 @@ export const MAX_SOURCE_CHARS = 100_000;
  * A long PDF keeps its full text instead of being cut at the default. An
  * unusable value throws rather than silently falling back, so a typo cannot
  * look like a limit that was applied.
+ *
+ * @param given - The caller's own limit for one source (SDK `maxSourceChars`), which wins over the environment.
  */
-export function resolveMaxSourceChars(): number {
+export function resolveMaxSourceChars(given?: number): number {
+  if (given !== undefined) return requireSourceLimit("maxSourceChars", given);
   const raw = process.env.LLMWIKI_MAX_SOURCE_CHARS?.trim();
   if (!raw) return MAX_SOURCE_CHARS;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < MIN_SOURCE_CHARS) {
-    throw new Error(
-      `LLMWIKI_MAX_SOURCE_CHARS must be an integer of at least ${MIN_SOURCE_CHARS}`
-    );
-  }
-  return value;
+  return requireSourceLimit("LLMWIKI_MAX_SOURCE_CHARS", Number(raw));
+}
+
+/** `value` when it can be a source limit, or a refusal that names where it was set. */
+function requireSourceLimit(name: string, value: number): number {
+  if (Number.isSafeInteger(value) && value >= MIN_SOURCE_CHARS) return value;
+  throw new Error(`${name} must be an integer of at least ${MIN_SOURCE_CHARS}`);
 }
 
 /**
@@ -66,8 +69,17 @@ export const DEFAULT_PROMPT_BUDGET_CHARS = 200_000;
 /** Env var that overrides DEFAULT_PROMPT_BUDGET_CHARS at runtime. */
 export const PROMPT_BUDGET_ENV_VAR = "LLMWIKI_PROMPT_BUDGET_CHARS";
 
-/** Number of most relevant wiki pages to load for query context. */
+/** Default number of most relevant wiki pages to load for query context. */
 export const QUERY_PAGE_LIMIT = 5;
+
+/**
+ * Highest page limit a query accepts: ten times the default. Pages are read in
+ * full, so a larger value is far likelier a typo than a prompt the model can take.
+ */
+export const QUERY_PAGE_LIMIT_MAX = 50;
+
+/** Env var: override the query page limit (integer from 1 to QUERY_PAGE_LIMIT_MAX). */
+export const QUERY_PAGE_LIMIT_ENV_VAR = "LLMWIKI_QUERY_PAGE_LIMIT";
 
 /** Default maximum concurrent LLM calls during compile (extraction + page generation). */
 export const COMPILE_CONCURRENCY = 5;
@@ -107,6 +119,10 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "nodecode",
   "atlara",
   "hopscotch",
+  "straitly",
+  "trustedrouter",
+  "kunavo",
+  "sidehop",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -156,6 +172,16 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // Hopscotch ids are pinned `provider/model`; this default supports the tool
   // calls compile's extraction pass needs.
   hopscotch: "z-ai/glm-5.3",
+  // Straitly's default is a low-cost model with the tool calls compile needs.
+  straitly: "deepseek/deepseek-v4-1-flash-1017",
+  // TrustedRouter ids are `vendor/model`; every route it lists for this default
+  // supports the tool calls compile needs and is marked zero data retention.
+  trustedrouter: "cerebras/gpt-oss-120b",
+  // Compilation needs a chat model that accepts required tool calls.
+  kunavo: "claude-haiku-4-5",
+  // compile's extraction pass sends `tool_choice: required`; this default accepts
+  // it, while some Sidehop models only accept `auto`.
+  sidehop: "glm-5.3",
 };
 
 /** Default Ollama API base URL. */
@@ -190,6 +216,18 @@ export const ATLARA_BASE_URL = "https://api.atlara.ai/v1";
 /** Hopscotch OpenAI-compatible API base URL. */
 export const HOPSCOTCH_BASE_URL = "https://api.hopscotchlabs.ai/v1";
 
+/** Straitly OpenAI-compatible API base URL. */
+export const STRAITLY_BASE_URL = "https://api.straitly.ai/v1";
+
+/** TrustedRouter OpenAI-compatible API base URL. */
+export const TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1";
+
+/** Kunavo's OpenAI-compatible API root. */
+export const KUNAVO_BASE_URL = "https://api.kunavo.com/v1";
+
+/** Sidehop OpenAI-compatible API base URL. */
+export const SIDEHOP_BASE_URL = "https://api.sidehop.com/v1";
+
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).
  * Matches the OpenAI SDK's own default; called out here so it's explicit.
@@ -209,6 +247,10 @@ export const EXPORT_DIR = "dist/exports";
 
 /** Directory names relative to the project root. */
 export const SOURCES_DIR = "sources";
+/** Exact copies of ingested files, kept on request and never compiled. */
+export const ORIGINALS_DIR = "originals";
+/** Largest file `ingest --keep-original` accepts: it is held in memory while it is copied. */
+export const MAX_ORIGINAL_BYTES = 100 * 1024 * 1024; // 100 MiB
 export const CONCEPTS_DIR = "wiki/concepts";
 export const QUERIES_DIR = "wiki/queries";
 
@@ -563,6 +605,22 @@ export const CHUNK_TOP_K = 30;
 
 /** Number of chunk candidates to keep after reranking. */
 export const CHUNK_RERANK_KEEP = 12;
+
+/*
+ * How `query` grows the three pools above for a raised page limit: each is the
+ * larger of its size above and this many entries per page of the limit. None of
+ * the multiples exceeds the pool's size divided by the default limit (6, 2.4
+ * and 3), so up to that limit the pools are exactly the sizes above.
+ */
+
+/** Chunk candidates per page: several of one page's chunks can rank together. */
+export const QUERY_CHUNK_CANDIDATES_PER_PAGE = 6;
+
+/** Reranked chunks kept per page: every kept chunk is sent as an excerpt, so this stays low. */
+export const QUERY_CHUNK_KEEP_PER_PAGE = 2;
+
+/** Page candidates per page read, so the model still has a choice to make. */
+export const QUERY_PAGE_CANDIDATES_PER_PAGE = 3;
 
 /** Target chunk size in characters; chunks try to land near this length. */
 export const CHUNK_TARGET_CHARS = 800;

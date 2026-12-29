@@ -30,6 +30,8 @@ import { collectAllPagesFrom, diskLintLinkSources, type LintLinkSources, type Pa
 import { listLinkResolvablePendingSlugsFrom } from "../compiler/candidate-read.js";
 import { parseFrontmatter, slugify } from "../utils/markdown.js";
 import { findWikilinks } from "../wiki/wikilinks.js";
+import { normalizeWikilinkTarget } from "../wiki/wikilink-target.js";
+import { retainedLinkTargets } from "./link-targets.js";
 
 /** The wikilink form the linter scans for; shared so the two cannot diverge. */
 
@@ -84,7 +86,7 @@ export async function planLintFixesFrom(sources: LintLinkSources, scope: PageSco
   // Fix preview is an explicit new surface. Its scope matches the expanded
   // check exposed by tiered CLI lint, not the unchanged legacy flat command.
   const pages = await collectAllPagesFrom(sources.pages, scope);
-  const existing = new Set(pages.map((page) => path.basename(page.filePath, ".md").toLowerCase()));
+  const existing = retainedLinkTargets(pages, sources.pages);
   // The SAME pending set the linter consults: a link the linter reports as
   // info-level pending-target is not broken, and "cannot be repaired
   // automatically" would be wrong advice about a page that is merely awaiting
@@ -94,7 +96,7 @@ export async function planLintFixesFrom(sources: LintLinkSources, scope: PageSco
   const plans: LintFixPlanV1[] = [];
   for (const page of pages) {
     for (const { inner: captured, target, line } of findWikilinks(page.content)) {
-      const slug = slugify(target);
+      const slug = normalizeWikilinkTarget(target);
       if (existing.has(slug) || pending.has(slug)) continue;
       plans.push(planForBrokenLink(page.filePath, line, captured, target, byTitle.get(slug) ?? []));
     }

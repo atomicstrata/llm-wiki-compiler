@@ -33,6 +33,7 @@
  * project routes every doc through the untyped path exactly as before.
  */
 
+import { withObservedTarget } from "../review/target-precondition.js";
 import { buildFrontmatter } from "../utils/markdown.js";
 import {
   okfDocToPage,
@@ -231,7 +232,7 @@ export interface TypedImportSteps {
 function diskTypedImportSteps(root: string): TypedImportSteps {
   return {
     stageEntity: (input) => stageEntityPage(root, input),
-    writeCandidate: (draft) => writeCandidate(root, draft),
+    writeCandidate: async (draft) => writeCandidate(root, await withObservedTarget(root, draft)),
     readCandidate: (id) => readCandidate(root, id),
     promoteTyped: (candidate) => applyTypedCandidate(root, candidate),
     deleteCandidate: (id) => deleteCandidate(root, id),

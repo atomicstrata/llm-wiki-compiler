@@ -63,16 +63,16 @@ async function recordSourceDigest(run: BatchRun): Promise<void> {
   await run.checkpoint({ identity: { ...run.meta.identity, sources: await sourceSetDigest(run) } });
 }
 
-/** Whether unchanged sources may reuse their committed extraction (the incumbent `reusableSourceFiles` gate, review mode excluded). */
-const reuseAllowed = (run: BatchRun, state: StateSnapshot): boolean => state.meta.frozen === 0 && run.counters.deleted === 0;
+/** Whether this run removes or rebuilds pages. */
+const rebuildsPages = (run: BatchRun, state: StateSnapshot): boolean => state.meta.frozen > 0 || run.counters.deleted > 0;
 
 /** Every phase's body. */
 const BODIES: Readonly<Record<Exclude<BatchPhase, "done" | "superseded">, PhaseBody>> = {
   listing: ({ run, root, reads }) => runListing(run, root, reads),
-  detect: ({ run, reads }, state) => runDetection(run, state, reads),
+  detect: ({ run, reads, options }, state) => runDetection(run, state, reads, options.rebuildSources),
   closure: ({ run }, state) => runClosure(run, state),
   "orphan-deleted": ({ run }, state) => runDeletionOrphans(run, state),
-  extract: ({ run, concurrency }, state) => runExtraction({ run, state, access: batchAccess(run), concurrency, reuseAllowed: reuseAllowed(run, state) }),
+  extract: ({ run, concurrency }, state) => runExtraction({ run, state, access: batchAccess(run), concurrency, rebuildsPages: rebuildsPages(run, state) }),
   freeze: ({ run }, state) => runFreeze(run, state),
   "plan-generation": ({ run, reads }) => runGenerationPlan(run, reads),
   generate: async ({ run, schema, reviewPolicy, options, concurrency }) => runGeneration({ run, access: batchAccess(run, await relatedPages(run)), schema, policy: reviewPolicy, options, concurrency }),

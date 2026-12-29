@@ -3,6 +3,8 @@
  * All shared interfaces live here to keep the module boundary clean.
  */
 
+import type { OnCompileProgress } from "./compile-progress.js";
+import type { LeftOutOfPrompt } from "./prompt-limit.js";
 import type { PageKind } from "../schema/types.js";
 import type { HeldReason, PolicyHeldReasonCode, ReviewMode } from "../review/policy.js";
 import type { EntityId } from "../profile/types.js";
@@ -80,6 +82,31 @@ export interface ExtractedConcept extends ProvenanceMetadata {
   summary: string;
   is_new: boolean;
   tags?: string[];
+  /** The parts of the source that named this concept, when it was read in sections; absent when it was read whole. */
+  spans?: TextSpan[];
+}
+
+/** A part of a text, as offsets into the string: `start` is in it, `end` is not. */
+export interface TextSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * A caller's attestation that one AUTHORED page was written from one exact
+ * version of this source. It records what the caller declared, not what a model
+ * extracted and not a certification: the compiler only checks that the named
+ * page and source had these hashes when the attestation was registered.
+ */
+export interface SourceAttestation {
+  /** SHA-256 of the authored page file at registration. */
+  pageHash: string;
+  /** SHA-256 of this source file at registration. */
+  sourceHash: string;
+  /** ISO timestamp of the registration. */
+  attestedAt: string;
+  /** Optional caller-supplied label for who or what made the attestation. */
+  attestedBy?: string;
 }
 
 /** Per-source entry in .llmwiki/state.json. */
@@ -96,6 +123,14 @@ export interface SourceState {
    * downgradeable. Present only after migration to `version: 2`.
    */
   entities?: EntityId[];
+  /**
+   * Caller-attested dependencies of AUTHORED pages on this source, keyed by page
+   * slug. Deliberately separate from {@link concepts}: `concepts` also drives
+   * compile regeneration, orphan pruning and `rm`, none of which may rewrite or
+   * delete a page the compiler did not generate. Each attestation carries its own
+   * source hash, so {@link hash} and model ownership are unaffected.
+   */
+  authored?: Record<string, SourceAttestation>;
 }
 
 /** Root shape of .llmwiki/state.json. */
@@ -157,6 +192,7 @@ export interface PageSummary {
 
 /** Structured result returned by the compile pipeline. */
 export interface CompileResult {
+  /** The sources this run set out to compile, also those that failed: see `errors`. */
   compiled: number;
   skipped: number;
   deleted: number;
@@ -181,6 +217,8 @@ export interface CompileResult {
   mode?: "batch";
   /** The batch run (id, phase, every counter; failures in `counts.failed` and `counts.pageErrors`), present exactly when `mode` is `"batch"`. */
   batch?: BatchCompileSummaryV1;
+  /** What was left out of which model request to stay within `maxPromptBytes`; present exactly when that option was set. */
+  leftOut?: LeftOutOfPrompt[];
 }
 
 /** Candidate reference returned in CompileResult.review. */
@@ -244,6 +282,45 @@ export interface CompileOptions {
    * pending-embedding retries.
    */
   embeddings?: boolean;
+  /**
+   * Explicit per-source concept budget, an integer from 1 to 20 (CLI:
+   * `compile --max-concepts <n>`). The extraction prompt and the tool schema's
+   * `maxItems` state it, and an extraction answer over it fails before page
+   * generation instead of being trimmed. Retained and new concepts count
+   * together. Omitted ⇒ the default request and no change to any prompt.
+   * Changing or clearing it recompiles the pages it shaped.
+   */
+  maxConceptsPerSource?: number;
+  /**
+   * Explicitly rebuild these sources (source-relative ids) even when their
+   * bytes are unchanged: each is extracted again, never from a committed
+   * extraction snapshot, and its shared-owner closure follows. Other detected
+   * changes are processed as usual. Normalized, and each refused unless it is
+   * a selected Markdown source and a confined regular file, before any effect
+   * (see compiler/rebuild-sources.ts). Omitted ⇒ an ordinary compile.
+   */
+  rebuildSources?: readonly string[];
+  /**
+   * The time this compile records in pages, the index, its state and its
+   * embeddings, instead of the current time, as `Date.toISOString()` writes it.
+   */
+  compiledAt?: string;
+  /**
+   * The most one model request of this compile may hold, in UTF-8 bytes: the
+   * system text, the messages and the tool as JSON. Context is left out first
+   * and source text last; the result's `leftOut` lists it. A source whose own
+   * request cannot fit refuses the compile. Omitted ⇒ no such limit. Setting or
+   * changing it recompiles nothing by itself.
+   */
+  maxPromptBytes?: number;
+  /**
+   * Read a source longer than this many UTF-8 bytes in sections of at most that
+   * size, one request each, instead of whole. Omitted ⇒ every source is read
+   * whole. Setting or changing it recompiles nothing by itself.
+   */
+  sectionBytes?: number;
+  /** Told how far the run has got (see utils/compile-progress.ts). A segmented batch compile reports nothing. */
+  onProgress?: OnCompileProgress;
 }
 
 /**
@@ -308,6 +385,13 @@ export interface ReviewCandidate {
    * no precondition at all.
    */
   expectTargetAbsent?: boolean;
+  /**
+   * Set when a person's edit of the live page made an earlier proposal for it stale
+   * and nobody has approved or rejected the proposal since. A compile that replaces
+   * the proposal carries the marker over, and no compile writes that page live while
+   * a marked proposal is pending. Only approving or rejecting clears it.
+   */
+  unresolvedEdit?: true;
   /** Host-authored provenance for connector-fetched candidates. */
   connectorProvenance?: ConnectorProvenance;
   /** Confidence parsed from the generated page frontmatter, for review display. */

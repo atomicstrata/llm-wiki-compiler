@@ -49,7 +49,7 @@ import { renderPipeline } from "./viewer-pipeline.js";
 import { renderDashboard } from "./viewer-dashboard.js";
 import { buildHealthView } from "./viewer-health.js";
 import { typeListHashType } from "./viewer-routes.js";
-import { renderEntityContext } from "./viewer-entity-context.js";
+import { linkCitationChips, renderEntityContext } from "./viewer-entity-context.js";
 import { renderSourceDetail, decorateArtifactRefs } from "./viewer-access-detail.js";
 
 const MAIN_SELECTOR = "[data-main-pane]";
@@ -513,6 +513,7 @@ function appendRenderedBody(main, html) {
     const body = document.createElement("div");
     body.className = "rendered-body";
     body.innerHTML = html;
+    linkCitationChips(body);
     main.appendChild(body);
     return body;
   }

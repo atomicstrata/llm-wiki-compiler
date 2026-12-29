@@ -23,9 +23,10 @@ import { generateIndex } from "../compiler/indexgen.js";
 import { generateMOC } from "../compiler/obsidian.js";
 import { resolveAndApplyLinks } from "../compiler/resolver.js";
 import { repairAndApplyLinks } from "../compiler/link-repair.js";
+import type { ApprovingIds } from "../compiler/candidate-target-rebind.js";
 import { refreshEmbeddingsDrainingPending, refreshAffectedEmbeddings } from "../utils/embeddings-refresh.js";
 import { qualifiedPageId } from "../utils/page-id.js";
-import { readState, writeState } from "../utils/state.js";
+import { applySourceState, readState, writeState } from "../utils/state.js";
 import type { ReviewCandidate, SourceState, WikiState } from "../utils/types.js";
 import type { PageId } from "../utils/page-id.js";
 import { isValidatedAnswer } from "./review-publication.js";
@@ -52,10 +53,10 @@ export interface ReviewFinalizeSteps {
   readState(root: string): Promise<WikiState>;
   /** The single state write. Local: `writeState(root, state)`. */
   writeState(root: string, state: WikiState): Promise<void>;
-  /** Local: `resolveAndApplyLinks(root, changedSlugs, newSlugs, beforeApply)`. */
-  resolveLinks(root: string, changedSlugs: string[], newSlugs: string[], beforeApply: ((ids: string[]) => Promise<void>) | undefined): Promise<PageId[]>;
-  /** Local: `repairAndApplyLinks(root, beforeApply)`. */
-  repairLinks(root: string, beforeApply: ((ids: string[]) => Promise<void>) | undefined): Promise<PageId[]>;
+  /** Local: `resolveAndApplyLinks(root, changedSlugs, newSlugs, beforeApply, approving)`. */
+  resolveLinks(root: string, changedSlugs: string[], newSlugs: string[], beforeApply: ((ids: string[]) => Promise<void>) | undefined, approving: ApprovingIds): Promise<PageId[]>;
+  /** Local: `repairAndApplyLinks(root, beforeApply, approving)`. */
+  repairLinks(root: string, beforeApply: ((ids: string[]) => Promise<void>) | undefined, approving: ApprovingIds): Promise<PageId[]>;
   /** Local: `generateIndex(root)`. */
   generateIndex(root: string): Promise<void>;
   /** Local: `generateMOC(root)`. */
@@ -70,9 +71,10 @@ export interface ReviewFinalizeSteps {
 const localReviewFinalizeSteps: ReviewFinalizeSteps = Object.freeze({
   readState: (root: string) => readState(root),
   writeState: (root: string, state: WikiState) => writeState(root, state),
-  resolveLinks: (root: string, changedSlugs: string[], newSlugs: string[], beforeApply: ((ids: string[]) => Promise<void>) | undefined) =>
-    resolveAndApplyLinks(root, changedSlugs, newSlugs, beforeApply),
-  repairLinks: (root: string, beforeApply: ((ids: string[]) => Promise<void>) | undefined) => repairAndApplyLinks(root, beforeApply),
+  resolveLinks: (root: string, changedSlugs: string[], newSlugs: string[], beforeApply: ((ids: string[]) => Promise<void>) | undefined, approving: ApprovingIds) =>
+    resolveAndApplyLinks(root, changedSlugs, newSlugs, beforeApply, approving),
+  repairLinks: (root: string, beforeApply: ((ids: string[]) => Promise<void>) | undefined, approving: ApprovingIds) =>
+    repairAndApplyLinks(root, beforeApply, approving),
   generateIndex: (root: string) => generateIndex(root),
   generateMOC: (root: string) => generateMOC(root),
   refreshDraining: (root: string, pageIds: PageId[]) => refreshEmbeddingsDrainingPending(root, pageIds),
@@ -123,6 +125,7 @@ export async function finalizeReviewApprovalsWith(
 ): Promise<void> {
   if (candidates.length === 0) return;
   const slugs = [...new Set(candidates.map((candidate) => candidate.slug))];
+  const approving = new Set(candidates.map((candidate) => candidate.id));
   const { intent, embeddingScope = "drain" } = options;
   const pageIds = intent?.pageIds ?? new Set<string>();
   for (const candidate of candidates) pageIds.add(qualifiedPageId(candidatePageNamespace(candidate), candidate.slug));
@@ -132,11 +135,11 @@ export async function finalizeReviewApprovalsWith(
   await timeReviewPhase(timings, "sourceState", () => persistApprovedSourceStates(steps, root, candidates));
   if (candidates.some((candidate) => !isValidatedAnswer(candidate))) {
     await timeReviewPhase(timings, "resolveLinks", async () => {
-      const changed = await steps.resolveLinks(root, slugs, slugs, beforeApply);
+      const changed = await steps.resolveLinks(root, slugs, slugs, beforeApply, approving);
       if (embeddingScope === "affected-only") for (const id of changed) pageIds.add(id);
     });
     await timeReviewPhase(timings, "repairLinks", async () => {
-      const changed = await steps.repairLinks(root, beforeApply);
+      const changed = await steps.repairLinks(root, beforeApply, approving);
       if (embeddingScope === "affected-only") for (const id of changed) pageIds.add(id);
     });
   }
@@ -179,7 +182,8 @@ export function mergeApprovedSourceStates(state: WikiState, candidates: readonly
   const defaults = candidates.filter(carriesDefaultSourceState);
   for (const candidate of defaults) {
     for (const [source, entry] of Object.entries(candidate.sourceStates!)) {
-      state.sources[source] = approvedSourceState(state.sources[source], candidate.slug, entry);
+      // Through the shared merge, so attestations on this source survive approval.
+      applySourceState(state, source, approvedSourceState(state.sources[source], candidate.slug, entry));
     }
   }
   return defaults.length > 0;

@@ -10,11 +10,12 @@
 import { createHash } from "node:crypto";
 import { slugify } from "../utils/markdown.js";
 import { requireOnUse } from "../utils/require-on-use.js";
-import { getActiveProviderName, resolveActiveModelId } from "../utils/provider.js";
+import { extractionProviderIdentity } from "../utils/extraction-provider.js";
 import type { ExtractedConcept, SourceState, SourceChange, WikiState } from "../utils/types.js";
 import type { ExtractionResult } from "./deps.js";
-import { buildExtractionPrompt, CONCEPT_EXTRACTION_TOOL, PROMPT_VERSION } from "./prompts.js";
+import { activeConceptExtractionTool, buildExtractionPrompt, PROMPT_VERSION } from "./prompts.js";
 import { plainConceptTitle } from "./concept-title.js";
+import { spansFit } from "./source-sections.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 
@@ -27,6 +28,7 @@ function buildSnapshotSchema() {
     provenanceState: z.enum(["extracted", "merged", "inferred", "ambiguous", "imported"]).optional(),
     contradictedBy: z.array(z.object({ slug: z.string(), reason: z.string().optional() }).strict()).optional(),
     promptModifiers: z.array(z.string()).optional(),
+    spans: z.array(z.object({ start: z.number().int(), end: z.number().int() }).strict()).optional(),
   }).strict();
   return z.object({
     fingerprint: z.string(), sourceHash: z.string(), concepts: z.array(conceptSchema),
@@ -54,8 +56,8 @@ export function extractionSourceHash(content: string): string {
 export function extractionFingerprint(): string {
   const host = compilerModelScope()?.models.extraction;
   return extractionSourceHash(JSON.stringify([
-    PROMPT_VERSION, host?.provider ?? getActiveProviderName(), host?.model ?? resolveActiveModelId(),
-    buildExtractionPrompt("", ""), CONCEPT_EXTRACTION_TOOL,
+    PROMPT_VERSION, ...(host ? [host.provider, host.model] : extractionProviderIdentity()),
+    buildExtractionPrompt("", ""), activeConceptExtractionTool(),
   ]));
 }
 
@@ -71,13 +73,73 @@ export function withExtractionSnapshot(entry: SourceState, result: ExtractionRes
   return { ...entry, extraction: snapshotExtraction(result.sourceContent, result.concepts) };
 }
 
-/** Leave reconciliation and explicit requests on the original fresh path. */
+/**
+ * Whether a run that removes or rebuilds pages may use this source's saved
+ * extraction: it is well formed and records no contradiction. A contradiction's
+ * reason may repeat what the removed source said, and which pages go is not
+ * settled before extraction ends, so any contradiction means extracting again.
+ */
+export function reusableInRebuild(entry: SourceState | undefined): boolean {
+  const parsed = snapshotSchema().safeParse(entry?.extraction);
+  return parsed.success && parsed.data.concepts.every((concept) => !concept.contradictedBy?.length);
+}
+
+/** Whether a run removes or rebuilds pages: a source was deleted, or pages wait for a retry. */
+export function rebuildsPages(state: WikiState, detected: SourceChange[]): boolean {
+  return Boolean(state.frozenSlugs?.length) || detected.some((change) => change.status === "deleted");
+}
+
+/** A character of a script written without spaces: there, each character counts as a word. */
+const UNSPACED = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
+
+/** A letter, accent or digit of any other script. */
+const LETTER = String.raw`(?!${UNSPACED})[\p{L}\p{M}\p{N}]`;
+
+/** A word with the signs that belong to its name (`C++`, `C#`, `C--`), or one other mark that is not a separator. */
+const WORD_OR_MARK = new RegExp(
+  String.raw`${UNSPACED}|(?:${LETTER})+(?:[+#♯]+|--(?!${LETTER}))?|[^\s_\p{L}\p{M}\p{N}-]`, "gu");
+
+/** Lower-case words and marks with one space around each, so that the tag `machine-learning` equals "Machine learning". */
+const spaced = (text: string): string => ` ${(text.normalize("NFKC").toLowerCase().match(WORD_OR_MARK) ?? []).join(" ")} `;
+
+/** Whether `source` (see {@link spaced}) has the whole of `tag`. */
+const holdsTag = (source: string, tag: string): boolean => /[\p{L}\p{N}]/u.test(tag) && source.includes(spaced(tag));
+
+/**
+ * Saved concepts without the text the model wrote for them. Extraction sees the
+ * wiki index, so that text may repeat what a source removed since then said.
+ * What stays is which concepts the source has and how sure it was, plus the
+ * tags whose words are in the source itself. The page gets its summary from its
+ * own new body.
+ */
+export function withoutSavedText(concepts: ExtractedConcept[], sourceContent: string): ExtractedConcept[] {
+  const source = spaced(sourceContent);
+  return concepts.map(({ tags, ...concept }) => {
+    const own = tags?.filter((tag) => holdsTag(source, tag));
+    return { ...concept, summary: "", ...(own?.length ? { tags: own } : {}) };
+  });
+}
+
+/** A source's entry whose saved extraction holds `concepts` instead, so the text left out cannot return in a later compile. */
+export function withSavedConcepts(entry: SourceState, concepts: ExtractedConcept[]): SourceState {
+  return entry.extraction ? { ...entry, extraction: { ...entry.extraction, concepts } } : entry;
+}
+
+/**
+ * The unchanged sources whose saved extraction this run may use. Reviewed runs
+ * and sources the run was asked to extract again use none; a run that removes
+ * or rebuilds pages uses those {@link reusableInRebuild} allows.
+ */
 export function reusableSourceFiles(
   state: WikiState, scoped: SourceChange[], detected: SourceChange[], review: boolean,
 ): Set<string> {
-  if (review || state.frozenSlugs?.length || detected.some((change) => change.status === "deleted")) return new Set();
+  if (review) return new Set();
   const requested = new Set(scoped.filter((change) => change.status !== "unchanged").map((change) => change.file));
-  return new Set(detected.filter((change) => change.status === "unchanged" && !requested.has(change.file)).map((change) => change.file));
+  const rebuilds = rebuildsPages(state, detected);
+  return new Set(detected
+    .filter((change) => change.status === "unchanged" && !requested.has(change.file))
+    .filter((change) => !rebuilds || reusableInRebuild(state.sources[change.file]))
+    .map((change) => change.file));
 }
 
 /** Return validated metadata only when bytes, contract and live ownership match. */
@@ -90,6 +152,8 @@ export function reusableExtraction(entry: SourceState | undefined, content: stri
   if (!noPagesLimitEnabled() && snapshot.concepts.length === 0) return undefined;
   if (snapshot.fingerprint !== extractionFingerprint()) return undefined;
   if (snapshot.sourceHash !== entry.hash || snapshot.sourceHash !== extractionSourceHash(content)) return undefined;
+  // The hash covers the source, not where the record says each concept is in it.
+  if (snapshot.concepts.some(({ spans }) => spans && !spansFit(content, spans))) return undefined;
   const slugs = new Set(snapshot.concepts.map((concept) => slugify(concept.concept)));
   if (slugs.size !== new Set(entry.concepts).size || entry.concepts.some((slug) => !slugs.has(slug))) return undefined;
   // Newness belongs to the current run, not the original extraction. Reused

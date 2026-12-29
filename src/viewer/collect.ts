@@ -24,6 +24,7 @@ import type { RawWikiPage } from "../wiki/collect.js";
 import { diskLocalEntityScans } from "../storage/disk-local-reads.js";
 import type { LegacyLocalEntityScans } from "../storage/legacy-local-reads.js";
 import { extractClaimCitations, slugify } from "../utils/markdown.js";
+import { parseDefaultPageTarget } from "../wiki/wikilink-target.js";
 import type { DefaultViewerPage, PageId, ViewerPage, ViewerPageId, ViewerWarning } from "./types.js";
 import type { PageDirectory } from "../export/types.js";
 import type { EntityPage } from "../profile/types.js";
@@ -87,7 +88,8 @@ export function decorateEntityPages(
 }
 
 /**
- * Resolve a bare-slug wikilink target to a namespaced `PageId`. The
+ * Resolve a bare title or exact default-page identity to a `PageId`. Qualified
+ * targets never use aliases or fall back to a different namespace. The bare
  * precedence rule (concepts before queries) matches the spec and is the
  * same logic used for both per-page outgoing links and `/api/index` link
  * resolution; exporting it here keeps callers from re-implementing the
@@ -109,6 +111,7 @@ export function resolveBareSlug(
 ): PageId | null {
   if (slug.length === 0) return null;
   const index = slugIndexFor(pages);
+  if (slug.includes("/")) return resolveQualifiedTarget(slug, index);
   const concept = index.conceptBySlug.get(slug);
   if (concept) return defaultPageId("concepts", concept);
   const query = index.queryBySlug.get(slug);
@@ -121,6 +124,15 @@ export function resolveBareSlug(
   const queryAlias = index.queryByAlias.get(slug);
   if (queryAlias) return defaultPageId("queries", queryAlias);
   return null;
+}
+
+/** Look up an explicit identity only in its named default-page namespace. */
+function resolveQualifiedTarget(target: string, index: PageSlugIndex): PageId | null {
+  const parsed = parseDefaultPageTarget(target);
+  if (!parsed) return null;
+  const table = parsed.namespace === "concepts" ? index.conceptBySlug : index.queryBySlug;
+  const page = table.get(parsed.pagePart);
+  return page ? defaultPageId(parsed.namespace, page) : null;
 }
 
 /** Four first-wins lookup tables covering the resolution precedence rule. */

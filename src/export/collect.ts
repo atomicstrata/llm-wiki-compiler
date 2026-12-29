@@ -8,7 +8,7 @@
  * and slug-normalization helper live in `src/wiki/collect.ts` so both
  * export and viewer callers share one source.
  *
- * ONE BODY, {@link collectExportPagesFrom}, over raw sources
+ * ONE BODY, {@link collectExportWikiFrom}, over raw sources
  * ({@link ExportPageSources}): the two page directories through the existing
  * entity-scan binding, the state record, and the sources directory. The raw
  * page collection, the classified state read and the freshness snapshot are
@@ -41,7 +41,8 @@ import {
   sourceHashLookupFromSnapshot,
   type SourceHashLookup,
 } from "./provenance.js";
-import type { ExportPage, PageDirectory, XOkfSnapshot } from "./types.js";
+import { attestationSummaryOf, type AttestationSummary } from "../freshness/authored.js";
+import type { ExportPage, LinkPage, PageDirectory, XOkfSnapshot } from "./types.js";
 
 export { extractWikilinkSlugs };
 
@@ -205,13 +206,42 @@ function toExportPage(
     contradicted: freshness.contradicted,
     archived: freshness.archived,
     contentHash: hashPageBody(raw.body),
-    sourceHashes: resolveSourceHashes(sources, sourceHashes),
+    ...sourceProvenance(raw, sources, snapshot, sourceHashes),
     ...(typeof meta.modelId === "string" ? { modelId: meta.modelId } : {}),
     ...(typeof meta.promptVersion === "string" ? { promptVersion: meta.promptVersion } : {}),
     ...(Array.isArray(meta.promptModifiers) &&
     meta.promptModifiers.every((entry) => typeof entry === "string")
       ? { promptModifiers: meta.promptModifiers as string[] }
       : {}),
+  };
+}
+
+/**
+ * The source versions a page is tied to. A compiled page uses the hashes state
+ * recorded at compile time; an authored page uses the versions its caller
+ * attested, and says so with `sourceAttestation`.
+ */
+function sourceProvenance(
+  raw: RawWikiPage,
+  sources: string[],
+  snapshot: FreshnessSnapshot,
+  compiledHashes: SourceHashLookup,
+): Pick<ExportPage, "sourceHashes" | "sourceAttestation"> {
+  const attestation = raw.pageDirectory === "concepts" ? attestationSummaryOf(raw.slug, snapshot) : null;
+  if (!attestation) return { sourceHashes: resolveSourceHashes(sources, compiledHashes) };
+  return {
+    sourceHashes: resolveSourceHashes(sources, attestation.sourceHashes),
+    sourceAttestation: toSourceAttestation(attestation),
+  };
+}
+
+/** Shape an attestation for export, without the per-source hashes already in `sourceHashes`. */
+function toSourceAttestation(attestation: AttestationSummary): NonNullable<ExportPage["sourceAttestation"]> {
+  return {
+    kind: "caller-attested",
+    pageHash: attestation.pageHash,
+    attestedAt: attestation.attestedAt,
+    ...(attestation.attestedBy !== undefined ? { attestedBy: attestation.attestedBy } : {}),
   };
 }
 
@@ -247,12 +277,31 @@ export function diskExportPageSources(root: string): ExportPageSources {
   return { scans: diskLocalEntityScans(root), records: diskLocalRecords(root), freshness: diskSourceFreshnessSources(root) };
 }
 
+/** The exported pages, with every page a link can name. */
+export interface ExportWiki {
+  /** The pages to export, sorted by title. */
+  pages: ExportPage[];
+  /**
+   * Every readable page in the order the viewer lists them, including pages
+   * that are not exported: a link to one of those must not reach another page.
+   */
+  linkPages: LinkPage[];
+}
+
+/**
+ * The one collation the export's page order comes from, whatever the host's locale is.
+ * `localeCompare` with no locale follows the host, and under zh-CN Han characters sort
+ * before Latin ones: the same wiki exported its CJK-titled pages first there and last
+ * everywhere else, and a golden of the export held only on an English host.
+ */
+const TITLE_COLLATOR = new Intl.Collator("en");
+
 /**
  * {@link collectExportPages} over {@link ExportPageSources}: THE ONE BODY. One
  * step after another: the raw pages; the classified state, then the freshness
  * snapshot over it; then the filters, the decoration and the title sort.
  */
-export async function collectExportPagesFrom(sources: ExportPageSources): Promise<ExportPage[]> {
+export async function collectExportWikiFrom(sources: ExportPageSources): Promise<ExportWiki> {
   const raw = await collectRawWikiPagesFrom(sources.scans);
   const snapshot = await buildFreshnessSnapshotFrom(sources.freshness, await readStateClassifiedFrom(sources.records));
   const sourceHashes = sourceHashLookupFromSnapshot(snapshot);
@@ -260,6 +309,16 @@ export async function collectExportPagesFrom(sources: ExportPageSources): Promis
   const pages = kept
     .map((page) => toExportPage(page, snapshot, sourceHashes))
     .filter((page) => page.freshnessStatus !== "orphaned");
-  pages.sort((a, b) => a.title.localeCompare(b.title));
-  return pages;
+  pages.sort((a, b) => TITLE_COLLATOR.compare(a.title, b.title));
+  return { pages, linkPages: raw.map(toLinkPage) };
+}
+
+/** The pages alone of {@link collectExportWikiFrom}, for the formats that draw no link graph. */
+export async function collectExportPagesFrom(sources: ExportPageSources): Promise<ExportPage[]> {
+  return (await collectExportWikiFrom(sources)).pages;
+}
+
+/** What a link needs to know of a page, exported or not. */
+function toLinkPage({ slug, pageDirectory, frontmatter }: RawWikiPage): LinkPage {
+  return { slug, pageDirectory, aliases: readStringArray(frontmatter, "aliases") };
 }

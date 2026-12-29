@@ -54,6 +54,9 @@ describe("shared wikilink tokens", () => {
 
   it.each([
     ["[[Alpha|label]]", ["alpha"]],
+    ["[[concepts/alpha|label]] [[queries/Raw Name]]", ["concepts/alpha", "queries/Raw Name"]],
+    ["[[TCP/IP]]", ["tcpip"]],
+    ["[[concepts/../alpha]]", ["concepts/../alpha"]],
     ["`[[alpha]]`", []],
     ["```md\n[[alpha]]\n```", []],
     ["~~~\n[[alpha]]\n~~~", []],

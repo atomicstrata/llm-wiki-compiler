@@ -18,6 +18,7 @@ import { listSelectedSourceFiles } from "../sources/scan.js";
 import path from "path";
 import { readStateClassified } from "../utils/state.js";
 import { buildFreshnessSnapshot } from "../freshness/index.js";
+import { classifyAuthored } from "../freshness/authored.js";
 import { findAffectedSources } from "./deps.js";
 import { scanWikiPages } from "./indexgen.js";
 import { CONCEPTS_DIR } from "../utils/constants.js";
@@ -60,6 +61,12 @@ export interface RefreshPlan {
   knownAffected: string[];
   /** Sources on disk but not in state (new) — skipped by refresh; distinct from the outcome lists. */
   newSkipped: string[];
+  /**
+   * Authored pages whose attested sources changed or went missing. Reported, never
+   * recompiled: the compiler did not write these pages, so the caller must revise
+   * the page and attest it again.
+   */
+  authoredStalePages: string[];
   /** Keep a detected change only if its file is a selected owner (changed or deleted). */
   changeFilter: (change: SourceChange) => boolean;
 }
@@ -101,6 +108,7 @@ interface PageClassification {
   alreadyOrphanedPages: string[];
   changedOwners: Set<string>;
   deletedOwners: Set<string>;
+  authoredStalePages: string[];
 }
 
 /** Sort each page into exactly one outcome list and collect its actionable owners. */
@@ -115,6 +123,7 @@ function classifyPages(
     alreadyOrphanedPages: [],
     changedOwners: new Set(),
     deletedOwners: new Set(),
+    authoredStalePages: [],
   };
   for (const { slug, meta } of pages) {
     classifyOnePage(slug, meta, snapshot, c);
@@ -129,6 +138,12 @@ function classifyOnePage(
   snapshot: FreshnessSnapshot,
   c: PageClassification,
 ): void {
+  const authored = classifyAuthored({ slug, pageDirectory: "concepts", frontmatter: meta }, snapshot);
+  if (authored !== null) {
+    // Attested pages are outside the recompile sets whatever their status.
+    if (authored === "stale") c.authoredStalePages.push(slug);
+    return;
+  }
   const owners = ownersOf(slug, snapshot);
   if (owners.length === 0) {
     if (meta.orphaned === true) c.alreadyOrphanedPages.push(slug);
@@ -192,6 +207,7 @@ export async function resolveStaleRefreshFrom(reads: StaleRefreshReads): Promise
       deletedOwners: sorted(c.deletedOwners),
       knownAffected: sorted(knownAffectedFor(state, c.changedOwners, c.deletedOwners)),
       newSkipped: sorted(await listNewSkipped(reads, state)),
+      authoredStalePages: sorted(c.authoredStalePages),
       changeFilter: makeChangeFilter(c.changedOwners, c.deletedOwners),
     },
   };

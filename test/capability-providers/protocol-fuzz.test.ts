@@ -5,7 +5,7 @@
  * duplicate-key body must be refused with a typed framing violation before the
  * bytes can reach the message grammar.
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   MAX_PROTOCOL_FRAME_BYTES, MAX_PROTOCOL_STREAM_FRAMES,
 } from "../../src/capability-providers/constants.js";
@@ -22,6 +22,28 @@ function framedBytes(declaredLength: number, body: Buffer): Buffer {
   const prefix = Buffer.alloc(4);
   prefix.writeUInt32BE(declaredLength, 0);
   return Buffer.concat([prefix, body]);
+}
+
+/**
+ * Count the bytes the decoder copies through every bulk-copy primitive it could
+ * use: `Buffer.concat`, `Buffer#copy` and `Uint8Array#set`. Counting all three
+ * keeps the bound meaningful whichever one an implementation picks.
+ */
+function countCopiedBytes(run: () => number): { copiedBytes: number; decoded: number } {
+  const concat = spyOn(Buffer, "concat");
+  const copy = spyOn(Buffer.prototype, "copy");
+  const set = spyOn(Uint8Array.prototype, "set");
+  try {
+    const decoded = run();
+    const concatBytes = concat.mock.results.reduce((sum, result) => sum + (result.value as Buffer).length, 0);
+    const copyBytes = copy.mock.results.reduce((sum, result) => sum + Number(result.value), 0);
+    const setBytes = set.mock.calls.reduce((sum, call) => sum + (call[0] as ArrayLike<number>).length, 0);
+    return { copiedBytes: concatBytes + copyBytes + setBytes, decoded };
+  } finally {
+    concat.mockRestore();
+    copy.mockRestore();
+    set.mockRestore();
+  }
 }
 
 /** Encode one canonical JSON body without its length prefix. */
@@ -47,6 +69,45 @@ describe("provider wire framing", () => {
     const rest = decoder.push(frame.subarray(6));
     expect(rest).toHaveLength(1);
     expect(rest[0].value).toEqual({ message: "split" });
+  });
+
+  it("decodes the same frames however the stream is split", () => {
+    const values = [{ n: 1 }, { text: "zażółć 😀".repeat(400) }, { n: 2 }, { list: Array.from({ length: 300 }, (_, index) => index) }];
+    const stream = Buffer.concat(values.map(encodeFrame));
+    for (const size of [1, 2, 3, 5, 7, 64, 1000, 4099, stream.length]) {
+      const decoder = createFrameDecoder();
+      const decoded: unknown[] = [];
+      for (let offset = 0; offset < stream.length; offset += size) {
+        const chunk = Buffer.from(stream.subarray(offset, offset + size));
+        decoded.push(...decoder.push(chunk).map((frame) => frame.value));
+        chunk.fill(0); // the decoder keeps its own copy
+      }
+      expect(decoded).toEqual(values);
+      expect(decoder.hasPendingBytes()).toBe(false);
+    }
+  });
+
+  it("copies a frame split into small chunks a bounded number of times", () => {
+    const frame = encodeFrame({ blob: "x".repeat(500_000) });
+    const decoder = createFrameDecoder();
+    const { copiedBytes, decoded } = countCopiedBytes(() => {
+      let frames = 0;
+      for (let offset = 0; offset < frame.length; offset += 1000) frames += decoder.push(frame.subarray(offset, offset + 1000)).length;
+      return frames;
+    });
+    expect(decoded).toBe(1);
+    expect(copiedBytes).toBeLessThan(frame.length * 4);
+  });
+
+  it("decodes a frame split across plain Uint8Array chunks", () => {
+    const frame = encodeFrame({ n: 7, text: "plain bytes" });
+    const decoder = createFrameDecoder();
+    const decoded = [];
+    for (let offset = 0; offset < frame.length; offset += 3) {
+      decoded.push(...decoder.push(new Uint8Array(frame.subarray(offset, offset + 3))));
+    }
+    expect(decoded.map((entry) => entry.value)).toEqual([{ n: 7, text: "plain bytes" }]);
+    expect(decoder.hasPendingBytes()).toBe(false);
   });
 
   it("decodes several frames from one chunk in order", () => {

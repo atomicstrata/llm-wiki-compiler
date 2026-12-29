@@ -6,11 +6,11 @@
  * up for this provider in llmwiki, so `embed()` fails closed.
  */
 
-import { OpenAIProvider } from "./openai.js";
+import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
 import { WORLDROUTER_BASE_URL } from "../utils/constants.js";
 
 /** WorldRouter-backed LLM provider using the OpenAI-compatible endpoint. */
-export class WorldRouterProvider extends OpenAIProvider {
+export class WorldRouterProvider extends OpenAICompatibleGateway {
   constructor(model: string, apiKey: string) {
     super(model, { baseURL: WORLDROUTER_BASE_URL, apiKey });
   }

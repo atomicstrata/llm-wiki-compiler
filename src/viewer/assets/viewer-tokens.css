@@ -1,15 +1,15 @@
 /**
  * Viewer foundation and ordered theme entrypoint.
- * Load safe semantic defaults and public aliases before the selected palette.
+ * The shared maps, fonts, ambient layer and public aliases come from the
+ * installed @atomicstrata/themes package, copied beside this file by the
+ * build; the viewer's own graph, gate and status tokens load last.
  * Public route styles stay separately linked in their original cascade order.
  */
 
-@import url("./viewer-fonts.css");
-@import url("./themes/theme-base.css");
-@import url("./themes/public-tokens.css");
-@import url("./themes/minimal.css");
-@import url("./themes/scientific-clay.css");
-@import url("./themes/nebula.css");
+@import url("./atomicstrata-themes/css/theme.css");
+@import url("./atomicstrata-themes/css/ambient/scientific-clay.css");
+@import url("./atomicstrata-themes/css/adapters/llmwiki-public.css");
+@import url("./viewer-domain-tokens.css");
 
 :root { font-family: var(--font-sans); font-size: 16px; line-height: 1.55; }
 

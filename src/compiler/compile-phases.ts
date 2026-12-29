@@ -15,8 +15,10 @@
  * review-mode compile, not a second pipeline written for another backend.
  */
 
+import { requirePagesFit } from "./prompt-fit.js";
+import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
-import type { CompileAccess } from "./compile-access.js";
+import type { CompileAccess, PendingSourceState } from "./compile-access.js";
 import {
   promoteForPromptModifiers,
   promptModifiersDigest,
@@ -27,14 +29,14 @@ import {
   findWithdrawnConcepts,
   type ExtractionResult,
 } from "./deps.js";
-import { buildExtractionSourceStates } from "./source-state.js";
+import { buildExtractionSourceStates, requireHeldSourcesReadable, requireSourcesReadable } from "./source-state.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { runLimitedUntilFailure } from "./limited-until-failure.js";
 import { mergeExtractions } from "./extraction-merge.js";
 import { buildLinkTargets } from "./link-targets.js";
 import { runExtractionPhases } from "./extraction-phase.js";
 import { reusableSourceFiles } from "./extraction-snapshot.js";
-import { generateMergedPage } from "./review-pipeline.js";
+import { discardReplacedProposals, generateMergedPage } from "./review-pipeline.js";
 import { printChangesSummary, reportSchemaStatus, summarizeCompile } from "./compile-report.js";
 import { isPolicyOff } from "../review/policy.js";
 import type { ReviewPolicy } from "../review/policy.js";
@@ -42,6 +44,7 @@ import type { SchemaConfig } from "../schema/index.js";
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { timeStage } from "../utils/stage-timing.js";
+import { forceRebuild } from "./rebuild-sources.js";
 import type {
   ChangeBuckets,
   MergedConcept,
@@ -82,7 +85,7 @@ function applyChangeFilter(
 }
 
 /** Append affected-source changes (logging each addition) to the change list. */
-function augmentWithAffectedSources(changes: SourceChange[], affected: string[]): void {
+function augmentWithAffectedSources(changes: SourceChange[], affected: readonly string[]): void {
   for (const file of affected) {
     output.status("~", output.info(`${file} [affected by shared concept]`));
     changes.push({ file, status: "changed" });
@@ -103,18 +106,33 @@ function augmentWithAffectedSources(changes: SourceChange[], affected: string[])
  * recorded digest at all — and comparing against that absent value would make
  * clearing a modifier look like no change, because "none selected" is exactly
  * what an absent digest means.
+ *
+ * A source whose rebuild was explicitly requested (`forced`) is never demoted:
+ * the request is exactly to run it again whatever a candidate already covers.
  */
-async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[]): Promise<void> {
+async function markUnchangedPendingSources(access: CompileAccess, changes: SourceChange[], run: { forced: ReadonlySet<string>; review: boolean }): Promise<void> {
   const pending = await access.pendingSourceStates();
   if (pending.size === 0) return;
   const requested = promptModifiersDigest();
   for (const change of changes) {
-    if (change.status !== "new" && change.status !== "changed") continue;
+    if (run.forced.has(change.file)) continue;
     const entry = pending.get(change.file);
-    if (!entry || entry.modifiers !== requested) continue;
-    const currentHash = await access.hashSource(change.file);
-    if (currentHash === entry.hash) change.status = "unchanged";
+    if (!entry) continue;
+    // A stale proposal cannot be approved, so it covers nothing. Only an explicit --review run may re-propose it:
+    // every page of that run is held, so it can never publish over the edit that made the proposal stale.
+    if (entry.stale && run.review) {
+      if (change.status === "unchanged") change.status = "changed";
+      continue;
+    }
+    if (await pendingCoversSource(access, change, entry, requested)) change.status = "unchanged";
   }
+}
+
+/** True when a pending proposal was generated from this source's current bytes under the requested modifiers. */
+async function pendingCoversSource(access: CompileAccess, change: SourceChange, entry: PendingSourceState, requested: string): Promise<boolean> {
+  if (change.status !== "new" && change.status !== "changed") return false;
+  if (entry.modifiers !== requested) return false;
+  return (await access.hashSource(change.file)) === entry.hash;
 }
 
 /** What a compile has decided to act on, before any model call. */
@@ -128,6 +146,8 @@ export interface CompilePreparation {
   /** What this run acts on. */
   changes: SourceChange[];
   reusableSources: ReadonlySet<string>;
+  /** Unchanged sources scheduled because they share a concept with a compiled or deleted one (appended to `changes`). */
+  affected: readonly string[];
   reconciliationSlugs: ReadonlySet<string>;
   buckets: ChangeBuckets;
 }
@@ -152,16 +172,18 @@ export async function prepareCompile(
   reportSchemaStatus(schema);
   const state = await loadState();
   const detected = await timeStage("compile.detect-changes", () => access.detectChanges(state));
-  const changes = promoteForPromptModifiers(
+  const forced = new Set(options.rebuildSources ?? []);
+  const changes = forceRebuild(promoteForPromptModifiers(
     applyChangeFilter(detected, options.changeFilter),
     state,
-  );
-  await markUnchangedPendingSources(access, changes);
+  ), forced);
+  await markUnchangedPendingSources(access, changes, { forced, review: Boolean(options.review) });
   const reusableSources = reusableSourceFiles(state, changes, detected, Boolean(options.review));
-  augmentWithAffectedSources(changes, findAffectedSources(state, changes, detected));
+  const affected = findAffectedSources(state, changes, detected);
+  augmentWithAffectedSources(changes, affected);
   const reconciliationSlugs = findReconciliationSlugs(state, changes);
   return {
-    schema, reviewPolicy, state, detected, changes, reusableSources, reconciliationSlugs,
+    schema, reviewPolicy, state, detected, changes, reusableSources, affected, reconciliationSlugs,
     buckets: bucketChanges(changes),
   };
 }
@@ -198,22 +220,30 @@ const noLiveWrites: CommitLiveWrites = async () => ({ writtenPages: [], batchErr
 export async function generatePagesPhase(input: PageGenerationInput): Promise<PageGenerationResult> {
   const { access, extractions, schema, options, policy } = input;
   const concepts = mergeExtractions(extractions, input.frozenSlugs, input.reconciliationSlugs);
-  const linkTargets = await buildLinkTargets(access, concepts);
+  const linkTargets = await buildLinkTargets(access, concepts.filter((entry) => !entry.refresh));
   const merged = concepts.map((entry) => ({ ...entry, linkTargets }));
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
-  const shouldBuildSourceStates = options.review || !isPolicyOff(policy);
-  const sourceStates = shouldBuildSourceStates
-    ? await buildExtractionSourceStates(access, extractions)
-    : {};
+  const sourceStates = buildExtractionSourceStates(extractions);
+  // Refuse BEFORE any page is generated: staging a page replaces its pending proposal, which a later refusal
+  // could not undo. Any page may be staged under review or a policy; a plain compile stages only held ones.
+  if (options.review || !isPolicyOff(policy)) await requireSourcesReadable(access, sourceStates);
+  else await requireHeldSourcesReadable(access, sourceStates, concepts);
+  // For the same reason, a page that cannot fit a prompt limit is refused here and not when its turn comes.
+  requirePagesFit(merged.filter((entry) => !entry.refresh).map(({ slug, concept, sourceSlices }) => ({ slug, concept: concept.concept, sourceSlices })));
   // Collect per-outcome errors and candidate info AFTER every page settles, then
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and
   // before any live commit.
+  expectWork("writing-pages", merged.length);
   const outcomes: GeneratedOutcome[] = await runLimitedUntilFailure(
     pLimit(input.concurrency),
     merged,
-    async (entry) => ({ entry, result: await generateMergedPage(access, entry, schema, options, sourceStates, policy) }),
+    async (entry) => {
+      const result = await generateMergedPage(access, entry, schema, options, sourceStates, policy);
+      workDone("writing-pages");
+      return { entry, result };
+    },
   );
   const errors: string[] = [];
   const candidates: string[] = [];
@@ -225,12 +255,12 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
       review[result.candidate.mode].push(result.candidate.ref);
     }
   }
-  const pages = outcomes.map(({ entry }) => entry);
+  const pages = outcomes.filter(({ result }) => !result.unchanged).map(({ entry }) => entry);
   // Apply every live page as ONE journalled executor batch under the held lock,
   // then derive writtenPages from what ACTUALLY committed (skipped pages folded
   // into errors), so finalizeWiki never resolves/embeds an uncommitted page.
   const { writtenPages, batchErrors } = await input.commitLive(outcomes);
-  errors.push(...batchErrors);
+  errors.push(...batchErrors, ...await discardReplacedProposals(access, writtenPages));
   return { pages, writtenPages, errors, candidates, review, seedSlugs: [] };
 }
 

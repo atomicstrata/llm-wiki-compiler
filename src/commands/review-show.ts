@@ -12,6 +12,9 @@ import {
 } from "../connectors/fence.js";
 import { sha256Text } from "../connectors/hash.js";
 import { connectorBlockFromBody, isConnectorCandidate } from "../connectors/origin.js";
+import { collectReviewConflicts, reportedContradictions, namesExternalConflicts } from "../review/conflicts.js";
+import { formatReviewConflicts, safeText } from "../review/conflicts-format.js";
+import { staleProposalNotice } from "../review/stale-notice.js";
 import * as output from "../utils/output.js";
 import type { DurableConnectorBlock } from "../connectors/types.js";
 import type { ReviewCandidate } from "../utils/types.js";
@@ -120,6 +123,31 @@ function corruptConnectorBlock(): DurableConnectorBlock {
   };
 }
 
+/**
+ * Print the conflicts this proposal declares. Evidence
+ * trouble never fails `review show` or hides the conflict: the named slugs are
+ * printed even when nothing else could be read.
+ */
+async function printReportedConflicts(candidate: ReviewCandidate): Promise<void> {
+  try {
+    const conflicts = await collectReviewConflicts(process.cwd(), candidate);
+    if (!conflicts) return;
+    console.log();
+    for (const line of formatReviewConflicts(conflicts)) console.log(line);
+  } catch (error) {
+    const slugs = namesExternalConflicts(candidate) ? "(external body, untrusted)"
+      : reportedContradictions(candidate.body).map((ref) => safeText(ref.slug)).join(", ");
+    const why = safeText(error instanceof Error ? error.message : "unknown error");
+    output.status("!", output.warn(`Conflicts declared with: ${slugs}. Evidence could not be read: ${why}`));
+  }
+}
+
+/** Say so when the proposal's target page changed since it was staged or cannot be checked, or an earlier edit is unresolved. */
+async function printStaleNotice(candidate: ReviewCandidate): Promise<void> {
+  const notice = await staleProposalNotice(process.cwd(), candidate);
+  if (notice) output.status("!", output.warn(notice));
+}
+
 /** Print a single candidate's full content to stdout. */
 export default async function reviewShowCommand(id: string): Promise<void> {
   const candidate = await loadCandidateOrFail(process.cwd(), id);
@@ -132,11 +160,13 @@ export default async function reviewShowCommand(id: string): Promise<void> {
   output.status("i", output.dim(`sources:    ${candidate.sources.join(", ")}`));
   output.status("i", output.dim(`generated:  ${candidate.generatedAt}`));
   printReviewMetadata(candidate);
+  await printStaleNotice(candidate);
   printExternalWarning(candidate);
   printConnectorPin(candidate);
 
   console.log();
   console.log(displayBody(candidate));
+  await printReportedConflicts(candidate);
 
   if (candidate.schemaViolations && candidate.schemaViolations.length > 0) {
     console.log();

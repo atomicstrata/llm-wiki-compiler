@@ -203,6 +203,8 @@ Use the `openai` provider for any OpenAI-compatible server, including cloud Open
 | `OPENAI_EMBEDDINGS_BASE_URL` | No | Separate endpoint for embeddings. When unset, embeddings use the same client and base URL as chat |
 | `OPENAI_EMBEDDINGS_API_KEY` | No | Credential for that separate embeddings endpoint. When unset, the embeddings client reuses `OPENAI_API_KEY` - set this whenever the endpoint belongs to someone else |
 
+The OpenAI SDK also reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS` and `OPENAI_ADMIN_KEY` from the environment. These apply only to the `openai` provider, including its separate embeddings endpoint. llmwiki never sends them to another provider, such as a hosted gateway or Ollama.
+
 **GPT-6 Luna on a compatible gateway**
 
 If your endpoint exposes `gpt-6-luna`, select it with the existing model setting:
@@ -231,9 +233,34 @@ export OPENAI_EMBEDDINGS_BASE_URL=http://localhost:8081/v1
 llmwiki compile
 ```
 
+**Rapid-MLX on Apple Silicon**
+
+[Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) serves MLX models on a Mac through an OpenAI-compatible API. Install it with `pip install rapid-mlx` (Python 3.12+) and start a model in its own terminal; it runs in the foreground:
+
+```bash
+rapid-mlx serve qwen3.5-4b-4bit --port 8000
+```
+
+Then point llmwiki at it from another terminal:
+
+```bash
+export LLMWIKI_PROVIDER=openai
+export LLMWIKI_MODEL=qwen3.5-4b-4bit
+export OPENAI_API_KEY=sk-local
+export OPENAI_BASE_URL=http://localhost:8000/v1
+export LLMWIKI_EMBEDDINGS=off   # or route embeddings with LLMWIKI_EMBEDDING_PROVIDER
+llmwiki compile
+```
+
+Rapid-MLX states that its server loads no embedding model by default, so this example turns embedding refreshes off. Without an embedding index, `llmwiki query` asks the model to select pages. Rapid-MLX also states that its official builds send anonymous usage metadata by default; start it with `rapid-mlx --no-telemetry serve qwen3.5-4b-4bit --port 8000` to turn that off for the run.
+
 **AssetFeed embeddings**
 
 [AssetFeed](https://assetfeed.com/models/embeddings) serves an OpenAI-format embeddings endpoint, so it works through the embeddings override. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). `assetfeed/assetfeed-embed-v1` returns 1024-dimension vectors by default.
+
+AssetFeed's [embeddings page](https://assetfeed.com/models/embeddings) now lists v1 as an earlier version, with `v1.3` at 768 dimensions. This example keeps v1. Moving an existing wiki to another embedding model means embedding it again.
+
+AssetFeed's [data policy](https://assetfeed.com/inference-data-policy) also states that it may route requests to devices operated by AssetFeed or by partners, or to rented servers in other regions.
 
 ```bash
 if [[ -z "${ASSETFEED_API_KEY:+${ASSETFEED_API_KEY//[[:space:]]/}}" ]]; then
@@ -350,6 +377,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `orcarouter` provider routes calls through [OrcaRouter](https://www.orcarouter.ai), a hosted multi-provider AI gateway that exposes an OpenAI-compatible API. Model names are namespaced by upstream provider (for example `openai/gpt-4o-mini`), and the built-in default model is `openai/gpt-4o-mini`.
 
+<Warning>
+  OrcaRouter's docs describe an enterprise ["First-party only" policy](https://docs.orcarouter.ai/governance/enterprise/model-policy.md) under which requests go only to the model's own maker, "never through a reseller channel". Without that restriction, a request may be routed through a reseller channel.
+</Warning>
+
 The default is a smaller model to keep compilation costs down. For more demanding source material, set `LLMWIKI_MODEL` to a stronger namespaced model that supports tool calls; concept extraction requires structured tool arguments.
 
 For a namespaced reasoning model, automatic request-field detection does not
@@ -365,7 +396,7 @@ unprefixed GPT-5.6 and GPT-6 Luna defaults do not apply to a namespaced id. See
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `orcarouter` |
 | `ORCAROUTER_API_KEY` | Yes | Your OrcaRouter API key (`sk-orca-...`) |
-| `LLMWIKI_MODEL` | No | Model name override. OrcaRouter requires a namespaced id such as `openai/gpt-4o-mini` or `anthropic/claude-sonnet-4-6` |
+| `LLMWIKI_MODEL` | No | Model name override. OrcaRouter requires a namespaced id such as `openai/gpt-4o-mini` or `anthropic/claude-sonnet-4.6` |
 
 **Setup**
 
@@ -377,7 +408,7 @@ llmwiki compile
 
 **Embeddings**
 
-The embeddings integration uses OrcaRouter's documented OpenAI-compatible API
+The embeddings integration uses OrcaRouter's OpenAI-compatible API
 with the same gateway endpoint and `ORCAROUTER_API_KEY`. Choose an embedding
 model listed in the gateway's catalogue.
 The default embedding model is `openai/text-embedding-3-small`; set
@@ -453,6 +484,10 @@ not guarantees provided by this adapter.
 
 The `atlascloud` provider routes calls through [Atlas Cloud](https://www.atlascloud.ai), a hosted gateway exposing an OpenAI-compatible API across models from several vendors. Model names are namespaced by publisher (for example `qwen/qwen3.5-35b-a3b`).
 
+<Warning>
+  Atlas Cloud's [data retention policy](https://www.atlascloud.ai/data-retention) states that customer content may be retained for up to seven days on its standard services, that zero data retention is offered to eligible enterprise customers, and that where a third-party model provider is involved, that provider's own retention and training practices may apply.
+</Warning>
+
 Namespaced model ids do not receive automatic reasoning-prefix detection. If
 the selected model requires `max_completion_tokens`, set
 `LLMWIKI_OPENAI_TOKEN_PARAM=max_completion_tokens`; configure reasoning effort
@@ -467,7 +502,7 @@ only with a value that model supports. See
 |---|---|---|
 | `LLMWIKI_PROVIDER` | Yes | Set to `atlascloud` (or `atlas-cloud`, `atlas`) |
 | `ATLASCLOUD_API_KEY` | Yes | Your Atlas Cloud API key. `ATLAS_CLOUD_API_KEY` is accepted as an alternative |
-| `LLMWIKI_MODEL` | No | Model override. Must be a namespaced id such as `deepseek-ai/deepseek-v3.2` |
+| `LLMWIKI_MODEL` | No | Model override. Must be a namespaced id from Atlas Cloud's catalogue, in the same form as the default `qwen/qwen3.5-35b-a3b` |
 | `ATLASCLOUD_BASE_URL` | No | Override the API base URL. `ATLAS_CLOUD_BASE_URL` is accepted as an alternative |
 
 **Setup**
@@ -480,7 +515,7 @@ llmwiki compile
 
 **Choosing a model**
 
-`llmwiki compile` extracts concepts through a tool call and requires the model to return tool arguments, so an override must be a model Atlas Cloud lists as supporting tools. The default, `qwen/qwen3.5-35b-a3b`, does. A model without tool support fails on the first extraction request rather than degrading.
+`llmwiki compile` extracts concepts through a tool call and requires the model to return tool arguments, so an override must be a model Atlas Cloud lists as supporting tools. The default, `qwen/qwen3.5-35b-a3b`, does. A model without tool support fails on the first extraction request rather than degrading. An earlier version of this page gave `deepseek-ai/deepseek-v3.2` as an example; that id is no longer in Atlas Cloud's [public catalogue](https://api.atlascloud.ai/api/v1/models).
 
 **Embeddings**
 
@@ -495,7 +530,11 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Runcrate">
 
-The `runcrate` provider routes chat and tool calls through [Runcrate](https://www.runcrate.ai), an AI cloud that serves open models through an OpenAI-compatible API at `https://api.runcrate.ai/v1`.
+The `runcrate` provider routes chat and tool calls through [Runcrate](https://www.runcrate.ai), an aggregator of upstream model providers with an OpenAI-compatible API at `https://api.runcrate.ai/v1`.
+
+<Warning>
+  Runcrate's [security page](https://www.runcrate.ai/security) states that inference requests are served by third-party model providers chosen per request, that each provider handles requests under its own terms, and that Runcrate does not offer upstream zero-retention, no-training, or regional guarantees.
+</Warning>
 
 **Variables**
 
@@ -529,7 +568,11 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Morse">
 
-The `morse` provider routes chat and tool calls through [Morse](https://trymorse.ai/inference?src=gh-llm-wiki-compiler), a private inference API with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models alongside standard ones.
+The `morse` provider routes chat and tool calls through [Morse](https://trymorse.ai/inference), which calls itself a private inference API, with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models alongside standard ones.
+
+<Warning>
+  The default model, `z-ai/glm-5.3-flash-uncensored`, is an abliterated (modified to refuse less), uncensored variant. Morse's [catalogue](https://inference.trymorse.ai/v1/models) lists a single provider for it, `heabsy`, on its private tier. "Private" is Morse's own term: its [privacy tier docs](https://trymorse.ai/inference/docs/privacy-tiers) say the provider keeps nothing under a contract or its published policy, and call that "a promise, not a proof". Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it.
+</Warning>
 
 **Variables**
 
@@ -599,6 +642,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `nodecode` provider routes chat and tool calls through [Nodecode](https://nodecode.ai/docs/cyber), an OpenAI-compatible API at `https://api.nodecode.ai/v1`. Nodecode states that Foresight Labs operates the service in the EU with memory-only zero data retention and a 1M-token context window on `nodecode-cyber-v1`. These are the provider's claims, not guarantees verified by llmwiki.
 
+<Warning>
+  Nodecode [describes](https://nodecode.ai/cyber) the default model, `nodecode-cyber-v1`, as "an abliterated version of DeepSeek V4.1 Flash 1214" and says "DeepSeek didn't make or release it." Abliteration here means the model was modified to refuse less. Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it.
+</Warning>
+
 **Variables**
 
 | Variable | Required | Description |
@@ -632,6 +679,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   <Tab title="Atlara">
 
 The `atlara` provider sends chat and tool calls to [Atlara](https://atlara.ai)'s hosted OpenAI-compatible endpoint at `https://api.atlara.ai/v1`. Prompts and source excerpts sent to the model leave your machine. This integration does not connect to the Atlara desktop app or run a model locally. API docs: [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs).
+
+<Warning>
+  Atlara's [terms](https://atlara.ai/terms) (section 5, updated 4 November 2026) state: unless you configure otherwise, a request may be served by another participant's device on its shared compute network. The terms say this can be turned off per organization or per API key. Turn it off in Atlara for the key you use with llmwiki before sending private sources.
+</Warning>
 
 **Variables**
 
@@ -667,6 +718,10 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
 The `hopscotch` provider sends chat and tool calls to [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model`, such as `z-ai/glm-5.3` or `anthropic/claude-sonnet-5-5`.
 
+<Warning>
+  What Hopscotch logs and what an upstream provider keeps are separate. Hopscotch [states](https://docs.hopscotchlabs.ai/manage/data-and-privacy.md) that it records metadata about a request, not its content, with one exception: prompts it refuses under its rules on child sexual abuse material and non-consensual intimate imagery are kept, encrypted, for one year. Requiring zero data retention from upstream providers is a setting that Hopscotch's [docs](https://docs.hopscotchlabs.ai/manage/zero-data-retention.md) say "is off until set", and they describe it as "a record we keep, not a test we run". Set it before sending private sources if you need it.
+</Warning>
+
 **Variables**
 
 | Variable | Required | Description |
@@ -697,7 +752,188 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 ```
 
   </Tab>
+  <Tab title="Straitly">
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=straitly`.
+
+The `straitly` provider sends chat and tool calls to [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1`. Prompts and source excerpts sent to the model leave your machine.
+
+<Warning>
+  [Straitly's retention guide](https://straitly.ai/docs/data-retention) says it discards prompts and completions after delivery and bars their use for training. Its [privacy policy](https://straitly.ai/privacy) says it keeps billing metadata, refusal reasons and provider errors. Error messages can quote parts of a request. The policy also says contracted inference infrastructure providers cannot train on request content or retain it beyond transient processing. It lists an infrastructure provider or a third-party host for DeepSeek models. Its public pages do not say which company runs the default model, `deepseek/deepseek-v4-1-flash-1017`, or how long that company keeps content.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `straitly` |
+| `STRAITLY_API_KEY` | Yes | Your Straitly API key |
+| `LLMWIKI_MODEL` | No | Defaults to `deepseek/deepseek-v4-1-flash-1017`. For concept extraction, choose a model that accepts `tool_choice: "required"` and returns a tool call |
+
+**Setup**
+
+Embeddings are not wired up for Straitly in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=straitly
+export STRAITLY_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Straitly for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=straitly
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
+  <Tab title="TrustedRouter">
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=trustedrouter`.
+
+The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1`. Use a model id from its catalogue, such as `cerebras/gpt-oss-120b`, `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5.5` or `google/gemini-3.8-flash`. `GET https://api.trustedrouter.com/v1/models` lists models without a key.
+
+<Warning>
+  What TrustedRouter keeps and what an upstream provider keeps are separate. TrustedRouter's [privacy policy](https://trustedrouter.com/privacy) states that ordinary inference does not retain prompts or outputs. Upstream retention depends on the route. On 27 December 2026 the public [route list](https://api.trustedrouter.com/v1/models/cerebras/gpt-oss-120b/endpoints) for the default model named only Cerebras and marked every route as zero data retention. Cerebras [says](https://inference-docs.cerebras.ai/capabilities/prompt-caching.md) cached prompt prefixes stay in memory for up to one hour. The route list can change, and llmwiki does not ask for zero retention unless you do. Other models may be served by providers that retain content: `deepseek/deepseek-v4-flash` can go to DeepSeek, which the [subprocessor list](https://trustedrouter.com/legal/subprocessors) marks as not zero retention. To require zero retention for any model, set `LLMWIKI_OPENAI_EXTRA_BODY='{"provider":{"min_privacy":"zdr"}}'`; TrustedRouter's [docs](https://trustedrouter.com/docs#require-zero-retention) say the request then fails if no route qualifies. These are the vendors' statements, which llmwiki has not verified.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `trustedrouter` |
+| `TRUSTEDROUTER_API_KEY` | Yes | Your TrustedRouter API key |
+| `LLMWIKI_MODEL` | No | Defaults to `cerebras/gpt-oss-120b`. For concept extraction, choose a model and route that accept `tool_choice: "required"` |
+
+The default model has a 131,072-token context window, and its reasoning counts toward `LLMWIKI_MAX_TOKENS`. Raise that limit if answers are cut off.
+
+**Setup**
+
+Embeddings are not wired up for TrustedRouter in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=trustedrouter
+export TRUSTEDROUTER_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+TrustedRouter embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep TrustedRouter for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=trustedrouter
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
+
+  <Tab title="Kunavo">
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=kunavo`.
+
+The `kunavo` provider sends chat and tool calls to the [Kunavo](https://kunavo.com/) gateway at `https://api.kunavo.com/v1/chat/completions`.
+Calls use a [prepaid balance](https://kunavo.com/docs/billing).
+<Warning>
+  Prompts and source excerpts go to Kunavo and on to the upstream provider that runs the model. Kunavo [says](https://kunavo.com/) a request can pass through up to three upstream channels, which it does not name. [Kunavo's draft privacy policy](https://kunavo.com/legal/privacy), effective December 10, 2026, says Kunavo keeps prompts and outputs for up to 180 days for troubleshooting and support. Upstream providers' own retention policies also apply.
+</Warning>
+
+**Setup**
+
+Supply `KUNAVO_API_KEY` through your shell or secret manager. Run this inside an initialized wiki with sources you are permitted to share.
+
+```bash
+export LLMWIKI_PROVIDER=kunavo
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+The default is `claude-haiku-4-5`. To change it, set `LLMWIKI_MODEL` to a bare chat model ID such as `claude-sonnet-4-6`.
+Choose a model that supports required tool calls for concept extraction.
+A missing or blank Kunavo key stops the request. The client uses its own key and fixed endpoint even if OpenAI credentials are set.
+Review any explicit `LLMWIKI_OPENAI_EXTRA_BODY` fields before switching gateways.
+If you collect usage receipts, the shared adapter records `openai` in the `provider` field. Keep the selected gateway with the run metadata when applying prices.
+
+The setup above writes compiled content to `wiki/` and skips embedding refreshes without deleting existing vectors.
+To enable refreshes, unset `LLMWIKI_EMBEDDINGS` and set `LLMWIKI_EMBEDDING_PROVIDER` to a configured backend such as `ollama`.
+The Kunavo adapter rejects embedding calls, so leaving refreshes on without a separate provider fails the compile preflight.
+
+  </Tab>
+
+  <Tab title="Sidehop">
+
+Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=sidehop`.
+
+The `sidehop` provider sends chat and tool calls to [Sidehop](https://sidehop.com/), an OpenAI-compatible API for open and uncensored models at `https://api.sidehop.com/v1`. Model ids are bare, such as `glm-5.3` or `deepseek-v4.1-flash-1214-uncensored`; the full list is at [sidehop.com/models](https://sidehop.com/models/).
+
+<Warning>
+  [Sidehop's privacy policy](https://sidehop.com/privacy/) says Sidehop passes requests to companies that run models or route requests. It normally discards request and response content after serving a request, with exceptions for features that store content and requests you ask support to inspect. Other companies may keep request content under their own terms. If you turn on [zero data retention](https://sidehop.com/docs/api/zero-data-retention/) for your API key, Sidehop says it passes model requests only to companies that have committed not to keep prompts or outputs. The option is not available for every model.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `sidehop` |
+| `SIDEHOP_API_KEY` | Yes | Your Sidehop API key, from [sidehop.com/dashboard/settings/keys](https://sidehop.com/dashboard/settings/keys/) |
+| `LLMWIKI_MODEL` | No | Defaults to `glm-5.3`. For concept extraction, choose a model marked **Yes** in the **Tools** column of the [catalogue](https://sidehop.com/models/). Sidehop lists `glm-5.4`, `qwen3.6-plus-uncensored` and `glm-4.7-flash-heretic` as **Auto only**. These models do not support the forced tool choice llmwiki uses. |
+
+**Setup**
+
+llmwiki does not use Sidehop for embeddings, so either turn embedding refreshes off as below or route them to another backend (see Embeddings).
+
+```bash
+export LLMWIKI_PROVIDER=sidehop
+export SIDEHOP_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Sidehop for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=sidehop
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
+
+  </Tab>
 </Tabs>
+
+## Dedicated extraction endpoint
+
+You can send only concept extraction to a separate OpenAI-compatible server, for example a small local model, while your configured provider keeps writing pages, selecting query context and answering questions.
+
+```bash
+export LLMWIKI_PROVIDER=openai
+export LLMWIKI_MODEL=writer-model
+export OPENAI_BASE_URL=http://127.0.0.1:8099/v1
+export OPENAI_API_KEY=writer-key
+export LLMWIKI_EXTRACTION_MODEL=extractor-model
+export LLMWIKI_EXTRACTION_BASE_URL=http://127.0.0.1:8096/v1
+export LLMWIKI_EXTRACTION_API_KEY=extractor-key
+
+llmwiki compile
+```
+
+Behavior:
+
+- **Fail closed.** All three `LLMWIKI_EXTRACTION_*` variables are required together. A missing or blank one, or an endpoint that is not an HTTP(S) URL or that embeds credentials, stops `llmwiki compile` before any request. Error messages name the setting, never its value.
+- **Isolated credentials.** The extraction request carries only `LLMWIKI_EXTRACTION_API_KEY`. It does not inherit `OPENAI_CUSTOM_HEADERS`, `OPENAI_ADMIN_KEY`, `OPENAI_ORG_ID` or `OPENAI_PROJECT_ID`. Writing and embeddings requests keep their own credentials and headers, and never receive the extraction key.
+- **Schema output.** The extraction endpoint receives the concept schema as a JSON `response_format` (`strict: false`) instead of a function tool, so it works with servers that support schema decoding but not function calls. The schema keeps optional fields, so it is not in OpenAI's strict-schema subset and is never sent as `strict: true`; a server may use it to constrain decoding, but llmwiki does not rely on that. llmwiki validates the reply against the same schema, and that local check is the authority. A refused, empty, truncated or schema-invalid reply fails without retry and without falling back to another model, and no pages are published.
+- **Reuse.** Cached extraction results are tied to the extraction model and base URL. Changing either re-extracts; rotating the key or changing the writing model does not. `LLMWIKI_OPENAI_EXTRA_BODY` applies to the writing provider only; the extraction request never reads or sends it, so a writer-only extension cannot reach the extraction endpoint.
+- **Data flow.** The extraction endpoint receives source text, so only point it at a server you trust with that content. Page frontmatter `modelId` records the writing model.
+
+Valid JSON does not guarantee good extraction quality. Evaluate your model on your own sources.
 
 ## Per-concept prompt budget
 
@@ -710,6 +946,8 @@ export LLMWIKI_PROMPT_BUDGET_CHARS=100000
 ```
 
 A truncation warning prints to stderr when the cap fires, naming the concept that hit the budget.
+
+This cap covers source text only. To limit everything a request holds, in bytes, use [`compile --max-prompt-bytes`](/cli/compile#limiting-request-size).
 
 ## Output language
 

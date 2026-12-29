@@ -36,6 +36,11 @@ import { WorldRouterProvider } from "../providers/worldrouter.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
+import { KunavoProvider } from "../providers/kunavo.js";
+import { TrustedRouterProvider } from "../providers/trustedrouter.js";
+import { StraitlyProvider } from "../providers/straitly.js";
+import { SidehopProvider } from "../providers/sidehop.js";
+import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
   resolveAnthropicBaseURLFromEnv,
@@ -91,6 +96,43 @@ const SUPPORTED_PROVIDERS: ReadonlySet<string> = new Set(
   SUPPORTED_PROVIDER_INPUTS.map(normalizeProviderName),
 );
 
+/** A gateway that needs nothing but a model and its own API key. */
+interface KeyedGateway {
+  /** The gateway's name in messages. */
+  label: string;
+  /** The environment variable that holds its key. */
+  keyVar: string;
+  Provider: new (model: string, apiKey: string) => LLMProvider;
+}
+
+/** Every such gateway by provider name. The keys must also be in `provider-guard.ts`. */
+const KEYED_GATEWAYS = {
+  runcrate: { label: "Runcrate", keyVar: "RUNCRATE_API_KEY", Provider: RuncrateProvider },
+  morse: { label: "Morse", keyVar: "MORSE_API_KEY", Provider: MorseProvider },
+  worldrouter: { label: "WorldRouter", keyVar: "WORLDROUTER_API_KEY", Provider: WorldRouterProvider },
+  nodecode: { label: "Nodecode", keyVar: "NODECODE_API_KEY", Provider: NodecodeProvider },
+  atlara: { label: "Atlara", keyVar: "ATLARA_API_KEY", Provider: AtlaraProvider },
+  hopscotch: { label: "Hopscotch", keyVar: "HOPSCOTCH_API_KEY", Provider: HopscotchProvider },
+  trustedrouter: { label: "TrustedRouter", keyVar: "TRUSTEDROUTER_API_KEY", Provider: TrustedRouterProvider },
+  straitly: { label: "Straitly", keyVar: "STRAITLY_API_KEY", Provider: StraitlyProvider },
+  sidehop: { label: "Sidehop", keyVar: "SIDEHOP_API_KEY", Provider: SidehopProvider },
+} satisfies Record<string, KeyedGateway>;
+
+function isKeyedGateway(providerName: string): providerName is keyof typeof KEYED_GATEWAYS {
+  return Object.hasOwn(KEYED_GATEWAYS, providerName);
+}
+
+/** Build a gateway's chat client with the same nonblank-key rule as the guard. */
+function buildKeyedGateway(providerName: keyof typeof KEYED_GATEWAYS): LLMProvider {
+  const { label, keyVar, Provider } = KEYED_GATEWAYS[providerName];
+  const apiKey = readOptionalEnv(keyVar);
+  if (!apiKey) {
+    throw new Error(`${label} provider requires ${keyVar} environment variable.\n  Set it with: export ${keyVar}=your_key`);
+  }
+  if (providerName === "morse" || providerName === "nodecode") warnDefaultModel(providerName);
+  return new Provider(getModelForProvider(providerName), apiKey);
+}
+
 /**
  * Construct the provider named `providerName`, independent of which provider is
  * "active". Shared by {@link getProvider} for chat and by the embedding-provider
@@ -101,6 +143,7 @@ const SUPPORTED_PROVIDERS: ReadonlySet<string> = new Set(
 export function buildProvider(providerName: string): LLMProvider {
   const scope = compilerModelScope();
   if (scope) return scope.refuse(new CompilerOperationError("ambient_provider_blocked"));
+  if (isKeyedGateway(providerName)) return buildKeyedGateway(providerName);
   switch (providerName) {
     case "offline": return new OfflineProvider();
     case "converse": return new ConverseProvider(resolveConverseSettings());
@@ -131,18 +174,8 @@ export function buildProvider(providerName: string): LLMProvider {
       return getCopilotProvider();
     case "atlascloud":
       return getAtlasCloudProvider();
-    case "runcrate":
-      return getRuncrateProvider();
-    case "morse":
-      return getMorseProvider();
-    case "worldrouter":
-      return getWorldRouterProvider();
-    case "nodecode":
-      return getNodecodeProvider();
-    case "atlara":
-      return getAtlaraProvider();
-    case "hopscotch":
-      return getHopscotchProvider();
+    case "kunavo":
+      return new KunavoProvider(getModelForProvider("kunavo"), process.env.KUNAVO_API_KEY);
     default:
       throw new Error(`Unhandled provider: ${providerName}`);
   }
@@ -201,9 +234,10 @@ function readOptionalEnv(name: string): string | undefined {
   return value ? value : undefined;
 }
 
-function getModelForProvider(
-  providerName: "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
-): string {
+/** The provider names with a default model: every accepted name but the aliases and Converse. */
+type ProviderWithDefaultModel = Exclude<(typeof SUPPORTED_PROVIDER_INPUTS)[number], "atlas-cloud" | "atlas" | "converse">;
+
+function getModelForProvider(providerName: ProviderWithDefaultModel): string {
   return process.env.LLMWIKI_MODEL ?? PROVIDER_MODELS[providerName];
 }
 
@@ -256,75 +290,6 @@ function getAtlasCloudProvider(): AtlasCloudProvider {
     apiKey,
     resolveAtlasCloudBaseURLFromEnv(),
   );
-}
-
-function getRuncrateProvider(): RuncrateProvider {
-  const apiKey = readOptionalEnv("RUNCRATE_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Runcrate provider requires RUNCRATE_API_KEY environment variable.\n" +
-      "  Set it with: export RUNCRATE_API_KEY=your_key",
-    );
-  }
-  return new RuncrateProvider(getModelForProvider("runcrate"), apiKey);
-}
-
-function getMorseProvider(): MorseProvider {
-  const apiKey = readOptionalEnv("MORSE_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Morse provider requires MORSE_API_KEY environment variable.\n" +
-      "  Set it with: export MORSE_API_KEY=your_key",
-    );
-  }
-  return new MorseProvider(getModelForProvider("morse"), apiKey);
-}
-
-function getWorldRouterProvider(): WorldRouterProvider {
-  const apiKey = readOptionalEnv("WORLDROUTER_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "WorldRouter provider requires WORLDROUTER_API_KEY environment variable.\n" +
-      "  Set it with: export WORLDROUTER_API_KEY=your_key",
-    );
-  }
-  return new WorldRouterProvider(getModelForProvider("worldrouter"), apiKey);
-}
-
-/** Build the Nodecode chat client with the same nonblank-key rule as the guard. */
-function getNodecodeProvider(): NodecodeProvider {
-  const apiKey = readOptionalEnv("NODECODE_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Nodecode provider requires NODECODE_API_KEY environment variable.\n" +
-      "  Set it with: export NODECODE_API_KEY=your_key",
-    );
-  }
-  return new NodecodeProvider(getModelForProvider("nodecode"), apiKey);
-}
-
-/** Build the Atlara chat client with the same nonblank-key rule as the guard. */
-function getAtlaraProvider(): AtlaraProvider {
-  const apiKey = readOptionalEnv("ATLARA_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Atlara provider requires ATLARA_API_KEY environment variable.\n" +
-      "  Set it with: export ATLARA_API_KEY=your_key",
-    );
-  }
-  return new AtlaraProvider(getModelForProvider("atlara"), apiKey);
-}
-
-/** Build the Hopscotch chat client with the same nonblank-key rule as the guard. */
-function getHopscotchProvider(): HopscotchProvider {
-  const apiKey = readOptionalEnv("HOPSCOTCH_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Hopscotch provider requires HOPSCOTCH_API_KEY environment variable.\n" +
-      "  Set it with: export HOPSCOTCH_API_KEY=your_key",
-    );
-  }
-  return new HopscotchProvider(getModelForProvider("hopscotch"), apiKey);
 }
 
 function getAnthropicProvider(): AnthropicProvider {
@@ -391,7 +356,5 @@ export function resolveActiveModelId(): string {
   if (providerName === "codex-agent") {
     return readOptionalEnv("LLMWIKI_MODEL") ?? PROVIDER_MODELS["codex-agent"];
   }
-  return getModelForProvider(
-    providerName as "openai" | "ollama" | "minimax" | "copilot" | "atlascloud" | "orcarouter" | "runcrate" | "morse" | "worldrouter" | "nodecode" | "atlara" | "hopscotch",
-  );
+  return getModelForProvider(providerName as ProviderWithDefaultModel);
 }

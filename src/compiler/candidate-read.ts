@@ -385,9 +385,10 @@ function isValidCandidate(value: unknown): value is ReviewCandidate {
 export async function listCandidateFileEntries(
   root: string,
   rejectUnsafeIds = false,
+  opts: StrictIoOptions = {},
 ): Promise<CandidateFileEntry[]> {
   // `async` so that a throw while the disk mechanisms are built REJECTS.
-  return listCandidateFileEntriesFrom(diskCandidateCustodyReads(root), rejectUnsafeIds);
+  return listCandidateFileEntriesFrom(diskCandidateCustodyReads(root), rejectUnsafeIds, opts);
 }
 
 /**
@@ -395,11 +396,12 @@ export async function listCandidateFileEntries(
  * BODY. The confined resolution (aliases allowed) decides absence; the tolerant
  * direct-file `.json` listing, the public-policy reads, which faults skip a
  * leaf and which propagate, the skip note and the generation-then-UTF-8 order
- * all stay here.
+ * all stay here. With `strictIo`, a leaf that cannot be read propagates too.
  */
 export async function listCandidateFileEntriesFrom(
   reads: CandidateStoreListReads,
   rejectUnsafeIds = false,
+  opts: StrictIoOptions = {},
 ): Promise<CandidateFileEntry[]> {
   const dir = (await reads.captureDirectory(CANDIDATES_DIR))?.realDir ?? null;
   if (dir === null) return []; // absent candidates dir → nothing pending
@@ -411,7 +413,7 @@ export async function listCandidateFileEntriesFrom(
       if (entry) entries.push(entry);
     } catch (error) {
       if (error instanceof UnsafeCandidateDirError ||
-          (error instanceof CandidateCustodyUnavailableError && !(error instanceof CandidateLeafUnavailableError)) ||
+          (error instanceof CandidateCustodyUnavailableError && (opts.strictIo || !(error instanceof CandidateLeafUnavailableError))) ||
           (rejectUnsafeIds && error instanceof UnsafeCandidateIdError)) throw error;
       output.note(`[llmwiki] Skipping unparseable candidate file: ${fileId}.json`);
     }

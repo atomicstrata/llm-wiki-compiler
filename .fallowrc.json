@@ -14,7 +14,6 @@
     "packages/llmwiki-limited-isolation-backend/src/index.ts",
     "src/viewer/assets/viewer.js",
     "scripts/copy-viewer-assets.mjs",
-    "src/viewer/assets/viewer-theme-boot.js",
     "test/fixtures/mock-embeddings.mjs",
     "test/fixtures/track-dotenv-read.mjs",
     "scripts/build-public-release.mjs",
@@ -36,12 +35,6 @@
     "src/viewer/assets/viewer-pipeline.css",
     "src/viewer/assets/viewer-graph.css",
     "src/viewer/assets/viewer-material.css"
-  ],
-  "ignoreDependencies": [
-    "@fontsource/dm-sans",
-    "@fontsource/nunito",
-    "@fontsource/space-grotesk",
-    "@fontsource/jetbrains-mono"
   ],
   "ignoreExports": [
     { "file": "src/workflows/projection.ts", "exports": ["ProjectionResult", "confineProjectionPath"] },

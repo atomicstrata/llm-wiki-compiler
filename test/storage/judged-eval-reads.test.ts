@@ -94,6 +94,11 @@ function seen(...functions: string[]): string[] {
   return record.calls.filter((call) => functions.includes(call.split(" ")[0]!)).map((call) => relativeCall(call, project));
 }
 
+/** Every call that opened or read a cited source, without its flags: one regular-file open per read, never a second read by path. */
+function sourceReads(): string[] {
+  return seen("open", "readFile").filter((call) => call.includes("sources/")).map((call) => call.split(" | ")[0]!);
+}
+
 beforeEach(async () => {
   project = await nodeFs.realpath(await nodeFs.mkdtemp(path.join(tmpdir(), "judged-eval-")));
   record.calls = []; record.planted = null;
@@ -188,14 +193,14 @@ describe("the cited-line read: decoded text, and a failure that is not absorbed"
     const [pair] = await extractCitationPairs(project);
     expect(pair).toMatchObject({ spanText: "Zoë's café — naïve ✓ line one.", claimText: "A claim about the café.", citedFile: "accents.md" });
     expect(pair?.claimHash).toBe(createHash("sha256").update("A claim about the café.Zoë's café — naïve ✓ line one.").digest("hex").slice(0, 16));
-    expect(seen("readFile").filter((call) => call.includes("accents.md"))).toEqual(['readFile sources/accents.md | "utf-8"']);
+    expect(sourceReads()).toEqual(["open sources/accents.md"]);
   });
 
   it("counts a failed append as a judge error, and fails the run when it is the only pair", async () => {
     await lay({ "wiki/concepts/page.md": PAGE, "sources/accents.md": NON_ASCII });
     record.planted = { prefix: `appendFile ${at(CACHE)}`, error: disaster() };
     await expect(evaluateCitationSupport(project)).rejects.toThrow("Citation judge failed for all 1 sampled pair(s): planted disk failure");
-    record.planted = { prefix: `readFile ${at("sources/accents.md")}`, error: disaster() };
+    record.planted = { prefix: `open ${at("sources/accents.md")}`, error: disaster() };
     await expect(extractCitationPairs(project)).rejects.toMatchObject({ code: "EPLANTED" });
   });
 });
@@ -206,13 +211,13 @@ describe("the candidate evidence read: once per file, fingerprinted as decoded",
     const read = currentEvidenceReader(project);
     const texts = [await read("accents.md"), await read("accents.md"), await read("accents.md")];
     expect(texts).toEqual([NON_ASCII, NON_ASCII, NON_ASCII]);
-    expect(seen("readFile")).toEqual(['readFile sources/accents.md | "utf-8"']);
+    expect(sourceReads()).toEqual(["open sources/accents.md"]);
     expect(evaluationHash(texts[0]!)).toBe(createHash("sha256").update(Buffer.from(NON_ASCII, "utf8")).digest("hex"));
   });
 
   it("absorbs a read failure: the evidence is unavailable and nothing is thrown", async () => {
     await lay({ "sources/accents.md": NON_ASCII });
-    record.planted = { prefix: `readFile ${at("sources/accents.md")}`, error: disaster() };
+    record.planted = { prefix: `open ${at("sources/accents.md")}`, error: disaster() };
     const reference = { id: "c", target: "concepts/c", generatedAt: "t", revision: "r", contentHash: "h" };
     const seenAssessments = await candidateAssessments({ body: "A cited claim, long enough. ^[accents.md:1-1]", hashes: {} }, reference, currentEvidenceReader(project));
     expect(seenAssessments.assessments.map((item) => [item.status, item.reason, item.evidence?.status])).toEqual([

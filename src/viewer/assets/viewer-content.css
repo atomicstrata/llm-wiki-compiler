@@ -227,6 +227,10 @@
   font-family: var(--font-mono);
   white-space: pre;
 }
+.source-pages, .source-original { color: var(--fg-body); }
+/* Two sheet names can differ only in their spaces. */
+.source-pages { white-space: pre-wrap; }
+.source-original a { color: var(--accent-text); }
 .source-preview mark { background: var(--bg-chip); color: var(--fg-strong); }
 .artifact-download { margin-left: var(--space-9); color: var(--accent-text); }
 .artifact-limit, .artifact-empty, .source-access-note { color: var(--fg-dim); }

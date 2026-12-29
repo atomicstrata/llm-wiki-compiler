@@ -8,10 +8,18 @@
  * acceptance: "client input is debounced before calling `/api/search`").
  * The results <ul> doubles as a focus-cyclable result list: ArrowDown from
  * the input jumps to the first result; ArrowUp/Down within results cycles;
- * Escape returns focus to the input; Enter activates the focused anchor
- * (the browser handles `<a href="#/...">` activation natively, so we
- * don't intercept it). A global ⌘K / Ctrl+K shortcut focuses the input
+ * Escape returns focus to the input and closes the list; Enter activates
+ * the focused anchor (the browser handles `<a href="#/...">` activation
+ * natively, so we don't intercept it). A global ⌘K / Ctrl+K shortcut focuses the input
  * from anywhere — see `wireSearchShortcut`.
+ *
+ * An open results list can be dismissed without losing the typed query:
+ * Escape (in the field or on a result), a pointer press outside the search
+ * control, or focus leaving it. Dismissal only hides the list — the query,
+ * the route and focus stay where they were — so on a narrow screen the
+ * header controls the list overlapped become reachable again. Typing
+ * reopens it. A search still waiting on its debounce or response when it
+ * is dismissed is discarded. See `wireSearchDismissal`.
  *
  * Imported by `viewer.js` and invoked from `main()` after the sidebar
  * first paint. Keeps the entry file small (CLAUDE.md 400-LOC rule) and
@@ -27,51 +35,98 @@ const SEARCH_DEBOUNCE_MS = 200;
  * once attaches multiple listeners, so call exactly once in bootstrap.
  * Returns silently when either the input or results element is missing
  * (the shell template owns those selectors).
+ */
+export function wireSearch({ fetchJson }) {
+  const input = document.querySelector(SEARCH_INPUT_SELECTOR);
+  const results = document.querySelector(SEARCH_RESULTS_SELECTOR);
+  if (!input || !results) return;
+  const search = createSearchState(results, fetchJson);
+  input.addEventListener("input", () => search.schedule(input.value.trim()));
+  input.addEventListener("keydown", (event) => onSearchInputKeydown(event, results));
+  results.addEventListener("keydown", onSearchResultsKeydown);
+  results.addEventListener("click", (event) => {
+    if (event.target instanceof HTMLElement && event.target.closest("a")) {
+      search.dismiss();
+      input.value = "";
+    }
+  });
+  wireSearchDismissal(input, search);
+  wireSearchShortcut(input);
+}
+
+/**
+ * The search's request state for one results list.
  *
  * Concurrency contract: a monotonically increasing `generation` counter
  * (bumped on every input event) gates BOTH the pending-debounce timer
  * AND any in-flight `fetch`. An older response that arrives after the
  * user has cleared the input or typed a newer query is discarded
  * silently — the results panel only ever reflects the most recent
- * input-vs-render decision.
+ * input-vs-render decision. `dismiss()` bumps the same counter, so a
+ * debounced or in-flight search the user dismissed cannot reopen the
+ * list. `isActive()` is true while the list is open OR a search for the
+ * current query has not yet rendered, so a dismissal in that window
+ * still counts.
  */
-export function wireSearch({ fetchJson }) {
-  const input = document.querySelector(SEARCH_INPUT_SELECTOR);
-  const results = document.querySelector(SEARCH_RESULTS_SELECTOR);
-  if (!input || !results) return;
+function createSearchState(results, fetchJson) {
   let currentGeneration = 0;
   let pendingTimer = 0;
+  let awaitingResults = false;
   const cancelPending = () => {
     if (pendingTimer) {
       clearTimeout(pendingTimer);
       pendingTimer = 0;
     }
   };
-  input.addEventListener("input", () => {
+  const dismiss = () => {
     currentGeneration += 1;
     cancelPending();
-    const value = input.value.trim();
+    awaitingResults = false;
+    hideSearchResults(results);
+  };
+  const schedule = (value) => {
     if (value.length === 0) {
-      hideSearchResults(results);
+      dismiss();
       return;
     }
+    currentGeneration += 1;
+    cancelPending();
     const generation = currentGeneration;
+    const stillCurrent = () => generation === currentGeneration;
+    awaitingResults = true;
     pendingTimer = setTimeout(() => {
       pendingTimer = 0;
-      void runSearchAndRender(value, results, fetchJson, () => generation === currentGeneration);
+      void runSearchAndRender(value, results, fetchJson, stillCurrent).finally(() => {
+        if (stillCurrent()) awaitingResults = false;
+      });
     }, SEARCH_DEBOUNCE_MS);
+  };
+  return { schedule, dismiss, isActive: () => !results.hidden || awaitingResults };
+}
+
+/**
+ * Close the results list (open, or about to open) while keeping the query:
+ * Escape from the field or a result (focus lands back in the field), a
+ * pointer press outside the search control, or focus moving to an element
+ * outside it. Escape only claims the key while the search is active, so a
+ * second Escape in the field still reaches the browser's own clear for
+ * `type="search"`. A focus loss with no new target (the window losing
+ * focus) is left alone.
+ */
+function wireSearchDismissal(input, search) {
+  const control = input.closest("form") ?? input.parentElement;
+  control.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !search.isActive()) return;
+    event.preventDefault();
+    input.focus();
+    search.dismiss();
   });
-  input.addEventListener("keydown", (event) => onSearchInputKeydown(event, results));
-  results.addEventListener("keydown", (event) => onSearchResultsKeydown(event, input));
-  results.addEventListener("click", (event) => {
-    if (event.target instanceof HTMLElement && event.target.closest("a")) {
-      currentGeneration += 1;
-      cancelPending();
-      hideSearchResults(results);
-      input.value = "";
-    }
+  document.addEventListener("pointerdown", (event) => {
+    if (search.isActive() && !control.contains(event.target)) search.dismiss();
   });
-  wireSearchShortcut(input);
+  control.addEventListener("focusout", (event) => {
+    if (search.isActive() && event.relatedTarget && !control.contains(event.relatedTarget)) search.dismiss();
+  });
 }
 
 /**
@@ -238,24 +293,14 @@ function onSearchInputKeydown(event, results) {
   first.focus();
 }
 
-/** ArrowUp/Down within results cycle focus; Escape returns focus to input. */
-function onSearchResultsKeydown(event, input) {
-  if (event.key === "Escape") {
-    handleSearchEscape(event, input);
-    return;
-  }
+/** ArrowUp/Down within results cycle focus (Escape is handled by `wireSearchDismissal`). */
+function onSearchResultsKeydown(event) {
   const direction = arrowDirection(event.key);
   if (!direction) return;
   const target = anchorTarget(event.target);
   if (!target) return;
   event.preventDefault();
   focusNeighborAnchor(target, direction);
-}
-
-/** Bounce focus back to the search input on Escape. */
-function handleSearchEscape(event, input) {
-  event.preventDefault();
-  input.focus();
 }
 
 /** Map ArrowDown/ArrowUp to +1/-1; return 0 for any other key. */

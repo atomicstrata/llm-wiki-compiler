@@ -207,6 +207,7 @@ describe("typed promotion: one body per step over the promotion steps", () => {
       applyPlanned: async () => { log.push("apply"); },
       readCandidate: async () => { log.push("read-candidate"); return CANDIDATE; },
       deleteCandidate: async () => { log.push("delete"); },
+      targetUnchanged: async () => true,
       ...over,
     };
   }

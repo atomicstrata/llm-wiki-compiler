@@ -66,8 +66,11 @@ async function runRefresh(
   options: RefreshCommandOptions,
   ensureProvider?: () => void,
 ): Promise<number> {
+  reportAuthoredStale(plan.authoredStalePages);
   if (!hasWork(plan)) {
-    output.status("✓", output.success("Wiki is up to date — nothing to refresh."));
+    if (plan.authoredStalePages.length === 0) {
+      output.status("✓", output.success("Wiki is up to date — nothing to refresh."));
+    }
     return 0;
   }
   printPlan(plan);
@@ -163,6 +166,18 @@ function checkStateStatus(stateStatus: RefreshStateStatus): number | null {
     return 0;
   }
   return null;
+}
+
+/**
+ * Name authored pages whose attested sources changed. Refresh cannot rewrite a
+ * page it did not generate, so it reports them and never claims "up to date".
+ */
+function reportAuthoredStale(authoredStalePages: string[]): void {
+  if (authoredStalePages.length === 0) return;
+  output.status("!", output.warn(
+    `${authoredStalePages.length} authored page(s) are stale and are not recompiled — revise and attest again: ` +
+    authoredStalePages.join(", "),
+  ));
 }
 
 /** Emit the "new sources skipped" hint when the plan identified any. */

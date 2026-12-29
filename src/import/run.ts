@@ -14,6 +14,7 @@
  * and the report are decided there. {@link runOkfImport} hands it the disk steps,
  * which call the incumbent root forms with their old arguments.
  */
+import { withObservedTarget } from "../review/target-precondition.js";
 import path from "path";
 import { diskOkfImportSources, importOkfBundle, importOkfBundleFrom, type OkfImportSources } from "./okf-import.js";
 import { diskEffectiveProfileSources, type EffectiveProfileSources } from "../profile/load.js";
@@ -90,7 +91,7 @@ function diskOkfApplySteps(root: string): OkfApplySteps {
     releaseLock: () => releaseLock(root),
     importBundle: (dir, onWarn) => importOkfBundle(dir, root, {}, onWarn),
     listCandidates: () => listCandidates(root),
-    writeCandidate: (draft) => writeCandidate(root, draft),
+    writeCandidate: async (draft) => writeCandidate(root, await withObservedTarget(root, draft)),
     writePage: (relativePath, body) => atomicWrite(path.join(root, relativePath), body),
     refresh: (pageIds) => refreshAfterImport(root, pageIds),
     applyTyped: (typed, profile, trusted) => applyTypedDocs(root, typed, profile, trusted),

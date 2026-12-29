@@ -32,12 +32,13 @@
  * decides about content stays here.
  */
 
-import { parseFrontmatterStatus, slugify } from "../utils/markdown.js";
+import { parseFrontmatterStatus } from "../utils/markdown.js";
 import { CONCEPTS_DIR, QUERIES_DIR } from "../utils/constants.js";
 import type { PageDirectory } from "../export/types.js";
 import { diskLocalEntityScans } from "../storage/disk-local-reads.js";
 import type { LegacyLocalEntityScans, LocalEntityDirectory } from "../storage/legacy-local-reads.js";
 import { findWikilinks } from "./wikilinks.js";
+import { normalizeWikilinkTarget } from "./wikilink-target.js";
 
 
 /**
@@ -78,12 +79,11 @@ export interface RawWikiPage {
 
 /**
  * Extract the slugs of all pages linked via `[[wikilinks]]` in the body.
- * Wikilink targets ARE slugified — the human-typed link text may not match
- * the on-disk filename verbatim, so we normalize to the same shape `slugify`
- * produces. Returns deduplicated targets.
+ * Bare titles are slugified; explicit qualified targets preserve the exact
+ * namespace and filename stem used by the renderer. Returns unique targets.
  */
 export function extractWikilinkSlugs(body: string): string[] {
-  return [...new Set(findWikilinks(body).map(link => slugify(link.target)))];
+  return [...new Set(findWikilinks(body).map(link => normalizeWikilinkTarget(link.target)))];
 }
 
 /**
@@ -95,7 +95,7 @@ export function extractWikilinkTargets(body: string): { slug: string; display: s
   const seen = new Set<string>();
   const targets: { slug: string; display: string }[] = [];
   for (const { target, label } of findWikilinks(body)) {
-    const slug = slugify(target);
+    const slug = normalizeWikilinkTarget(target);
     const display = label ?? target;
     if (!seen.has(slug)) {
       seen.add(slug);

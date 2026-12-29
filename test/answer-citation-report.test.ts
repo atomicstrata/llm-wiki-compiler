@@ -25,6 +25,8 @@ describe("classifyAnswerCitations", () => {
   it.each([
     ["alpha", "concepts/alpha"], ["query-exact", "queries/query-exact"],
     ["alias-only", "concepts/alpha"], ["query-alias", "queries/query-exact"],
+    ["concepts/alpha", "concepts/alpha"], ["queries/alpha", "queries/alpha"],
+    ["queries/query-exact", "queries/query-exact"],
   ])("preserves production precedence for %s", (target, pageId) => {
     expect(resolveBareSlug(target, retained)).toBe(pageId);
     expect(classifyAnswerCitations(`[[${target}]]`, { retained, pending: [] }).citations).toEqual([
@@ -48,5 +50,15 @@ describe("classifyAnswerCitations", () => {
 
   it.each(["", "No citations", "`[[alpha]]` [See [[beta]]](https://example.com)"])("returns an empty report for %s", (body) => {
     expect(classifyAnswerCitations(body, { retained, pending: [] })).toEqual({ version: 1, citations: [] });
+  });
+
+  it.each([
+    "concepts/query-exact", "concepts/alias-only", "concepts/../alpha",
+    "concepts/alpha/nested", "Concepts/alpha", "concepts/",
+  ])("keeps unmatched or invalid qualified identity %s broken", (target) => {
+    expect(resolveBareSlug(target, retained)).toBeNull();
+    expect(classifyAnswerCitations(`[[${target}]]`, { retained, pending: [] }).citations).toEqual([
+      { target, status: "broken" },
+    ]);
   });
 });

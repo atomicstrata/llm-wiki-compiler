@@ -40,6 +40,18 @@ describe("buildOkfBundle", () => {
     expect(await readdir(path.join(out, "references"))).toContain(safeRefName("a.md"));
   });
 
+  it.each([["Alpha", "Zeta"], ["Zeta", "Alpha"]])("links a bare slug to the concept, not the saved query with the same slug (titles %s, %s)", async (concept, query) => {
+    const shared = [
+      page({ slug: "shared", title: concept }),
+      page({ slug: "shared", title: query, pageDirectory: "queries", path: "wiki/queries/shared.md" }),
+    ].sort((a, b) => a.title.localeCompare(b.title, "en"));
+    const out = path.join(root, "bundle");
+    await buildOkfBundle(root, [...shared, page({ slug: "linker", title: "Linker", body: "See [[shared]]." })], out);
+    const doc = await readFile(path.join(out, "concepts", "linker.md"), "utf-8");
+    expect(doc).toContain("(/concepts/shared.md)");
+    expect(doc).not.toContain("/queries/shared.md");
+  });
+
   it("clears stale files from a prior export (removed page is gone)", async () => {
     const out = path.join(root, "bundle");
     await buildOkfBundle(root, [page(), page({ slug: "gone", title: "Gone" })], out);

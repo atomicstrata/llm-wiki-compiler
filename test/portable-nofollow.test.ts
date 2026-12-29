@@ -1,6 +1,7 @@
 /** Missing native no-follow support must not permit symlink reads or appends. */
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readCappedNoFollow } from "../src/utils/confined-read.js";
@@ -27,7 +28,7 @@ vi.mock("node:fs", () => {
 
 const race = {
   beforeOpen: undefined as (() => Promise<void>) | undefined,
-  afterOpen: undefined as (() => Promise<void>) | undefined,
+  afterOpen: undefined as ((handle: FileHandle) => Promise<void>) | undefined,
 };
 vi.mock("fs/promises", async () => {
   const fs = realFsPromises;
@@ -38,7 +39,7 @@ vi.mock("fs/promises", async () => {
     const handle = await fs.open(...args);
     const after = race.afterOpen;
     race.afterOpen = undefined;
-    try { await after?.(); } catch (err) { await handle.close(); throw err; }
+    try { await after?.(handle); } catch (err) { await handle.close(); throw err; }
     return handle;
   } };
 });
@@ -123,10 +124,10 @@ async function plantDanglingLink(link: string, missing: string): Promise<Planted
  * Arm one race hook so that a FAILED setup is never mistaken for the protection under test: the hook swallows
  * its own failure (recorded here) and lets the production code carry on, and every test asserts the hook ran.
  */
-function armRace(slot: "beforeOpen" | "afterOpen", action: () => Promise<unknown>): { ran: boolean; failure?: unknown } {
+function armRace(slot: "beforeOpen" | "afterOpen", action: (handle: FileHandle) => Promise<unknown>): { ran: boolean; failure?: unknown } {
   const state: { ran: boolean; failure?: unknown } = { ran: false };
-  race[slot] = async () => {
-    try { await action(); state.ran = true; } catch (error) { state.failure = error; }
+  race[slot] = async (handle?: FileHandle) => {
+    try { await action(handle!); state.ran = true; } catch (error) { state.failure = error; }
   };
   return state;
 }
@@ -223,6 +224,44 @@ it("rejects a path replaced after the handle opens", async () => {
   const result = await readCappedNoFollow(file, 1024);
   expectRaceRan(hook);
   expect(result).toEqual({ kind: "unavailable" });
+});
+
+it("refuses a file that grows past the cap after its size was checked, reading one byte over at most", async () => {
+  const file = path.join(root, "leaf");
+  await writeFile(file, "small");
+  let bytesRead = 0;
+  const hook = armRace("afterOpen", async (handle) => {
+    const { stat, read } = handle;
+    handle.stat = (async (options?: { bigint: boolean }) => {
+      const seen = await stat.call(handle, options as never);
+      if (!options) await appendFile(file, "x".repeat(100)); // the plain stat is the size check; bigint ones bind identity
+      return seen;
+    }) as typeof handle.stat;
+    handle.read = (async (...args: Parameters<typeof read>) => {
+      const result = await read.apply(handle, args);
+      bytesRead += result.bytesRead;
+      return result;
+    }) as typeof handle.read;
+  });
+  const result = await readCappedNoFollow(file, 10);
+  expectRaceRan(hook);
+  expect(result).toEqual({ kind: "unavailable" });
+  expect(bytesRead).toBe(11);
+});
+
+it("reads the whole file when the system returns it in small pieces", async () => {
+  const file = path.join(root, "leaf");
+  const text = "abcdefghij".repeat(5);
+  await writeFile(file, text);
+  const hook = armRace("afterOpen", async (handle) => {
+    const { read } = handle;
+    const readFew = (buffer: Buffer, offset: number, length: number, position: number | null): Promise<unknown> =>
+      Reflect.apply(read, handle, [buffer, offset, Math.min(length, 7), position]);
+    handle.read = readFew as typeof handle.read;
+  });
+  const result = await readCappedNoFollow(file, 1024);
+  expectRaceRan(hook);
+  expect(result).toEqual({ kind: "ok", body: text });
 });
 
 it("retries an exclusive-create collision with an ordinary file safely", async () => {

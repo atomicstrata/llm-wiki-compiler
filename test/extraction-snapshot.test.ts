@@ -37,6 +37,33 @@ describe("extraction snapshot validity", () => {
     expect(reusableExtraction(prior, content)).toBeUndefined();
   });
 
+  it.each(["LLMWIKI_EXTRACTION_MODEL", "LLMWIKI_EXTRACTION_BASE_URL"])("rejects a changed %s", (setting) => {
+    stubEnv("LLMWIKI_EXTRACTION_MODEL", "extract-model-v1");
+    stubEnv("LLMWIKI_EXTRACTION_BASE_URL", "http://localhost:8096/v1");
+    stubEnv("LLMWIKI_EXTRACTION_API_KEY", "local-extract");
+    const prior = entry();
+    stubEnv(setting, setting.endsWith("MODEL") ? "replacement-model" : "http://localhost:8095/v1");
+    expect(reusableExtraction(prior, content)).toBeUndefined();
+  });
+
+  it("keeps a dedicated extractor's snapshot across writer changes and key rotation", () => {
+    stubEnv("LLMWIKI_EXTRACTION_MODEL", "extract-model-v1");
+    stubEnv("LLMWIKI_EXTRACTION_BASE_URL", "http://localhost:8096/v1");
+    stubEnv("LLMWIKI_EXTRACTION_API_KEY", "local-extract");
+    const prior = entry();
+    stubEnv("LLMWIKI_MODEL", "different-writer");
+    stubEnv("LLMWIKI_EXTRACTION_API_KEY", "rotated-key");
+    expect(reusableExtraction(prior, content)).toBeDefined();
+  });
+
+  it("does not reuse a snapshot made before the dedicated route was configured", () => {
+    const prior = entry();
+    stubEnv("LLMWIKI_EXTRACTION_MODEL", "extract-model-v1");
+    stubEnv("LLMWIKI_EXTRACTION_BASE_URL", "http://localhost:8096/v1");
+    stubEnv("LLMWIKI_EXTRACTION_API_KEY", "local-extract");
+    expect(reusableExtraction(prior, content)).toBeUndefined();
+  });
+
   it("rejects a changed caller policy", () => {
     const prior = withRunSystemPolicy("Old instruction", entry);
     expect(withRunSystemPolicy("New instruction", () => reusableExtraction(prior, content))).toBeUndefined();

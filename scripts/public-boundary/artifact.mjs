@@ -30,6 +30,7 @@ import { buildInputHashes, filesUnder, releaseDocumentSources, sha256Of } from "
 import { releaseComposition } from "./composition.mjs";
 import { DEPENDENCY_FIELDS } from "./dependencies.mjs";
 import { buildGraph, reach } from "./graph.mjs";
+import { extractTarball } from "./tar.mjs";
 
 const SCANNED = /\.(?:js|mjs|cjs|d\.ts|map)$/u;
 const ALL_EDGE_KINDS = ["runtime", "dynamic", "type"];
@@ -136,7 +137,7 @@ function packAndExtract(root, packageDir, workDir) {
   const [report] = JSON.parse(output);
   const file = path.join(workDir, report.filename);
   const tarball = { file: path.relative(root, file), sha256: sha256Of(file), integrity: report.integrity };
-  execFileSync("tar", ["-xzf", file, "-C", workDir]);
+  extractTarball(file, workDir);
   return { extracted: path.join(workDir, "package"), tarball };
 }
 

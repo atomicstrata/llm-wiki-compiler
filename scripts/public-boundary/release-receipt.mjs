@@ -42,11 +42,12 @@
  *   node scripts/public-boundary/release-receipt.mjs registry <artifact-dir> <version>
  */
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readTarballEntry } from "./tar.mjs";
 
 /** Publication order: dependencies before the facade that pins them exactly. */
 export const PUBLICATION_ORDER = Object.freeze(["@atomicstrata/llmwiki-core", "@atomicstrata/llmwiki-local-workflows", "llm-wiki-compiler"]);
@@ -82,7 +83,7 @@ function integrityProblems(file, name, integrity) {
 
 /** The package.json inside an npm tarball (its `package/` prefix). */
 function tarballManifest(file) {
-  return JSON.parse(execFileSync("tar", ["-xzOf", file, "package/package.json"], { encoding: "utf8", maxBuffer: TAR_MANIFEST_BYTES }));
+  return JSON.parse(readTarballEntry(file, "package/package.json", { encoding: "utf8", maxBuffer: TAR_MANIFEST_BYTES }));
 }
 
 /** Problems with one tarball against its expected name and version: the wrong identity, or any script at all. */

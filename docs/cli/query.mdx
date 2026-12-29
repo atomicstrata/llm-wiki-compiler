@@ -24,10 +24,35 @@ llmwiki query "What is multi-head attention and how does it differ from self-att
 
 | Flag | Description |
 |------|-------------|
+| `--pages <n>` | Read at most `n` wiki pages for the answer, from 1 to 50. Wins over `LLMWIKI_QUERY_PAGE_LIMIT`; the default is 5. See [page limit](#page-limit). |
 | `--save` | Request publication in `wiki/queries/` after fresh citation validation. On success, refresh the index and embeddings (unless embedding refresh is disabled). |
 | `--review` | With `--save`, stage a validated-answer review candidate instead of publishing. Requires `--save`; an invalid pair fails before provider checks or requests. |
 | `--lang <code>` | Generate the answer in the specified language (e.g. `zh-CN`, `ja`, `Japanese`). Wins over `LLMWIKI_OUTPUT_LANG`. |
 | `--debug` | Print a retrieval detail snapshot after the answer, showing which pages and chunks were selected, their scores, and whether BM25 reranking changed the order. |
+
+## Page limit
+
+A query grounds its answer on at most 5 pages. Raise that for questions that need many documents, such as totals across a whole set, or lower it to spend less:
+
+```bash
+llmwiki query "What did we spend across all projects?" --pages 12
+```
+
+Set `LLMWIKI_QUERY_PAGE_LIMIT` to change it for every query; `--pages` wins over the setting. Both take an integer from 1 to 50, and any other value is an error.
+
+**More pages cost more.** Every page is sent to the model in full as input, so each extra one can raise the price of a question and brings the prompt closer to the model's context limit, where the request can fail. A query warns when the limit is above 5.
+
+Raising the limit also widens the search for candidates, so that there are enough pages to fill it:
+
+| Route | Up to a limit of 5 | At a higher limit |
+| --- | --- | --- |
+| Chunk-level retrieval (the usual case once embeddings exist) | 30 excerpts retrieved, the best 12 kept | 6 retrieved and 2 kept for each page of the limit, never fewer than 30 and 12, plus one excerpt from each further page needed to reach the limit |
+| Page-level embeddings, no chunks | the model picks from 15 pages | the model picks from 3 pages for each page of the limit, never fewer than 15 |
+| No embeddings | the model picks from all live pages | the same |
+
+The limit is still a ceiling, not a target. You can get fewer pages when the wiki has fewer, when the model picks fewer, or when a few long pages make up all the retrieved excerpts. More excerpts and candidates are also sent to the model, which adds to the cost. When the model picks more pages than the limit, the extra ones are not read and a warning says how many it picked.
+
+The limit does not apply to `search` or the MCP `search_pages` tool. The MCP `query_wiki` tool uses the setting.
 
 ## Answer citations
 
@@ -45,6 +70,14 @@ broken: missing
 - **Broken** means neither retained resolution nor an eligible pending candidate matches. Typed-only pages do not resolve through the current bare-wikilink contract.
 
 Targets are normalized using the viewer's wikilink rules: `[[Alpha|label]]` reports `alpha`, and repeated targets appear once. Code, escaped markers, and wikilinks inside Markdown link text are excluded. Generated title and summary frontmatter are excluded; the original streamed answer stays unchanged.
+
+Explicit default-page identities also work: `[[concepts/alpha]]` and
+`[[queries/alpha|label]]` retain their namespace and exact filename stem.
+They resolve only to that retained page, without alias or other-namespace
+fallback. A missing `queries/alpha` remains broken even if `concepts/alpha`
+exists. Qualified references to pending proposals remain broken until the
+target is retained; use a bare slug to cite an eligible pending proposal.
+Bare titles such as `[[TCP/IP]]` keep their existing normalization.
 
 If collection succeeds and the answer has no recognized links, the CLI prints `Answer citations: none recognized (not a factual-support assessment)`. Neither a resolved target nor an empty report verifies that the answer is factually supported. An empty answer retains the existing no-match message.
 
@@ -135,7 +168,22 @@ llmwiki context "<prompt>" --json
 
 Use `llmwiki context` when you want to build your own prompt around the retrieved evidence, or when you're integrating wiki retrieval into an agent pipeline. Use `llmwiki query` when you want a ready-to-read answer.
 
-`--json` emits the same `v1` JSON envelope as the MCP `get_context_pack` tool - stable format suitable for agent consumption.
+The default output is Markdown: each page with the reason it was picked and, where there are any, a summary, the passages semantic search found on it as quotes, and its sources. Without usable embeddings there are no passages. `--top-chunks 0` turns semantic search off, and with it the passages.
+
+`--json` emits the same `v1` JSON envelope as the MCP `get_context_pack` tool - stable format suitable for agent consumption. New `warnings[].code` values can be added within `v1` (the latest is `partial-match`), so a consumer should treat an unknown code as informational instead of rejecting the pack.
+
+### Plain questions and partial matches
+
+The strict page search needs every word of the prompt on one page, so a plain question such as `What was the median annual wage for software developers?` can match nothing: its function words and trailing `?` count as words. When no page matches strictly, no exact slug or title matches, and semantic retrieval found no page, `context` falls back to a looser match on the prompt's content terms. This matters mostly in projects without usable embeddings.
+
+- The fallback drops common English function words and surrounding punctuation from the prompt, weights rarer terms higher, and returns pages that hold at least two distinct terms and a weighted share of them. A prompt with a single content term needs only that term. The ignored function words affect only this fallback, not strict search.
+- A partial pack carries a top-level `partial-match` warning, and its page scores stay below any strict match (at most 0.25). Treat these pages as leads, not as confirmed evidence.
+- A question that uses words your wiki lacks (for example an exact phrase from a source) can still return an empty pack.
+- A term found on no page counts double against every page, and a minimum coverage keeps pages that share one common word out. Both are development heuristics, not guarantees: an unrelated question can occasionally return a page, flagged as partial.
+- With embeddings on, the fallback runs only when semantic search also found no page. A pack that semantic or strict search filled is unchanged.
+- The fallback reads only the first 2,000 characters of the prompt and at most 24 distinct content terms from them, so a detail late in a long prompt may be ignored. Strict search uses only the first 200 characters; semantic search receives the whole prompt.
+- The prompt is split on whitespace, so results for languages written without spaces are not guaranteed.
+- When the returned pages cite line ranges and `--include-sources` was not used, `suggestedActions` names `--include-sources` (MCP: `includeSources`). Source windows stay opt-in.
 
 ### `--include-sources`
 

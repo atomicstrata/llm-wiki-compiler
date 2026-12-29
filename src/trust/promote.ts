@@ -36,6 +36,7 @@ import { acquireMutationLock } from "../operation-bundles/lock-gate.js";
 import { releaseLock } from "../utils/lock.js";
 import { planPageMutation, type PagePlannedMutation, type PlanPageInput, type PlanResult } from "./planner.js";
 import { applyApprovedMutationsLocked } from "./executor.js";
+import { targetUnchangedSincePropose } from "../review/target-precondition.js";
 import { readCandidate, deleteCandidate } from "../compiler/candidates.js";
 import { assertCandidateMutationAccess } from "../compiler/candidate-custody.js";
 import { diskTypedPageValidationReads, validateLiveTypedPageFrom, type TypedPageValidationReads } from "./typed-page-validate.js";
@@ -73,6 +74,18 @@ export class CandidatePromotionBlockedError extends Error {
   }
 }
 
+/**
+ * Thrown when the page a typed candidate recorded at staging (its exact text, or
+ * that none existed) no longer holds at promotion. The page and the candidate are
+ * RETAINED; stage the page again against the current page, or reject the candidate.
+ */
+export class CandidateTargetChangedError extends Error {
+  constructor(entityType: string, slug: string) {
+    super(`typed candidate ${entityType}/${slug} not promoted: the page changed since it was staged. The page and the candidate are kept; stage it again against the current page, or reject the candidate.`);
+    this.name = "CandidateTargetChangedError";
+  }
+}
+
 /** What typed promotion asks of the project, under the caller's held lock. No member takes a project root. */
 export interface TypedPromotionSteps {
   /** DOMAIN. The active non-default profile, or `undefined`. Local: `loadNonDefaultProfile(root)`. */
@@ -89,6 +102,8 @@ export interface TypedPromotionSteps {
   readCandidate(id: string): Promise<ReviewCandidate | null>;
   /** Delete one candidate. Local: `deleteCandidate(root, id)`. */
   deleteCandidate(id: string): Promise<unknown>;
+  /** DOMAIN. Whether the page the candidate recorded still holds. Local: `targetUnchangedSincePropose(root, candidate)`. */
+  targetUnchanged(candidate: ReviewCandidate): Promise<boolean>;
 }
 
 /** LOCAL. The incumbent collaborators for the project at `root`, built per call; each called when asked. */
@@ -101,6 +116,7 @@ function localTypedPromotionSteps(root: string): TypedPromotionSteps {
     applyPlanned: (planned) => applyApprovedMutationsLocked(root, planned),
     readCandidate: (id) => readCandidate(root, id),
     deleteCandidate: (id) => deleteCandidate(root, id),
+    targetUnchanged: (candidate) => targetUnchangedSincePropose(root, candidate),
   };
 }
 
@@ -216,6 +232,10 @@ export async function promoteCandidateLockedWith(steps: TypedPromotionSteps, can
   if (!candidate) throw new Error(`staged candidate not found: ${candidateId}`);
   if (!candidate.targetEntityType) {
     throw new Error(`candidate ${candidateId} is not a typed entity page`);
+  }
+  // Promotion applies with overwrite allowed, so the recorded page is checked here, before anything is written.
+  if (!(await steps.targetUnchanged(candidate))) {
+    throw new CandidateTargetChangedError(candidate.targetEntityType, candidate.slug);
   }
   await applyTypedCandidateWith(steps, candidate);
   await steps.deleteCandidate(candidateId);

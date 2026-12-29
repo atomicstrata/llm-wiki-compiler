@@ -31,7 +31,8 @@ function packEntries(name: string): { tarball: string; entries: string[] } {
   dirs.push(dest);
   const out = execFileSync("npm", ["pack", "--silent", "--pack-destination", dest], { cwd: path.join(REPO, "packages", name) }).toString();
   const tarball = path.join(dest, out.trim().split("\n").pop() as string);
-  const entries = outputLines(execFileSync("tar", ["-tzf", tarball]).toString());
+  // tar runs from the tarball's directory: GNU tar, ahead of the system's on a Git for Windows PATH, reads the drive letter of an absolute archive path as a remote host (scripts/public-boundary/tar.mjs).
+  const entries = outputLines(execFileSync("tar", ["-tzf", path.basename(tarball)], { cwd: path.dirname(tarball) }).toString());
   return { tarball, entries };
 }
 
@@ -84,7 +85,8 @@ describe("private packages pack as built packages", () => {
       expect(entries.some((e) => e.startsWith("package/src/"))).toBe(false);
       const extracted = await mkdtemp(path.join(tmpdir(), `${name}-x-`));
       dirs.push(extracted);
-      execFileSync("tar", ["-xzf", tarball, "-C", extracted]);
+      // The directory with forward slashes too: GNU tar cannot extract into one spelled with backslashes.
+      execFileSync("tar", ["-xzf", path.basename(tarball), "-C", extracted.split(path.sep).join("/")], { cwd: path.dirname(tarball) });
       const entry = await readFile(path.join(extracted, "package", "dist", "index.js"), "utf8");
       const isBuiltin = (spec: string): boolean => builtinModules.includes(spec.replace(/^node:/, ""));
       // Inspect actual import/export statements rather than strings inside bundled programs.

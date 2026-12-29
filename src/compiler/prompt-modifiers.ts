@@ -6,8 +6,8 @@
  * A modifier is a knob that changes what the page prompt ASKS FOR without
  * changing the committed prompt wording: the output language, set by `--lang`
  * or `LLMWIKI_OUTPUT_LANG`, the Sources-section preference, the opt-in extraction
- * mode selected by `--no-pages-limit`, and the caller policy
- * passed to `compile`. Two facts follow from that, and this
+ * mode selected by `--no-pages-limit`, the explicit concept budget of
+ * `--max-concepts`, and the caller policy passed to `compile`. Two facts follow from that, and this
  * module is the single source for both:
  *
  *  - **Change detection.** `detectChanges` classifies a source purely by the
@@ -29,6 +29,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { getOutputLanguage } from "../utils/output-language.js";
+import { conceptBudgetModifier } from "./concept-policy.js";
 import { sourcesSectionEnabled } from "../utils/sources-section.js";
 import type { SourceChange, WikiState } from "../utils/types.js";
 
@@ -40,6 +41,8 @@ import type { SourceChange, WikiState } from "../utils/types.js";
  */
 export function activePromptModifiers(): Record<string, string> {
   const modifiers: Record<string, string> = {};
+  const budget = conceptBudgetModifier();
+  if (budget) modifiers.concepts = budget;
   const lang = getOutputLanguage();
   if (lang) modifiers.lang = lang;
   if (!sourcesSectionEnabled()) modifiers.sourcesSection = "off";

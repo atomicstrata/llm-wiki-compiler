@@ -1,0 +1,69 @@
+---
+title: "llmwiki attest - Attest an Authored Page Against Its Sources"
+sidebarTitle: "Attest"
+description: "llmwiki attest records that a concept page you wrote yourself was written from exact source versions, so status and refresh can tell when it goes stale. No LLM involved."
+---
+
+`llmwiki attest` lets a page the compiler did not generate take part in source freshness. You name a page under `wiki/concepts/`, give the SHA-256 of that page and of each source it was written from, and llmwiki records the declaration. If any hash does not match what is on disk right now, nothing is recorded and the command exits `1`.
+
+```bash
+llmwiki attest case-summary \
+  --page-hash "$(shasum -a 256 wiki/concepts/case-summary.md | cut -d' ' -f1)" \
+  --source "status.md=$(shasum -a 256 sources/status.md | cut -d' ' -f1)" \
+  --source "job.md=$(shasum -a 256 sources/job.md | cut -d' ' -f1)"
+```
+
+<Note>
+No LLM provider credentials are required. An attestation is a declaration by the caller, not model extraction and not a certification: llmwiki checks that the page and sources have the hashes you supplied, not that the page text faithfully reflects them.
+</Note>
+
+## Flags
+
+| Flag | Description |
+|------|-------------|
+| `--page-hash <sha256>` | Required. SHA-256 of the authored page file (lowercase hex). |
+| `--source <file=sha256>` | Required, repeatable. A file under `sources/` and the SHA-256 the page was written from. The set must equal the page's frontmatter `sources`. |
+| `--attested-by <label>` | Who or what is attesting (1 to 120 characters). |
+| `--json` | Print the recorded attestation as JSON. |
+
+The SDK equivalent is `wiki.attestPageSources()`.
+
+## What is refused
+
+The whole registration is refused, with exit `1` and no write, when:
+
+- the page is not a readable, non-orphaned `wiki/concepts/` page, or its hash differs from `--page-hash`;
+- a source is missing from `sources/` or its hash differs;
+- the page's frontmatter `sources` differ from the attested set;
+- the page is already owned by compiled sources (the compiler wrote it);
+- `.llmwiki/state.json` is corrupt or written by a newer llmwiki.
+
+Attesting the same page again replaces its attested sources exactly.
+
+## Freshness
+
+| Status | When |
+|--------|------|
+| `fresh` | The page and every attested source are unchanged. |
+| `stale` | An attested source changed or is gone, including a source removed with [`rm`](/cli/rm). |
+| `unverified` | The page text changed since it was attested, or its frontmatter declares a source that was never attested. Attest again. |
+
+[`llmwiki status`](/cli/status) and exports report these. `llmwiki refresh --stale` lists stale authored pages but never recompiles them: revise the page, then attest it again.
+
+## Attestation is not a compile
+
+Attesting never marks a source as compiled. A source that no compile has processed, or one edited since its last compile, stays pending: `status` lists it under `pendingChanges` and the next `compile` extracts it, even when every page that depends on it is attested and `fresh`.
+
+If a compile extracts a concept whose slug matches an attested authored page, that concept is skipped with a warning and the authored page is left byte-for-byte unchanged. The rest of the source compiles as usual, and the attestation is kept.
+
+## What it does not touch
+
+Attestations are stored apart from compiled page ownership in `.llmwiki/state.json`. `compile`, orphan pruning and [`rm`](/cli/rm) never rewrite or delete an authored page.
+
+## After a source is removed
+
+Removing an attested source with [`rm`](/cli/rm), or deleting its file and running `compile`, keeps its attestation. The page reads `stale` because an attested source is gone, and `refresh --stale` lists it. Nothing recompiles the page.
+
+The page's slug stays protected from the compiler even when no attested source is left. If you later add a source that extracts the same slug, `compile` skips that concept with a warning and leaves the page unchanged, so the compiler never takes it over.
+
+The protection follows the attestation, not the page file. If you delete the page by hand, its slug stays protected and the compiler will not write a page under it. Attesting a page again replaces its attestation and records the sources you name, which is how you bring a stale page back to `fresh` after you revise it.

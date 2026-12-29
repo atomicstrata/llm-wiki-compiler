@@ -65,6 +65,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pairBrands, unifyBrandText } from "./brands.mjs";
 import { bindPolicies, screenPolicies } from "./shape-policies.mjs";
+import { extractPlainTar } from "./tar.mjs";
 
 const ts = createRequire(import.meta.url)("typescript");
 
@@ -110,7 +111,7 @@ function extractBaseline(root, manifest, commit) {
   const temporary = mkdtempSync(path.join(parent, ".extract-"));
   try {
     const archive = execFileSync("git", ["-C", root, "archive", commit, "src", "package.json"], { maxBuffer: 512 * 1024 * 1024 });
-    execFileSync("tar", ["-x", "-C", temporary], { input: archive });
+    extractPlainTar(archive, temporary);
     if (!hasBaselineInputs(temporary)) throw new Error("baseline archive is missing src or package.json");
     try {
       renameSync(temporary, directory);

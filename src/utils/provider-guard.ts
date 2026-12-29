@@ -29,6 +29,7 @@ import {
   isEmbeddingProviderExplicit,
 } from "./embedding-provider.js";
 import { embeddingsDisabled } from "./embeddings-config.js";
+import { readExtractionConfig } from "./extraction-provider.js";
 import { resolveConverseSettings } from "../providers/converse.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
 
@@ -71,6 +72,10 @@ const PROVIDER_KEY_VARS: Record<string, string | readonly string[] | null> = {
   nodecode: "NODECODE_API_KEY",
   atlara: "ATLARA_API_KEY",
   hopscotch: "HOPSCOTCH_API_KEY",
+  straitly: "STRAITLY_API_KEY",
+  trustedrouter: "TRUSTEDROUTER_API_KEY",
+  kunavo: "KUNAVO_API_KEY",
+  sidehop: "SIDEHOP_API_KEY",
   copilot: "GITHUB_TOKEN",
   atlascloud: ATLASCLOUD_API_KEY_ENV_VARS,
 };
@@ -114,11 +119,13 @@ export function ensureProviderAvailable(): void {
  * @param refreshEmbeddings - Whether the compile caller requested embeddings.
  */
 export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
+  // A partial dedicated-extraction route is a configuration error, not a reason to fall back.
+  if (!compilerModelScope()) readExtractionConfig();
   ensureRequiredProvidersAvailable(refreshEmbeddings && !embeddingsDisabled());
 }
 
 /** Chat providers whose own embedding call always fails, so embeddings need a separate backend. */
-const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "worldrouter", "nodecode", "atlara", "hopscotch"];
+const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "worldrouter", "nodecode", "atlara", "hopscotch", "straitly", "trustedrouter", "kunavo", "sidehop"];
 
 /** Validate the provider capabilities required by one entry point. */
 function ensureRequiredProvidersAvailable(requireEmbeddings: boolean): void {

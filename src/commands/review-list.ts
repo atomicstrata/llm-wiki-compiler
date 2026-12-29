@@ -6,6 +6,9 @@
  */
 
 import { listCandidates } from "../compiler/candidates.js";
+import { namesExternalConflicts, reportedContradictions } from "../review/conflicts.js";
+import { safeText } from "../review/conflicts-format.js";
+import { staleProposalNotice } from "../review/stale-notice.js";
 import * as output from "../utils/output.js";
 import type { ReviewCandidate } from "../utils/types.js";
 
@@ -34,6 +37,13 @@ function typedTargetSuffix(candidate: ReviewCandidate): string {
     : "";
 }
 
+/** Marker naming the pages the proposal declares a conflict with; empty when it declares none. */
+function conflictSuffix(candidate: ReviewCandidate): string {
+  if (namesExternalConflicts(candidate)) return " | external body names conflicts (untrusted)";
+  const slugs = reportedContradictions(candidate.body).map((ref) => safeText(ref.slug));
+  return slugs.length > 0 ? ` | declares a conflict with: ${slugs.join(", ")}` : "";
+}
+
 /** List every pending candidate from .llmwiki/candidates/. */
 export default async function reviewListCommand(): Promise<void> {
   output.header("Pending review candidates");
@@ -47,12 +57,14 @@ export default async function reviewListCommand(): Promise<void> {
   for (const candidate of candidates) {
     const sources = candidate.sources.join(", ");
     const mode = `${formatMode(candidate)}: ${formatReasons(candidate)}`;
-    const meta = output.dim(`${candidate.generatedAt} | ${mode} | sources: ${sources}`);
+    const meta = output.dim(`${candidate.generatedAt} | ${mode} | sources: ${sources}${conflictSuffix(candidate)}`);
     const typedTarget = typedTargetSuffix(candidate);
     output.status(
       "?",
       `${output.info(candidate.id)} → ${candidate.slug}${typedTarget} ${meta}`,
     );
+    const notice = await staleProposalNotice(process.cwd(), candidate);
+    if (notice) output.status(" ", output.warn(notice));
   }
 
   output.status(

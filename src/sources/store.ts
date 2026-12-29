@@ -13,12 +13,13 @@
  * {@link diskSourceStoreLeaves}, whose members call the incumbent confined,
  * no-follow helpers when asked. `dir` is the opaque handle `sourcesDir` returned.
  */
+import type { FileHandle } from "fs/promises";
 import path from "path";
 import { removeLeaf } from "../storage/disk-guarded-leaves.js";
-import { locationKindNoFollow } from "../storage/disk-local-reads.js";
-import { readLocationText } from "../storage/disk-locations.js";
+import { locationKindNoFollow, readConfinedPageThrough } from "../storage/disk-local-reads.js";
 import { listSelectedSourceFiles } from "./scan.js";
 import { confinedRegularFile, resolveSourcesDir } from "../utils/path-confine.js";
+import { originalNameIn, originalsFolder, readOriginal, removeOriginals } from "./originals.js";
 import {
   assertSafeSourceId,
   toRecord,
@@ -45,13 +46,25 @@ export interface SourceStoreLeaves {
   probeNoFollow(dir: string, id: string): Promise<void>;
 }
 
+/** The text of a file {@link SourceStoreLeaves.regularFile} returned; one replaced by a link since then has vanished. */
+async function readCheckedFile(file: string): Promise<string> {
+  let failure: { error: unknown } | undefined;
+  const readText = (handle: FileHandle) => handle.readFile("utf-8").catch((error: unknown) => { failure = { error }; throw error; });
+  const read = await readConfinedPageThrough(file, path.dirname(file), readText, { strictIo: true });
+  if (read.kind === "ok") return read.value;
+  // The guarded reader reports some read errors as an absent file; the caller gets the error itself.
+  if (failure !== undefined) throw (failure as { error: unknown }).error;
+  if (read.kind === "unreadable") throw read.cause;
+  throw Object.assign(new Error(`${file} was replaced while it was being read`), { code: "ENOENT" });
+}
+
 /** LOCAL DISK: the incumbent helpers for one project root, built per call, each called when asked. In no package index. */
 export function diskSourceStoreLeaves(root: string): SourceStoreLeaves {
   return {
     sourcesDir: () => resolveSourcesDir(root),
     listIds: () => listSelectedSourceFiles(root),
     regularFile: (dir, id) => confinedRegularFile(dir, id),
-    readText: (file) => readLocationText(file),
+    readText: readCheckedFile,
     removeLeaf: (dir, id) => removeLeaf(path.join(dir, id)),
     probeNoFollow: async (dir, id) => { await locationKindNoFollow(path.join(dir, id)); },
   };
@@ -89,8 +102,12 @@ export async function listSourcesFrom(leaves: SourceStoreLeaves, options: ListSo
  * Reconciliation of the now-orphaned compiled page is deferred to the next
  * `compile`, consistent with how llmwiki already handles deleted sources —
  * this does not touch `wiki/`.
+ *
+ * Copies kept by `ingest --keep-original` go first: if one cannot be removed the
+ * source is still there, so the delete can be run again.
  */
 export async function deleteSource(root: string, id: string): Promise<boolean> {
+  await removeOriginals(root, id);
   return deleteSourceFrom(diskSourceStoreLeaves(root), id);
 }
 
@@ -154,18 +171,45 @@ export async function getSource(root: string, id: string): Promise<SourceRecord 
 
 /** {@link getSource} over the store's own leaves: the one body. */
 export async function getSourceFrom(leaves: SourceStoreLeaves, id: string): Promise<SourceRecord | null> {
+  const content = await readSourceText(leaves, id);
+  return content === null ? null : toRecord(id, content, true);
+}
+
+/** One source's whole text, frontmatter included; null when it is not a source. */
+async function readSourceText(leaves: SourceStoreLeaves, id: string): Promise<string | null> {
   assertSafeSourceId(id);
   const dir = await leaves.sourcesDir();
   if (dir === null) return null;
   // Only confined regular files are valid sources (symlinks — in-tree or escaping — are not).
   const real = await leaves.regularFile(dir, id);
   if (real === null) return null;
-  let content: string;
   try {
-    content = await leaves.readText(real);
+    return await leaves.readText(real);
   } catch (err) {
     if ((err as { code?: string }).code === "ENOENT") return null;
     throw err;
   }
-  return toRecord(id, content, true);
+}
+
+/** The file a source was converted from, with the version of the source that names it. */
+export interface SourceOriginal {
+  /** `<sha256 of the bytes>.<extension>`, as recorded in the source. */
+  name: string;
+  bytes: Uint8Array;
+  source: SourceRecord;
+}
+
+/**
+ * Read a source and the original kept for it. Both come from one read of the
+ * source, so a re-ingest in between cannot pair old text with a newer file.
+ * @returns Null when there is no such source or it names no original.
+ * @throws When the copy it names is missing or no longer matches its name.
+ */
+export async function getSourceOriginal(root: string, id: string): Promise<SourceOriginal | null> {
+  const text = await readSourceText(diskSourceStoreLeaves(root), id);
+  const name = originalNameIn(text);
+  if (text === null || name === undefined) return null;
+  const bytes = await readOriginal(root, id, name);
+  if (bytes === null) throw new Error(`${originalsFolder(id)}/${name} is missing or has changed since it was kept.`);
+  return { name, bytes, source: toRecord(id, text, true) };
 }

@@ -97,3 +97,17 @@ it("retains the existing no-match message and skips answer generation for empty 
   expect(result.stdout).not.toContain("Answer citations:");
   expect(handle.mock.getRequests()).toHaveLength(1);
 }, 30_000);
+
+it("prints and saves a qualified citation without flattening the namespace", async () => {
+  const handle = await aimock.start();
+  const answer = "An active legal hold suspends deletion until released. [[concepts/alpha]]";
+  stubQuery(handle, answer);
+  const root = await workspace();
+  const result = await runCLI(["query", "Explain alpha", "--save"], root, mockClaudeEnv(handle));
+  expectCLIExit(result, 0);
+  expect(result.stdout).toContain(answer);
+  expect(result.stdout).toContain("Answer citations: 1 resolved, 0 pending, 0 broken");
+  expect(result.stdout).toContain("resolved: concepts/alpha -> concepts/alpha");
+  expect(await readFile(path.join(root, "wiki/queries/explain-alpha.md"), "utf8")).toContain(answer);
+  expect(handle.mock.getRequests()).toHaveLength(2);
+}, 30_000);

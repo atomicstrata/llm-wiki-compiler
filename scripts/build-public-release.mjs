@@ -180,7 +180,7 @@ function packageIdentity(composition, built, entry, packageDir, bundled) {
 export const BUILD_INPUT_FILES = ["scripts/build-public-release.mjs", "scripts/copy-viewer-assets.mjs", "scripts/check-public-boundary.mjs",
   "scripts/public-boundary/graph.mjs", "scripts/public-boundary/facades.mjs", "scripts/public-boundary/surface.mjs", "scripts/public-boundary/dependencies.mjs",
   "scripts/public-boundary/artifact.mjs", "scripts/public-boundary/shapes.mjs", "scripts/public-boundary/shape-policies.mjs", "scripts/public-boundary/brands.mjs", "scripts/public-boundary/baseline.json", "tsconfig.json", "bun.lock",
-  "scripts/public-boundary/composition.mjs", "scripts/public-boundary/on-demand-loads.mjs"];
+  "scripts/public-boundary/composition.mjs", "scripts/public-boundary/on-demand-loads.mjs", "scripts/public-boundary/tar.mjs"];
 /** Directory whose every file the viewer asset copy reads. */
 export const VIEWER_ASSET_SOURCE = "src/viewer/assets";
 

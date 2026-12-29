@@ -6,13 +6,10 @@
  * interrupted or exits, and removes invocation-owned temporary directories.
  */
 
-import {
-  spawn,
-  spawnSync,
-  type ChildProcessWithoutNullStreams,
-} from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { killTreeNow, signalTree } from "../utils/process-tree.js";
 
 interface ActiveCodexProcess {
   child: ChildProcessWithoutNullStreams;
@@ -25,44 +22,6 @@ const activeProcesses = new Map<number, ActiveCodexProcess>();
 const cwdRemovals = new Map<string, Promise<void>>();
 const EXIT_WAIT_MS = 1_000;
 let interrupting = false;
-
-/** Signal one isolated Codex process tree without exposing child output. */
-export function signalCodexTree(
-  child: ChildProcessWithoutNullStreams,
-  signal: NodeJS.Signals,
-): void {
-  if (child.pid === undefined) return;
-  if (process.platform === "win32") {
-    const args = ["/PID", String(child.pid), "/T"];
-    if (signal === "SIGKILL") args.push("/F");
-    const killer = spawn("taskkill", args, { stdio: "ignore", windowsHide: true });
-    killer.once("error", () => child.kill(signal));
-    return;
-  }
-  try {
-    process.kill(-child.pid, signal);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(signal);
-  }
-}
-
-/** Force process-tree termination from Node's synchronous exit hook. */
-function forceTreeOnExit(entry: ActiveCodexProcess): void {
-  const pid = entry.child.pid;
-  if (pid === undefined) return;
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    return;
-  }
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // The group already exited.
-  }
-}
 
 /** Wait a bounded interval without retaining any invocation resources. */
 function delay(ms: number): Promise<void> {
@@ -88,9 +47,9 @@ export function removeCodexCwd(cwd: string): Promise<void> {
 
 /** Gracefully stop, force the tree, await pipe closure, and clean its cwd. */
 async function stopForInterrupt(entry: ActiveCodexProcess): Promise<void> {
-  signalCodexTree(entry.child, "SIGTERM");
+  signalTree(entry.child, "SIGTERM");
   await delay(entry.graceMs);
-  signalCodexTree(entry.child, "SIGKILL");
+  signalTree(entry.child, "SIGKILL");
   await Promise.race([entry.closed, delay(EXIT_WAIT_MS)]);
   await removeCodexCwd(entry.cwd);
 }
@@ -111,7 +70,7 @@ const onSigterm = (): void => { void interrupt("SIGTERM"); };
 const onExit = (): void => {
   for (const entry of activeProcesses.values()) {
     try {
-      forceTreeOnExit(entry);
+      killTreeNow(entry.child);
     } finally {
       try {
         rmSync(entry.cwd, { recursive: true, force: true });

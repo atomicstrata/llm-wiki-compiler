@@ -13,6 +13,7 @@
  * batch sizing is passed in explicitly by the orchestrator.
  */
 
+import { workDone } from "./compile-progress.js";
 import type { EmbeddingInputType, LLMProvider } from "./provider.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
 import {
@@ -267,6 +268,7 @@ export async function embedTextBatch(
     const track = observer && { observer, indices: sub.map((_, i) => startIndex + i) };
     try {
       out.push(...(await embedSubBatch(provider, sub, expectedDim, inputType, track)));
+      workDone("embedding", sub.length);
     } catch (err) {
       if (err && typeof err === "object" && (err as { failedIndex?: number }).failedIndex === undefined) {
         (err as { failedIndex?: number }).failedIndex = startIndex;
