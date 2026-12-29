@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.8.0] - 2026-12-29
 
-Read more kinds of sources, compile long ones in full, and preview a compile
+Read more kinds of sources, read long ones in sections, and preview a compile
 before it costs anything. Existing wikis need no migration, and the compilation
 prompt version stays `v8`.
 
@@ -43,7 +43,7 @@ See the [SDK upgrade notes](docs/guides/sdk-upgrade.mdx) for details.
 
 ### Query and links
 
-- `query` now applies its page limit when the model picks the pages, so a provider that ignores the tool schema can no longer load dozens of pages for one question ([#353](https://github.com/atomicstrata/llm-wiki-compiler/issues/353)). Thanks to Abhishek Sharma ([#362](https://github.com/atomicstrata/llm-wiki-compiler/pull/362)). The page-selection request also states the limit in its tool description, an idea from BalderSKY ([#360](https://github.com/atomicstrata/llm-wiki-compiler/pull/360)).
+- `query` now applies its page limit when the model picks the pages, so a provider that ignores the tool schema can no longer load dozens of pages for one question ([#353](https://github.com/atomicstrata/llm-wiki-compiler/issues/353)). Thanks to Abhishek Sharma ([#362](https://github.com/atomicstrata/llm-wiki-compiler/pull/362)). The page-selection request also states the limit in its tool description, as patricksmithlaravel suggested in the report, in BalderSKY's wording ([#360](https://github.com/atomicstrata/llm-wiki-compiler/pull/360)).
 
 - Add an adjustable query page limit. `llmwiki query` reads at most 5 pages by default. `--pages <n>`, `LLMWIKI_QUERY_PAGE_LIMIT` or the SDK `pageLimit` option sets another limit from 1 to 50; anything else is refused. The flag or option wins over the setting. Above 5, the excerpt and candidate pools grow with the limit, so retrieval can supply that many pages; at 5 or below they are unchanged. `search` and MCP `search_pages` are unaffected. A query warns when the model picked more pages than were read, and when the limit is above 5: each extra page is sent to the model as input, so a question can cost more and get closer to the model's context limit.
 
@@ -139,6 +139,39 @@ See the [SDK upgrade notes](docs/guides/sdk-upgrade.mdx) for details.
 
 - Development of this repository uses Bun 1.4.5.
 - The release checks work with the GNU tar of Git for Windows. Thanks to Zonglin Feng ([#416](https://github.com/atomicstrata/llm-wiki-compiler/pull/416)).
+
+### Contributors
+
+Thank you to everyone who built this release:
+
+- [@abhiishek-sharma](https://github.com/abhiishek-sharma) (Abhishek Sharma)
+  made `query` keep to its page limit (#362), web pages in other encodings
+  readable (#363), and graph exports follow qualified and aliased links (#364).
+- [@codingfeng-fufu](https://github.com/codingfeng-fufu) (Zonglin Feng) made the
+  export order independent of the system language (#415) and the release checks
+  work with GNU tar on Windows (#416).
+- [@Advaita-G](https://github.com/Advaita-G) (Advaita Gupta) turned WebVTT markup
+  into plain text (#388).
+- [@gvdnikhil](https://github.com/gvdnikhil) fixed the import of Claude Code
+  transcripts that start with metadata records (#390).
+- [@lurui1997](https://github.com/lurui1997) (Dru) made the `eval` commands refuse
+  invalid counts and scores (#411).
+- [@Ciastekbatak](https://github.com/Ciastekbatak) made large streamed replies
+  decode in linear time (#366).
+- [@HashimSyedUBC](https://github.com/HashimSyedUBC) (Hashim Syed) added the
+  Straitly provider (#352).
+- [@jperla](https://github.com/jperla) (Joseph Perla) added the TrustedRouter
+  provider (#371).
+- [@cooldk](https://github.com/cooldk) (dk) added the Kunavo provider (#346).
+- [@hotairbag](https://github.com/hotairbag) (Jordan) added the Sidehop provider
+  (#377).
+- [@raullenchai](https://github.com/raullenchai) (Raullen Chai) added the
+  Rapid-MLX example (#361).
+
+Thank you also to [@patricksmithlaravel](https://github.com/patricksmithlaravel)
+for reporting that `query` could go over its page limit, with the cause and a fix
+(#353), and to [@BalderSKY](https://github.com/BalderSKY) for the wording that
+now states the limit to the model (#360).
 
 ## [1.7.0] - 2026-12-22
 
@@ -277,6 +310,31 @@ against an intranet site. Existing wikis need no migration.
   wildcard bind, no longer causes otherwise accepted requests to return a 500.
   Request paths are parsed independently of the bind host; authority checks
   still run before route lookup or snapshot refresh.
+
+### Contributors
+
+Thank you to everyone who built this release:
+
+- [@Yuren0312](https://github.com/Yuren0312) wrote the original fix for exact file
+  identities on NTFS (#327).
+- [@HeyImBG](https://github.com/HeyImBG) (Berat Gül) added wildcard viewer binds
+  (#329), and fixed orphan markers on CRLF pages (#333) and numeric SRT captions
+  (#337).
+- [@BalderSKY](https://github.com/BalderSKY) made changed sources withdraw the
+  concepts they dropped (#344).
+- [@sarankumar1325](https://github.com/sarankumar1325) kept surrogate pairs
+  whole when long chunks are cut (#331).
+- [@ThomShark](https://github.com/ThomShark) added the Nodecode provider (#324).
+- [@sachinkrgarg](https://github.com/sachinkrgarg) added the Atlara provider (#330).
+- [@robpalumbowow](https://github.com/robpalumbowow) added the Hopscotch provider
+  (#339).
+
+Thank you also to [@JGKang92](https://github.com/JGKang92) (Jingyu Kang) for the
+Windows reproduction (#325), [@fazralbs](https://github.com/fazralbs) for
+reporting that web ingest could reach private addresses (#336),
+[@ikatsura](https://github.com/ikatsura) for reporting that dropped concepts were
+not orphaned (#342), and [@Erick0412-dev](https://github.com/Erick0412-dev) for
+asking for wildcard viewer binds (#271).
 
 ## [1.6.0] - 2026-12-09
 
