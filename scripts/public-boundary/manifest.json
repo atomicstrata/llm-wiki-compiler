@@ -340,6 +340,50 @@
       "MAX_CONCEPT_BUDGET": {
         "allocation": "public-scaling-addition",
         "feature": "compile --max-concepts upper bound, exported on the compiler-cli entry (approved public allocation)"
+      },
+      "SDK_FEATURES": {
+        "allocation": "public-scaling-addition",
+        "feature": "which optional SDK behaviours a version supports (approved public allocation)"
+      },
+      "CompileProgress": {
+        "allocation": "public-scaling-addition",
+        "feature": "what the SDK onProgress callback receives (approved public allocation)"
+      },
+      "CompileStep": {
+        "allocation": "public-scaling-addition",
+        "feature": "what the SDK onProgress callback receives (approved public allocation)"
+      },
+      "LeftOutPart": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile maxPromptBytes, its result and its error (approved public allocation)"
+      },
+      "LeftOutOfPrompt": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile maxPromptBytes, its result and its error (approved public allocation)"
+      },
+      "LimitedPrompt": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile maxPromptBytes, its result and its error (approved public allocation)"
+      },
+      "OversizedPrompt": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile maxPromptBytes, its result and its error (approved public allocation)"
+      },
+      "PromptLimitError": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile maxPromptBytes, its result and its error (approved public allocation)"
+      },
+      "RemoveSourceResult": {
+        "allocation": "public-scaling-addition",
+        "feature": "the removeSource result (approved public allocation)"
+      },
+      "DryRunSectionsV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan of sources read in sections (approved public allocation)"
+      },
+      "SectionedSourceV1": {
+        "allocation": "public-scaling-addition",
+        "feature": "compile dry-run plan of sources read in sections (approved public allocation)"
       }
     },
     "cli": {
@@ -380,7 +424,27 @@
       }
     },
     "shapePolicies": {
-      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog; the PROPOSED additions compileDryRun and attestPageSources await the same Root review; getSourceOriginal was approved by the owner on 2026-12-25) were accepted by Root at the checkpoint-13 review within their stated scope. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the six members.",
+      "outputLiteralUnions": [
+        {
+          "declaration": {
+            "module": "src/context/types.ts",
+            "name": "ContextWarningCode"
+          },
+          "reason": "A code only the library writes, in the warnings of a context pack whose pages came from the partial-match fallback. The owner accepted this addition on 2026-12-27. COMPATIBILITY LIMIT: 1.7.0 called these codes a closed set, so a caller that handles each code exhaustively must add this one (stated in CHANGELOG.md).",
+          "addedLiterals": [
+            "partial-match"
+          ],
+          "affects": [
+            "core:ContextPack",
+            "core:WikiCore",
+            "core:createWikiCore",
+            "root:ContextPack",
+            "root:Wiki",
+            "root:createWiki"
+          ]
+        }
+      ],
+      "note": "Named library-owned OUTPUT types for the shape check's reverse probe (scripts/public-boundary/shapes.mjs), validated by scripts/public-boundary/shape-policies.mjs against the named facade and the type's single declaration. The two policies below (core WikiCore, root Wiki; additions compileReport, scale and catalog) were accepted by Root at the checkpoint-13 review within their stated scope. The owner approved the further additions compileDryRun, attestPageSources, getSourceOriginal and removeSource on 2026-12-27. That acceptance is narrow: it is not universal source compatibility, generic types remain counted but unprobed, and it does not qualify the whole SDK or the release. COMPATIBILITY LIMIT (kept in each policy and in CHANGELOG.md): a caller that constructs a complete WikiCore or Wiki value itself (a hand-written mock) or implements either interface must add the seven members.",
       "libraryOutputTypes": [
         {
           "facade": "core",
@@ -389,14 +453,15 @@
             "module": "src/sdk/core-types.ts",
             "name": "WikiCore"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the six members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWikiCore (src/sdk/core.ts) and do not construct it. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the seven members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
             "catalog",
             "compileDryRun",
             "attestPageSources",
-            "getSourceOriginal"
+            "getSourceOriginal",
+            "removeSource"
           ]
         },
         {
@@ -406,14 +471,15 @@
             "module": "src/sdk/types.ts",
             "name": "Wiki"
           },
-          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's six additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the six members (stated in CHANGELOG.md).",
+          "reason": "Library-produced SDK facade: callers receive it from createWiki (src/sdk/wiki.ts); it gains exactly WikiCore's seven additions by inheritance. COMPATIBILITY LIMIT: this protects callers that receive the object from the factory; a caller that constructs a complete value of this type itself (a hand-written mock) or implements the interface must add the seven members (stated in CHANGELOG.md).",
           "allowedAdditions": [
             "compileReport",
             "scale",
             "catalog",
             "compileDryRun",
             "attestPageSources",
-            "getSourceOriginal"
+            "getSourceOriginal",
+            "removeSource"
           ]
         }
       ]
@@ -516,16 +582,16 @@
     }
   },
   "publicDependencies": {
-    "note": "The frozen dependency set of each public package. Every entry equals the public baseline's field and range, or is an approvedAdditions entry with a reason, or is an in-repository package pinned to releaseVersion. The staged public manifests are generated from this object. In this tree the three public package.json files and the lockfile already carry releaseVersion (1.7.0), a PROPOSED release identity. A version is not publication authority.",
-    "releaseVersion": "1.7.0",
-    "baselineVersion": "1.6.0",
+    "note": "The frozen dependency set of each public package. Every entry equals the public baseline's field and range, or is an approvedAdditions entry with a reason, or is an in-repository package pinned to releaseVersion. The staged public manifests are generated from this object. In this tree the three public package.json files and the lockfile already carry releaseVersion (1.8.0), a PROPOSED release identity. A version is not publication authority.",
+    "releaseVersion": "1.8.0",
+    "baselineVersion": "1.7.0",
     "packages": {
       "llm-wiki-compiler": {
         "dependencies": {
           "@anthropic-ai/claude-agent-sdk": "^0.3.163",
           "@anthropic-ai/sdk": "^0.101.0",
-          "@atomicstrata/llmwiki-core": "1.7.0",
-          "@atomicstrata/llmwiki-local-workflows": "1.7.0",
+          "@atomicstrata/llmwiki-core": "1.8.0",
+          "@atomicstrata/llmwiki-local-workflows": "1.8.0",
           "@modelcontextprotocol/sdk": "^1.29.0",
           "@mozilla/readability": "^0.6.0",
           "ajv": "^8.20.0",
@@ -577,7 +643,7 @@
       },
       "@atomicstrata/llmwiki-local-workflows": {
         "peerDependencies": {
-          "@atomicstrata/llmwiki-core": "1.7.0"
+          "@atomicstrata/llmwiki-core": "1.8.0"
         }
       }
     },
