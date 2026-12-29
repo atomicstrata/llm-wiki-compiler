@@ -191,6 +191,7 @@ describe("the artifact scan and the release identity", () => {
     expect(kindsOf({ version: "1.9.9" })).toEqual(["version-differs-from-release-version"]);
     expect(kindsOf({ private: true })).toEqual(["public-package-is-private"]);
     expect(kindsOf({ scripts: { postinstall: "node x.js" } })).toEqual(["lifecycle-script-present"]);
+    for (const field of ["devDependencies", "workspaces", "packageManager"]) expect(kindsOf({ [field]: "x" })).toEqual(["development-field-present"]);
     expect(kindsOf({ files: ["dist", "src"] })).toEqual(["files-list-differs-from-approved"]);
   });
 });

@@ -720,7 +720,7 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="Straitly">
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=straitly`.
+Requires llmwiki `1.8.0` or later.
 
 The `straitly` provider sends chat and tool calls to [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1`. Prompts and source excerpts sent to the model leave your machine.
 
@@ -760,7 +760,7 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
   </Tab>
   <Tab title="TrustedRouter">
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=trustedrouter`.
+Requires llmwiki `1.8.0` or later.
 
 The `trustedrouter` provider sends chat and tool calls to [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1`. Use a model id from its catalogue, such as `cerebras/gpt-oss-120b`, `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5.5` or `google/gemini-3.8-flash`. `GET https://api.trustedrouter.com/v1/models` lists models without a key.
 
@@ -803,7 +803,7 @@ export OPENAI_EMBEDDINGS_API_KEY=<your-key>
 
   <Tab title="Kunavo">
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=kunavo`.
+Requires llmwiki `1.8.0` or later.
 
 The `kunavo` provider sends chat and tool calls to the [Kunavo](https://kunavo.com/) gateway at `https://api.kunavo.com/v1/chat/completions`.
 Calls use a [prepaid balance](https://kunavo.com/docs/billing).
@@ -835,7 +835,7 @@ The Kunavo adapter rejects embedding calls, so leaving refreshes on without a se
 
   <Tab title="Sidehop">
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=sidehop`.
+Requires llmwiki `1.8.0` or later.
 
 The `sidehop` provider sends chat and tool calls to [Sidehop](https://sidehop.com/), an OpenAI-compatible API for open and uncensored models at `https://api.sidehop.com/v1`. Model ids are bare, such as `glm-5.3` or `deepseek-v4.1-flash-1214-uncensored`; the full list is at [sidehop.com/models](https://sidehop.com/models/).
 

@@ -35,12 +35,12 @@ const ts = createRequire(import.meta.url)("typescript");
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 
 /** Whether `value` is an object with exactly the comma-joined sorted `keys`. */
-function hasExactKeys(value, keys) {
+export function hasExactKeys(value, keys) {
   return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join() === keys;
 }
 
 /** Whether `value` is a non-empty string. */
-const isText = (value) => typeof value === "string" && value.length > 0;
+export const isText = (value) => typeof value === "string" && value.length > 0;
 
 /** Why a policy's identifying fields (its keys, facade, name, reason and declaration) are invalid, or null. */
 function identityProblem(policy) {
