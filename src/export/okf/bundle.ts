@@ -107,9 +107,14 @@ export function diskOkfBundleSources(root: string): OkfBundleSources {
   };
 }
 
-/** A resolver over the export's own pages (title + resolved output path per slug). */
+/**
+ * A resolver over the export's own pages (title + resolved output path per slug).
+ * A concept and a saved query can share a slug; the concept wins, as in the viewer.
+ */
 function makeResolver(pages: ExportPage[], paths: Map<ExportPage, string>): LinkResolver {
-  const map = new Map(pages.map((p) => [p.slug, { path: paths.get(p)!, title: p.title }] as const));
+  // The map keeps the last page per slug, so the concepts go in after the saved queries.
+  const ordered = [...pages.filter((p) => p.pageDirectory !== "concepts"), ...pages.filter((p) => p.pageDirectory === "concepts")];
+  const map = new Map(ordered.map((p) => [p.slug, { path: paths.get(p)!, title: p.title }] as const));
   return (slug) => map.get(slug) ?? null;
 }
 
