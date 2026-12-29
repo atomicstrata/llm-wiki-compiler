@@ -20,6 +20,7 @@ import { ingestSessionFile } from "../src/commands/ingest-session.js";
 const FIXTURES = path.join(import.meta.dirname, "fixtures/sessions");
 const claudeFile = path.join(FIXTURES, "claude-session.jsonl");
 const codexFile = path.join(FIXTURES, "codex-session.json");
+const codexMediaFile = path.join(FIXTURES, "codex-media-parts.json");
 const cursorFile = path.join(FIXTURES, "cursor-session.json");
 const malformedFile = path.join(FIXTURES, "malformed.jsonl");
 const metadataFirstFile = path.join(FIXTURES, "claude-metadata-first.jsonl");
@@ -98,6 +99,16 @@ describe("codexAdapter", () => {
     const session = await codexAdapter.parse(codexFile);
     expect(session.startedAt).toBe("2024-01-15T10:00:00.000Z");
     expect(session.endedAt).toBe("2024-01-15T10:05:00.000Z");
+  });
+
+  it("keeps the text of messages with images or voice and drops the media parts", async () => {
+    const session = await codexAdapter.parse(codexMediaFile);
+    expect(session.title).toBe("What does this diagram show?");
+    expect(session.turns.map((turn) => turn.content)).toEqual([
+      "What does this diagram show?",
+      "A request passing through a queue.",
+      "And what happens on failure?",
+    ]);
   });
 });
 
