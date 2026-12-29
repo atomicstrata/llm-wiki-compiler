@@ -14,18 +14,30 @@ llmwiki turns your notes, PDFs, transcripts, and web pages into a local Markdown
 
 Run it on macOS, Linux, or Windows. [Quick start](#quick-start)
 
+## New in 1.8.0 — More kinds of sources, and better handling of long ones
+
+llmwiki now reads local spreadsheets, web pages in older encodings and more transcripts, and it can read a long source in sections instead of in one model request.
+
+Install by exact version: `npm install --global llm-wiki-compiler@1.8.0`. The supporting packages are pinned to the same version.
+
+- **Spreadsheets and PDFs.** `llmwiki ingest` reads `.xlsx` and `.xlsm` files directly. `--pdf-reader docling` keeps the tables of a PDF if you have Docling installed, and `--keep-original` keeps the original file: the viewer, on its default local address, opens a PDF at the cited page and downloads other files. [Ingest docs](docs/cli/ingest.mdx).
+- **Long sources.** `compile --section-bytes <n>` reads a long source in sections, and `--max-prompt-bytes <n>` limits what one model request may hold. Ingest still cuts a source at 100,000 characters, so raise `LLMWIKI_MAX_SOURCE_CHARS` and ingest it again if it was cut. [Compile docs](docs/cli/compile.mdx).
+- **See the work first.** `compile --dry-run` prints the plan without a model call, and `--rebuild-source <ids...>` compiles chosen sources again.
+- **More useful answers.** `query --pages <n>` reads more pages for one question, `llmwiki context` quotes the passages it found, and it offers looser matches, marked as such, when nothing matches strictly. [Query docs](docs/cli/query.mdx).
+- **Four new SDK methods.** `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`. Hand-written `Wiki` mocks must add them. [Upgrade notes](docs/guides/sdk-upgrade.mdx).
+- **Four more gateways.** `straitly`, `trustedrouter`, `kunavo` and `sidehop`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
+- **Provider settings stay apart.** `OPENAI_CUSTOM_HEADERS` and the other OpenAI account settings no longer reach other providers. If you used them for one, such as a proxy in front of Ollama, those headers are no longer sent.
+- **Existing wikis need no migration.** Back up a wiki you care about first.
+
+[What's in 1.8.0](CHANGELOG.md#180---2026-12-29)
+
 ## New in 1.7.0 — Native Windows support
 
-You can now run llmwiki on Windows without WSL. We tested Node.js 24 on NTFS with the full test suite and package checks. For filesystem requirements and limitations, see [Windows notes](docs/installation.mdx#platform-limitations). Use Linux for untrusted projects.
-
-Install by exact version: `npm install --global llm-wiki-compiler@1.7.0`. The supporting packages are pinned to the same version.
-
-- **Web ingest is public-only by default.** `llmwiki ingest <url>` now refuses private and loopback destinations, including on redirects, and limits downloads to 32 MiB, five redirects and 30 seconds. For a trusted intranet site, pass its exact origin with `--allow-private-origin <origin>` (SDK: `allowedPrivateOrigins`). `quickstart` and MCP cannot grant that exception. Scripts that ingest private addresses must add the flag. [Upgrade notes](CHANGELOG.md#security-and-upgrade-notes).
-- **More providers.** `nodecode`, `atlara` and `hopscotch`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
-- **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` works, with repeated `--allowed-host <name>` for names you control. [Viewer docs](docs/cli/view.mdx).
-- **Changed sources withdraw what they no longer support.** Default bounded compilation asks which previous concepts a changed source no longer supports, and only an explicit answer rebuilds shared pages or orphans pages with no remaining sources. `--no-pages-limit` compilation is distinct and unchanged: it stays exhaustive, so omitting a prior concept still withdraws it, except for a source read in sections.
-- **Fixes.** Digits-only SRT captions are kept, CRLF-frontmatter pages get their orphan marker, and oversized chunks no longer split an emoji's surrogate pair (affected chunks can be re-embedded at the next embedding refresh).
-- **Existing wikis need no migration.** Back up a wiki you care about first. Compilation prompt version is now `v8`.
+- **Windows without WSL.** Tested with Node.js 24 on NTFS. See the [Windows notes](docs/installation.mdx#platform-limitations) for the limits, and use Linux for untrusted projects.
+- **Web ingest is public-only by default.** `llmwiki ingest <url>` refuses private and loopback addresses. For a trusted internal site, add `--allow-private-origin <origin>`. [Upgrade notes](CHANGELOG.md#security-and-upgrade-notes).
+- **More providers.** Use Nodecode, Atlara or Hopscotch for chat and tool calls.
+- **Viewer on every interface.** `llmwiki view --host 0.0.0.0 --allow-lan` opens it to your network. [Viewer docs](docs/cli/view.mdx).
+- **Changed sources withdraw what they no longer support.** By default, that happens only when the model says so explicitly.
 
 [What's in 1.7.0](CHANGELOG.md#170---2026-12-22)
 
@@ -379,10 +391,10 @@ Provider selection is environment-driven:
 | Atlara | `LLMWIKI_PROVIDER=atlara`, `ATLARA_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Hopscotch | `LLMWIKI_PROVIDER=hopscotch`, `HOPSCOTCH_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 | Straitly | `LLMWIKI_PROVIDER=straitly`, `STRAITLY_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| TrustedRouter (on main) | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| Kunavo (on main) | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
-| Sidehop (on main) | `LLMWIKI_PROVIDER=sidehop`, `SIDEHOP_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
-| [Xindu](https://xindu.xyz) | `LLMWIKI_PROVIDER=xindu`, `XINDU_API_KEY` ([Get API Key](https://xindu.xyz)). Configure a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off` for compile |
+| TrustedRouter | `LLMWIKI_PROVIDER=trustedrouter`, `TRUSTEDROUTER_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| Kunavo | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
+| Sidehop | `LLMWIKI_PROVIDER=sidehop`, `SIDEHOP_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
+| [Xindu](https://xindu.xyz) (on main) | `LLMWIKI_PROVIDER=xindu`, `XINDU_API_KEY` ([Get API Key](https://xindu.xyz)). Configure a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off` for compile |
 
 See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the provider notes before sending private sources.
 

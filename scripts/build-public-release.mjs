@@ -45,7 +45,7 @@ const METAFILE = "metafile-esm.json";
 const ALL_EDGE_KINDS = ["runtime", "dynamic", "type"];
 const CORE_SPECIFIERS = ["@atomicstrata/llmwiki-core", "@atomicstrata/llmwiki-core/*", "@atomicstrata/llmwiki-local-workflows"];
 /** Manifest fields that never belong in a published package. */
-const DROPPED_MANIFEST_FIELDS = ["scripts", "devDependencies", "workspaces", "private"];
+const DROPPED_MANIFEST_FIELDS = ["scripts", "devDependencies", "workspaces", "packageManager", "private"];
 /** A full commit SHA: the only head a release identity and a staged `gitHead` may record. */
 const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/u;
 
@@ -179,8 +179,8 @@ function packageIdentity(composition, built, entry, packageDir, bundled) {
 /** Build inputs beyond source modules: the build, copy and gate code, the boundary data, the compiler config and the lockfile. */
 export const BUILD_INPUT_FILES = ["scripts/build-public-release.mjs", "scripts/copy-viewer-assets.mjs", "scripts/check-public-boundary.mjs",
   "scripts/public-boundary/graph.mjs", "scripts/public-boundary/facades.mjs", "scripts/public-boundary/surface.mjs", "scripts/public-boundary/dependencies.mjs",
-  "scripts/public-boundary/artifact.mjs", "scripts/public-boundary/shapes.mjs", "scripts/public-boundary/shape-policies.mjs", "scripts/public-boundary/brands.mjs", "scripts/public-boundary/baseline.json", "tsconfig.json", "bun.lock",
-  "scripts/public-boundary/composition.mjs", "scripts/public-boundary/on-demand-loads.mjs"];
+  "scripts/public-boundary/artifact.mjs", "scripts/public-boundary/shapes.mjs", "scripts/public-boundary/shape-policies.mjs", "scripts/public-boundary/literal-unions.mjs", "scripts/public-boundary/brands.mjs", "scripts/public-boundary/baseline.json", "tsconfig.json", "bun.lock",
+  "scripts/public-boundary/composition.mjs", "scripts/public-boundary/on-demand-loads.mjs", "scripts/public-boundary/tar.mjs"];
 /** Directory whose every file the viewer asset copy reads. */
 export const VIEWER_ASSET_SOURCE = "src/viewer/assets";
 

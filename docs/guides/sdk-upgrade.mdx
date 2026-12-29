@@ -3,10 +3,58 @@ title: "SDK upgrade notes"
 description: "Compatibility boundaries when adopting the split-package release."
 ---
 
-The first section covers `1.7.0` relative to `1.6.0`, the second `1.6.0`
-relative to `1.5.0`, the third `1.5.0` relative to `1.4.2`. The remaining sections cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
+The first section covers `1.8.0` relative to `1.7.0`, the second `1.7.0`
+relative to `1.6.0`, the third `1.6.0` relative to `1.5.0`, the fourth `1.5.0`
+relative to `1.4.2`. The remaining sections cover `1.4.0` relative to `1.3.0`. The stable release uses the npm `latest`
 dist-tag; release candidates use `next`. Use an exact version when testing an
 upgrade.
+
+## 1.8.0
+
+Install `1.8.0` by exact version,
+together with its supporting packages, which it pins to the same version:
+
+```bash
+npm install llm-wiki-compiler@1.8.0
+```
+
+**No migration.** Existing projects open as they are, and the prompt version
+stays `v8`, so upgrading alone does not compile unchanged sources again.
+
+**Interface changes to review.**
+
+- `createWikiCore` and `createWiki` return objects that now also have
+  `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`.
+  Hand-written full `WikiCore` or `Wiki` mocks, stubs and implementations must
+  add them to type-check.
+- A context pack's `warnings[].code` has a new value, `partial-match`. It marks
+  a pack whose pages came from a looser match because nothing matched strictly.
+  The `1.7.0` types described these codes as a closed set, so code with an
+  exhaustive switch or a closed decoder must accept it. New codes can be added
+  in later minor releases; treat one you don't know as informational.
+- New options and exports, such as `sectionBytes`, `maxPromptBytes`,
+  `onProgress` and `maxSourceChars`, are additions. `SDK_FEATURES` tells which
+  of them a version supports. See the [SDK guide](/guides/sdk).
+
+**Behavior changes to review.**
+
+- **OpenAI account settings stay with OpenAI.** `OPENAI_CUSTOM_HEADERS`,
+  `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` no longer reach gateways or Ollama. If
+  you used `OPENAI_CUSTOM_HEADERS` to add a header for one of them, such as for a
+  proxy in front of Ollama, that header is no longer sent.
+- **`attest` is a reserved name.** A profile that declares a workflow named
+  `attest` fails validation when it is loaded. Rename the workflow first.
+- **Approvals check the live page.** `review approve` refuses a proposal if the
+  page was edited after the proposal was made, instead of overwriting the edit.
+  A proposal made by `1.7.0` or earlier does not record its page, so approving
+  it can still overwrite an edit: read the live page first, or make the proposal
+  again.
+- **Bun on Windows.** The published CLI runs on Node.js. If your own program
+  loads the SDK with Bun on Windows, use Bun `1.4.5` or later: `1.4.2` and
+  `1.4.3` often crashed in our tests of web pages in older encodings.
+
+Back up a wiki you care about before upgrading, and reopen it with your actual
+CLI or SDK integration before relying on the new release.
 
 ## 1.7.0
 

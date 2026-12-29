@@ -1092,6 +1092,7 @@
     "test/public-boundary/declaration-scoped-dependencies.test.mjs": {"fs":1,"spawn":0},
     "test/public-boundary/direct-publish.test.mjs": {"fs":1,"spawn":1},
     "test/public-boundary/lazy-cli-surface.test.mjs": {"fs":1,"spawn":0},
+    "test/public-boundary/literal-union-witnesses.test.mjs": {"fs":202883,"spawn":0},
     "test/public-boundary/negative-witnesses.test.mjs": {"fs":1,"spawn":0},
     "test/public-boundary/on-demand-loads.test.mjs": {"fs":1,"spawn":0},
     "test/public-boundary/release-composition.test.mjs": {"fs":1,"spawn":0},

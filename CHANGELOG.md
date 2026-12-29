@@ -9,21 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Providers
 
-- **Straitly provider.** `LLMWIKI_PROVIDER=straitly` sends chat and tool calls to
-  Straitly's hosted OpenAI-compatible gateway using `STRAITLY_API_KEY`, with
-  `deepseek/deepseek-v4-1-flash-1017` as the default model. `LLMWIKI_MODEL`
-  overrides it. Straitly embeddings are not wired up in llmwiki; disable
-  embedding refreshes or choose a separate embedding provider.
+- Add the optional `xindu` chat and tool provider with its own `XINDU_API_KEY`. Embeddings require a separate provider or `LLMWIKI_EMBEDDINGS=off`.
+
+## [1.8.0] - 2026-12-29
+
+Read more kinds of sources, read long ones in sections, and preview a compile
+before it costs anything. Existing wikis need no migration, and the compilation
+prompt version stays `v8`.
+
+### Upgrade notes
+
+- A hand-written `Wiki` or `WikiCore` mock or implementation must add
+  `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`.
+- `partial-match` is a new context-pack warning code. The `1.7.0` types called
+  these codes a closed set, so code that handles each one exhaustively must
+  accept it.
+- `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` no longer
+  reach providers other than `openai`.
+- A custom profile can no longer name a workflow `attest`.
+- The published packages no longer carry a `packageManager` field, which only
+  this repository's development uses.
+
+See the [SDK upgrade notes](docs/guides/sdk-upgrade.mdx) for details.
+
+### Providers
+
 - `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` now apply only to the `openai` provider. Before, `atlara`, `atlascloud`, `copilot`, `hopscotch`, `minimax`, `morse`, `nodecode`, `orcarouter`, `runcrate` and `ollama` inherited these settings from the OpenAI client, so the organization, project and custom headers could reach those services, and an `Authorization` line in `OPENAI_CUSTOM_HEADERS` replaced the provider's own key. `OPENAI_ADMIN_KEY` is now also turned off for them as a precaution; chat and embedding requests did not send it. If you relied on `OPENAI_CUSTOM_HEADERS` to add headers for one of these providers, such as for a proxy in front of Ollama, those headers are no longer sent. A key or endpoint made only of whitespace is now refused when the provider is created.
 - With `morse` or `nodecode` and no `LLMWIKI_MODEL`, the CLI now warns once per process, unless output is quiet, that the default is an uncensored or abliterated model and names it. The SDK and MCP server do not warn, so pin the model there. The defaults are unchanged. Set `LLMWIKI_MODEL` explicitly; a future release will require it.
-- The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter.
-- **TrustedRouter provider.** `LLMWIKI_PROVIDER=trustedrouter` sends chat and
-  tool calls to TrustedRouter's OpenAI-compatible router using
-  `TRUSTEDROUTER_API_KEY`, with `cerebras/gpt-oss-120b` as the default model.
-  `LLMWIKI_MODEL` overrides it with any model id in its catalogue that supports
-  tool calls. Retention depends on the model's upstream providers; the provider
-  docs show how to require zero retention. The adapter handles chat and tool
-  calls only; disable embedding refreshes or choose a separate embedding provider.
+- The provider docs now state, in each vendor's own terms, how listed gateways route requests and keep content. Atlara users should turn off its shared compute network before sending private sources. Morse links no longer carry a source parameter. They also show how to use Rapid-MLX as an OpenAI-compatible server, thanks to Raullen Chai ([#361](https://github.com/atomicstrata/llm-wiki-compiler/pull/361)).
+- Add four chat gateways: `sidehop` (`SIDEHOP_API_KEY`, default model `glm-5.3`), `kunavo` (`KUNAVO_API_KEY`, `claude-haiku-4-5`), `trustedrouter` (`TRUSTEDROUTER_API_KEY`, `cerebras/gpt-oss-120b`) and `straitly` (`STRAITLY_API_KEY`, `deepseek/deepseek-v4-1-flash-1017`). Select one with `LLMWIKI_PROVIDER` and another model with `LLMWIKI_MODEL`; extracting concepts through one of these gateways needs a model that accepts `tool_choice: "required"`. They serve no embeddings in llmwiki: for `compile`, choose a separate embedding provider or skip the refresh with `--no-embeddings` or `LLMWIKI_EMBEDDINGS=off`. What each service says it keeps is in the provider docs. Thanks to Jordan ([#377](https://github.com/atomicstrata/llm-wiki-compiler/pull/377)), dk ([#346](https://github.com/atomicstrata/llm-wiki-compiler/pull/346)), Joseph Perla ([#371](https://github.com/atomicstrata/llm-wiki-compiler/pull/371)) and Hashim Syed ([#352](https://github.com/atomicstrata/llm-wiki-compiler/pull/352)).
 
 ### Review
 
@@ -33,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Query and links
 
-- `query` now applies its page limit when the model picks the pages, so a provider that ignores the tool schema can no longer load dozens of pages for one question ([#353](https://github.com/atomicstrata/llm-wiki-compiler/issues/353)). Thanks to Abhishek Sharma ([#362](https://github.com/atomicstrata/llm-wiki-compiler/pull/362)). The page-selection request also states the limit in its tool description, an idea from BalderSKY ([#360](https://github.com/atomicstrata/llm-wiki-compiler/pull/360)).
+- `query` now applies its page limit when the model picks the pages, so a provider that ignores the tool schema can no longer load dozens of pages for one question ([#353](https://github.com/atomicstrata/llm-wiki-compiler/issues/353)). Thanks to Abhishek Sharma ([#362](https://github.com/atomicstrata/llm-wiki-compiler/pull/362)). The page-selection request also states the limit in its tool description, as patricksmithlaravel suggested in the report, in BalderSKY's wording ([#360](https://github.com/atomicstrata/llm-wiki-compiler/pull/360)).
 
 - Add an adjustable query page limit. `llmwiki query` reads at most 5 pages by default. `--pages <n>`, `LLMWIKI_QUERY_PAGE_LIMIT` or the SDK `pageLimit` option sets another limit from 1 to 50; anything else is refused. The flag or option wins over the setting. Above 5, the excerpt and candidate pools grow with the limit, so retrieval can supply that many pages; at 5 or below they are unchanged. `search` and MCP `search_pages` are unaffected. A query warns when the model picked more pages than were read, and when the limit is above 5: each extra page is sent to the model as input, so a question can cost more and get closer to the model's context limit.
 
@@ -45,12 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Export
 
-- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. A link to a page that is not exported, such as one without a title, connects to no other page of the same name. When a concept and a saved query share a slug, the query's node gets its own id instead of a duplicate of the concept's: `queries/<slug>` in JSON-LD and `queries:<slug>` in GraphML. GraphML ids contain only characters its schema allows; a page file name with any other character, such as a space, has it escaped. All other ids are unchanged.
+- Exported pages now come in the same order whatever the system language. Before, a wiki with Chinese titles exported them first on a Chinese system and last on an English one. Thanks to Zonglin Feng ([#415](https://github.com/atomicstrata/llm-wiki-compiler/pull/415)).
+
+- In an OKF export, a bare link such as `[[shared]]` now leads to the concept page when a saved query has the same slug, as it does in the viewer. Before, the page whose title sorted last won.
+
+- GraphML and JSON-LD exports connect the same pages the viewer does. Links written as `[[concepts/<slug>]]` or `[[queries/<slug>]]`, and links to a declared alias, no longer lose their GraphML edge or point at a JSON-LD id no page has. A link to a page that is not exported, such as one without a title, connects to no other page of the same name. When a concept and a saved query share a slug, the query's node gets its own id instead of a duplicate of the concept's: `queries/<slug>` in JSON-LD and `queries:<slug>` in GraphML. GraphML ids contain only characters its schema allows; a page file name with any other character, such as a space, has it escaped. A page whose file name is only `.md` gets its directory in its id too. All other ids are unchanged. If you match ids with an earlier export, check these cases. Thanks to Abhishek Sharma ([#364](https://github.com/atomicstrata/llm-wiki-compiler/pull/364)).
 
 ### Ingest
 
-- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its byte-order mark, `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters. A `<meta>` tag that is only text in a script or title is ignored. So is a `utf-16le` or `utf-16be` header on a page served as HTML or XML that starts with an ordinary one-byte doctype or `<html>`, `<head>`, `<meta>`, `<title>` or `<body>` tag.
-- `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file".
+- `llmwiki ingest <url>` reads a page that is not UTF-8 in the encoding its byte-order mark, `Content-Type` header or `<meta>` tag declares. Such pages (Shift_JIS, GBK, windows-1251 and similar) were refused as binary or saved with replacement characters. A `<meta>` tag that is only text in a script or title is ignored. So is a `utf-16le` or `utf-16be` header on a page served as HTML or XML that starts with an ordinary one-byte doctype or `<html>`, `<head>`, `<meta>`, `<title>` or `<body>` tag. Thanks to Abhishek Sharma ([#363](https://github.com/atomicstrata/llm-wiki-compiler/pull/363)).
+- `llmwiki ingest-session` recognises Claude Code transcripts that start with metadata records, such as `queue-operation` or `summary`, instead of rejecting them with "No session adapter recognised the file". Thanks to gvdnikhil ([#390](https://github.com/atomicstrata/llm-wiki-compiler/pull/390)).
 - Add `maxSourceChars` to SDK `ingest` and `ingestText`: the most characters of one source to keep, in place of `LLMWIKI_MAX_SOURCE_CHARS` for that call. The default stays 100,000. `SDK_FEATURES.maxSourceChars` tells whether a version supports it.
 - Add `llmwiki ingest --pdf-reader docling`: read a local PDF with [Docling](https://github.com/docling-project/docling), if you have installed it, so its tables keep their rows and columns. Page numbers of citations still work. The built-in reader stays the default, and nothing new is installed with llmwiki.
 - Put words back together when a PDF splits them with a hyphen at a line end, so "inter-" / "national" is saved, searched and quoted as "international". Ingest a PDF again to update text saved earlier, then compile, because line numbers change.
@@ -60,32 +78,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compile
 
-- Add `llmwiki compile --section-bytes <n>` and `sectionBytes` on SDK `compile` and `runCompilerOperation` compiles: a source longer than that many UTF-8 bytes is read in sections, one request each, instead of whole. Each page is written from the sections that name its concept, and citations keep the line numbers of the source. A dry run with the option counts the requests that reading will take. Without the option nothing changes. `SDK_FEATURES.sectionBytes` tells whether a version supports it. A source with many pages may need a higher `LLMWIKI_MAX_TOKENS` when it is read again after a change; until then its pages stay as they were.
+- Add `llmwiki compile --section-bytes <n>` and `sectionBytes` on SDK `compile` and `runCompilerOperation` compiles: a source longer than that many UTF-8 bytes is read in sections, one request each, instead of whole. Each page is written from the sections that name its concept, and citations keep the line numbers of the source. A page of a changed source is dropped only if every section says that it no longer supports it. If no section keeps a page and one of them does not mention it, the source's pages stay as they were and the next compile reads the source again. A dry run with the option counts the requests that reading will take. Ingest still cuts a source at 100,000 characters unless `LLMWIKI_MAX_SOURCE_CHARS` is higher, so ingest a source that was cut again first. Without the option nothing changes. `SDK_FEATURES.sectionBytes` tells whether a version supports it. A source with many pages may need a higher `LLMWIKI_MAX_TOKENS` when it is read again after a change; until then its pages stay as they were.
 - The last line of `llmwiki compile` counts every source once. A source that gave no usable answer is counted as failed, not as compiled, and an unchanged source that is used again for a shared page is no longer also counted as skipped. The counts of the SDK and MCP result are unchanged. A batch compile prints its totals as before.
 - Add `llmwiki compile --max-prompt-bytes <n>` and `maxPromptBytes` on SDK `compile` and `runCompilerOperation` compiles: the most one request to the chat model may hold, in UTF-8 bytes. Context is left out first and source text last, `leftOut` in the result lists it without its text, and a source that cannot be read whole refuses the compile before that source is sent, with the code `prompt_limit_exceeded`. Without the option nothing changes. `SDK_FEATURES.maxPromptBytes` tells whether a version supports it.
 - `runCompilerOperation` compiles accept `rebuildSources`, as SDK `compile` does: read the named sources again and write their pages again, although they have not changed.
 - Add `onProgress` to SDK `compile` and to `runCompilerOperation` compiles: a callback that receives the current step and how many of its items are finished, as numbers only. An error in it never affects the compile. `SDK_FEATURES.onProgress` tells whether a version supports it.
-- Add SDK `removeSource(id)`: remove a source with every page compiled from it, their vectors and index entries, and its pending proposals, without a model or embedding call. Pages it shared are written again from the other sources by the next compile. The result names what still mentions the source.
+- Add SDK `removeSource(id)`: remove a source with every page compiled from it, their vectors and index entries, and its pending proposals, without a model or embedding call. Pages it shared are written again from the other sources by the next compile. Imported drafts and some other proposals are kept; the result names what still mentions the source. It refuses a `local-indexed` project: use `deleteSource` and compile there.
 - After a source is removed, compile rewrites the pages it shared from the saved extractions of the remaining sources, instead of extracting those sources again. Pages waiting for a retry are rebuilt the same way. A source is still extracted again if it has no usable saved extraction, or if the saved one records a contradiction with any page. Text that a saved extraction holds is not carried over, because it may repeat what the removed source said: a page rebuilt from saved extractions takes its summary from its own opening sentence and keeps only the tags whose words are in its sources. The other pages of those sources get a new summary and tags the same way, without a model call; their text and all titles stay. Such a compile also shows extraction the titles of existing pages without their summaries.
 - Let an SDK host set the times that are recorded, so that a second attempt from the same files sends the model the same requests: `ingestedAt` on `ingest` and `ingestText`, and `compiledAt` on `compile` and `runCompilerOperation`. A time in any other form than `Date.toISOString()` writes is refused. The new `SDK_FEATURES` export says whether a version supports an option. Without these options nothing changes.
 - Add `llmwiki compile --dry-run` and SDK `compileDryRun()`: the next compile's plan as JSON with no model call, no credentials and no page, state, candidate or run-store write.
 - Add `llmwiki compile --rebuild-source <ids...>` and SDK `rebuildSources`: extract named unchanged sources again without a stored snapshot. The request is additive and is bound to a batch run's identity.
 - Add `llmwiki compile --max-concepts <n>` (1–20) and SDK `maxConceptsPerSource`: an explicit per-source budget stated in the prompt and schema, enforced before page generation, and recorded as a prompt modifier. Omitting it changes nothing.
 - Add an optional dedicated extraction route (`LLMWIKI_EXTRACTION_MODEL`, `LLMWIKI_EXTRACTION_BASE_URL`, `LLMWIKI_EXTRACTION_API_KEY`, all three or none). Only concept extraction uses it; page writing and embeddings keep their own provider and keys, and the extraction request does not inherit SDK custom headers, admin key, organization or project settings, or `LLMWIKI_OPENAI_EXTRA_BODY`. A partial set fails before any request. The endpoint receives the concept schema as a non-strict JSON `response_format`, and llmwiki validates the reply locally; a refused, truncated or schema-invalid reply fails without retry or fallback. The extraction reuse fingerprint covers the route's model and base URL, never the key, and the active concept budget. With none set, behavior is unchanged.
-
-### Providers
-
-- Add `LLMWIKI_PROVIDER=xindu` for chat, streaming and tool calls with
-  `XINDU_API_KEY`. The default model is `gpt-6.3-astra`. Configure a separate
-  embedding provider or disable embedding refreshes for compile.
-- OpenAI-compatible clients now send `stream_options` from `LLMWIKI_OPENAI_EXTRA_BODY`
-  only on streaming requests. Enabling usage receipts preserves other stream options.
-
-- **Sidehop provider.** `LLMWIKI_PROVIDER=sidehop` sends chat and tool calls to
-  Sidehop's OpenAI-compatible API for open and uncensored models using
-  `SIDEHOP_API_KEY`, with `glm-5.3` as the default model. `LLMWIKI_MODEL`
-  overrides it. Sidehop has no embeddings endpoint; disable embedding refreshes
-  or choose a separate embedding provider.
 
 ### Viewer
 
@@ -101,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening the cited lines of a spreadsheet names the sheet and rows they came
   from.
 - The viewer's four themes, their fonts and the theme selector now come from
-  the `@atomicstrata/themes` package (pinned to 0.3.0, MIT-licensed), copied
+  the `@atomicstrata/themes` package (pinned to 0.3.0; code and styles
+  under MIT, fonts under the SIL Open Font License), copied
   into the served assets at build time. Saved theme choices, the default theme
   and the migration of older light/dark preferences are unchanged.
 - Nebula Light and Nebula Dark now style workflow run pages with their own
@@ -109,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Small status words (warnings, problems, "verified" labels) use darker,
   readable inks. The change is visible in Nebula Light and on workflow run
   pages; decorative borders, fills and large figures keep their accent colors.
+- The viewer is easier to use on narrow screens, and search results can be
+  closed without losing the query.
 - Font files moved from `/assets/fonts/` to
   `/assets/atomicstrata-themes/css/fonts/`.
 
@@ -118,16 +125,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `.vtt` transcripts no longer keep WebVTT markup. A voice tag such as `<v Alice>`, which Microsoft Teams writes, starts a line with `Alice: `. Styling and word-timing tags and cue settings are removed, and character references such as `&amp;`, `&quot;` and `&#38;` are decoded. Ingest a transcript again to update text saved earlier.
+- `llmwiki eval history --n`, `llmwiki eval judgements --n` and `--score` refuse invalid values with an error. Before, `--n abc` showed every run and `--n -1` left out the oldest. A count is written in digits only, so `--n +2` is refused too. Thanks to lurui1997 ([#411](https://github.com/atomicstrata/llm-wiki-compiler/pull/411)).
+- `.vtt` transcripts no longer keep WebVTT markup. A voice tag such as `<v Alice>`, which Microsoft Teams writes, starts a line with `Alice: `. Styling and word-timing tags and cue settings are removed, and character references such as `&amp;`, `&quot;` and `&#38;` are decoded. Ingest a transcript again to update text saved earlier. Thanks to Advaita Gupta ([#388](https://github.com/atomicstrata/llm-wiki-compiler/pull/388)).
 - A provider that streams a large reply in many small pieces is decoded in linear time; before, each piece copied everything received so far (#366, thanks to Ciastekbatak). The decoder also accepts plain `Uint8Array` chunks again, which a host backend may hand over.
 
 - **Review proposals no longer overwrite a page edited after staging.** A proposal from `compile --review` (or held by review policy), from `import --okf`, or staged through the SDK or a connector now records the exact live page it was generated against, or that none existed. `review approve` and `review approve-batch` refuse, keeping the page and the proposal, when the page was edited, replaced, deleted or created afterwards. Approving a proposal whose page is unchanged works as before, and proposals staged by an earlier release record no page and are approved as before. Links the tool itself adds to a page do not make a pending proposal stale, and an approval interrupted after its page was written can be retried while the page is exactly what it wrote. `wiki.promoteStagedPage` in the SDK now checks the same recorded page. A plain `compile` that regenerates a page with a stale pending proposal holds the new page for review instead of writing it over the edit, and keeps holding it, through any later regeneration, until the proposal is approved or rejected. `compile --review` re-proposes a stale compile proposal; import, connector and SDK proposals are recovered by rejecting and re-staging (see the review docs). The project lock does not stop an editor, so the check and the write are not atomic.
 - A source saved while its extraction was running is no longer lost. `compile` and `compile --review` now record the hash of the text that was extracted, instead of using a later disk hash. The next compile therefore sees the edit as a change and recompiles it. Before, the new hash was recorded against content built from the old text, and the source was skipped as unchanged. A source deleted during extraction in a live compile now compiles from the text that was read, and the next compile treats it as deleted, instead of failing the run with a file-not-found error. A compile that stages proposals (`--review`, a review policy that holds pages, or a page held because of an unresolved edit) still stops with that error and stages no proposal for that source, because review does not persist source state and the next run could not see the deletion.
 
+- On Windows, storage accounting no longer takes two files for one when their NTFS file ids round to the same number; before, it reported storage as unavailable.
+
 ### Sources
 
 - Add `llmwiki attest` and SDK `wiki.attestPageSources`: record that an authored page was checked against the exact current versions of its sources. Status, refresh, export, lint and the viewer report attested pages as stale when a source changes, and attestations survive compile (classic and batch) and review writes. Attesting never advances compiler progress, and compile never overwrites an attested page. Removing an attested source keeps the attestation: the page reads stale and its slug stays protected from later compiles.
-- `WikiCore` and `Wiki` gain four more members, `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`, beyond the earlier `compileReport`, `scale` and `catalog`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add the seven members to type-check; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
+- `WikiCore` and `Wiki` gain four members: `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`. A caller that constructs a complete `WikiCore` or `Wiki` itself (a hand-written mock) or implements either interface must add them to type-check, and coming from `1.5.0` or earlier also `compileReport`, `scale` and `catalog`; callers that receive the object from `createWikiCore` or `createWiki` are unaffected. `attest` is now a reserved top-level verb.
+
+### Development
+
+- Development of this repository uses Bun 1.4.5.
+- The release checks work with the GNU tar of Git for Windows. Thanks to Zonglin Feng ([#416](https://github.com/atomicstrata/llm-wiki-compiler/pull/416)).
+
+### Contributors
+
+Thank you to everyone who built this release:
+
+- [@abhiishek-sharma](https://github.com/abhiishek-sharma) (Abhishek Sharma)
+  made `query` keep to its page limit (#362), web pages in other encodings
+  readable (#363), and graph exports follow qualified and aliased links (#364).
+- [@codingfeng-fufu](https://github.com/codingfeng-fufu) (Zonglin Feng) made the
+  export order independent of the system language (#415) and the release checks
+  work with GNU tar on Windows (#416).
+- [@Advaita-G](https://github.com/Advaita-G) (Advaita Gupta) turned WebVTT markup
+  into plain text (#388).
+- [@gvdnikhil](https://github.com/gvdnikhil) fixed the import of Claude Code
+  transcripts that start with metadata records (#390).
+- [@lurui1997](https://github.com/lurui1997) (Dru) made the `eval` commands refuse
+  invalid counts and scores (#411).
+- [@Ciastekbatak](https://github.com/Ciastekbatak) made large streamed replies
+  decode in linear time (#366).
+- [@HashimSyedUBC](https://github.com/HashimSyedUBC) (Hashim Syed) added the
+  Straitly provider (#352).
+- [@jperla](https://github.com/jperla) (Joseph Perla) added the TrustedRouter
+  provider (#371).
+- [@cooldk](https://github.com/cooldk) (dk) added the Kunavo provider (#346).
+- [@hotairbag](https://github.com/hotairbag) (Jordan) added the Sidehop provider
+  (#377).
+- [@raullenchai](https://github.com/raullenchai) (Raullen Chai) added the
+  Rapid-MLX example (#361).
+
+Thank you also to [@patricksmithlaravel](https://github.com/patricksmithlaravel)
+for reporting that `query` could go over its page limit, with the cause and a fix
+(#353), and to [@BalderSKY](https://github.com/BalderSKY) for the wording that
+now states the limit to the model (#360).
 
 ## [1.7.0] - 2026-12-22
 
@@ -266,6 +314,31 @@ against an intranet site. Existing wikis need no migration.
   wildcard bind, no longer causes otherwise accepted requests to return a 500.
   Request paths are parsed independently of the bind host; authority checks
   still run before route lookup or snapshot refresh.
+
+### Contributors
+
+Thank you to everyone who built this release:
+
+- [@Yuren0312](https://github.com/Yuren0312) wrote the original fix for exact file
+  identities on NTFS (#327).
+- [@HeyImBG](https://github.com/HeyImBG) (Berat Gül) added wildcard viewer binds
+  (#329), and fixed orphan markers on CRLF pages (#333) and numeric SRT captions
+  (#337).
+- [@BalderSKY](https://github.com/BalderSKY) made changed sources withdraw the
+  concepts they dropped (#344).
+- [@sarankumar1325](https://github.com/sarankumar1325) kept surrogate pairs
+  whole when long chunks are cut (#331).
+- [@ThomShark](https://github.com/ThomShark) added the Nodecode provider (#324).
+- [@sachinkrgarg](https://github.com/sachinkrgarg) added the Atlara provider (#330).
+- [@robpalumbowow](https://github.com/robpalumbowow) added the Hopscotch provider
+  (#339).
+
+Thank you also to [@JGKang92](https://github.com/JGKang92) (Jingyu Kang) for the
+Windows reproduction (#325), [@fazralbs](https://github.com/fazralbs) for
+reporting that web ingest could reach private addresses (#336),
+[@ikatsura](https://github.com/ikatsura) for reporting that dropped concepts were
+not orphaned (#342), and [@Erick0412-dev](https://github.com/Erick0412-dev) for
+asking for wildcard viewer binds (#271).
 
 ## [1.6.0] - 2026-12-09
 
@@ -1715,6 +1788,7 @@ Initial release.
 - Atomic writes, lock-protected compilation, orphan marking for deleted sources.
 - `[[wikilink]]` resolution and auto-generated `wiki/index.md`.
 
+[1.8.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/atomicstrata/llm-wiki-compiler/compare/v1.4.2...v1.5.0

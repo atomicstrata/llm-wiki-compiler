@@ -14,7 +14,7 @@ beforeEach(() => {
   stubEnv("OPENAI_API_KEY", "other-key");
   stubEnv("LLMWIKI_MODEL", undefined);
   stubEnv("LLMWIKI_USAGE_DIRECTORY", undefined);
-  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"stream_options":{"include_obfuscation":false}}');
+  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", undefined);
 });
 afterEach(() => { restoreEnv(); restoreGlobals(); });
 
@@ -60,6 +60,7 @@ it("requests a required extraction tool with the default model and returns its a
 
 it.each(["claude-opus-5-6", "gemini-4-argon"])("streams the selected model %s with its stream options", async (model) => {
   stubEnv("LLMWIKI_MODEL", model);
+  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"stream_options":{"include_obfuscation":false}}');
   const requests = intercept(new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
     { headers: { "content-type": "text/event-stream" } }));
   const chunks: string[] = [];

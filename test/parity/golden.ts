@@ -60,7 +60,9 @@ function stableKey(item: unknown): string {
 /**
  * Sort the array values of any top-level field listed in `unordered` so
  * collections whose order is not guaranteed compare as sets. Runs AFTER
- * canonicalization so the sort sees already-normalized members.
+ * canonicalization so the sort sees already-normalized members. The sort is the
+ * English collation the goldens were recorded under: the host's own places CJK
+ * keys elsewhere, and a zh-CN host read a drift where an English one found none.
  */
 function applyUnordered(value: unknown, unordered: string[]): unknown {
   if (unordered.length === 0 || value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -71,7 +73,7 @@ function applyUnordered(value: unknown, unordered: string[]): unknown {
   for (const field of unordered) {
     const arr = obj[field];
     if (Array.isArray(arr)) {
-      out[field] = [...arr].sort((a, b) => stableKey(a).localeCompare(stableKey(b)));
+      out[field] = [...arr].sort((a, b) => stableKey(a).localeCompare(stableKey(b), "en"));
     }
   }
   return out;

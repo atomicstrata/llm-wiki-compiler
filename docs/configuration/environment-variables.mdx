@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `xindu`, `atlascloud` (aliases: `atlas-cloud`, `atlas`) |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `xindu`, `atlascloud` (aliases: `atlas-cloud`, `atlas`). `straitly`, `trustedrouter`, `kunavo` and `sidehop` need `1.8.0` or later |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -254,25 +254,31 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ## Straitly
 
+Requires llmwiki `1.8.0` or later.
+
 | Variable | Required | Description |
 |---|---|---|
 | `STRAITLY_API_KEY` | Yes (for `straitly` provider) | API key for [Straitly](https://straitly.ai/docs/quickstart), a hosted OpenAI-compatible AI gateway at `https://api.straitly.ai/v1` (keys at [straitly.ai/app/keys](https://straitly.ai/app/keys)). The default model is `deepseek/deepseek-v4-1-flash-1017` and `LLMWIKI_MODEL` overrides it |
 
-An override must be a model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.straitly.ai/v1/models` lists the catalogue). Embeddings are not wired up for this provider.
+For concept extraction, choose a model that accepts `tool_choice: "required"` and returns a tool call. `GET https://api.straitly.ai/v1/models` lists the models and the parameters they support. Embeddings are not wired up for this provider.
 
 ---
 
 ## TrustedRouter
 
+Requires llmwiki `1.8.0` or later.
+
 | Variable | Required | Description |
 |---|---|---|
-| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). Model ids are `vendor/model`. The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the model; see the [provider notes](/configuration/providers) for how to require zero retention |
+| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the route; see the [provider notes](/configuration/providers) for how to require zero retention |
 
-An override can be any model that supports tool calls, because `compile` extracts concepts through a tool call (`GET https://api.trustedrouter.com/v1/models` lists the catalogue without a key). Embeddings are not wired up for this provider.
+For concept extraction, choose a model and route that accept `tool_choice: "required"`. `GET https://api.trustedrouter.com/v1/models/{vendor}/{model}/endpoints` lists the routes of a model. Embeddings are not wired up for this provider.
 
 ---
 
 ## Kunavo
+
+Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -285,11 +291,13 @@ Choose a separate embedding backend or disable embedding writes. See [Kunavo set
 
 ## Sidehop
 
+Requires llmwiki `1.8.0` or later.
+
 | Variable | Required | Description |
 |---|---|---|
 | `SIDEHOP_API_KEY` | Yes (for `sidehop` provider) | API key for [Sidehop](https://sidehop.com/), an OpenAI-compatible API for open and uncensored models at `https://api.sidehop.com/v1` (keys at [sidehop.com/dashboard/settings/keys](https://sidehop.com/dashboard/settings/keys/)). Model ids are bare (for example `glm-5.3`). The default model is `glm-5.3` and `LLMWIKI_MODEL` overrides it |
 
-An override must be a model that supports forced tool calls (`tool_choice: required`), because `compile` extracts concepts through a tool call. `glm-5.4`, `qwen3.6-plus-uncensored` and `glm-4.7-flash-heretic` accept only `auto`, so pick another model here. The catalogue is at [sidehop.com/models](https://sidehop.com/models/). Sidehop has no embeddings endpoint, so embeddings need another provider.
+For concept extraction, choose a model marked **Yes** in the **Tools** column of the [catalogue](https://sidehop.com/models/). Sidehop lists `glm-5.4`, `qwen3.6-plus-uncensored` and `glm-4.7-flash-heretic` as **Auto only**. These models do not support the forced tool choice llmwiki uses. For `compile`, choose a separate embedding provider or skip the refresh with `--no-embeddings` or `LLMWIKI_EMBEDDINGS=off`.
 
 ---
 
@@ -508,10 +516,8 @@ LLMWIKI_OPENAI_EXTRA_BODY='{"thinking":{"type":"disabled"}}' llmwiki compile
 
 Check your endpoint's documentation before using vendor-specific fields. For
 example, [DeepSeek documents its thinking toggle](https://api-docs.deepseek.com/guides/thinking_mode/).
-llmwiki adds fields at the top level. It sends `stream_options` only on streaming
-requests. When usage receipts are enabled, llmwiki sets `stream_options.include_usage`
-to `true` and preserves your other stream options. Other nested objects pass through
-unchanged. Unsupported extensions can still produce provider errors.
+Fields are added at the top level, not nested under `extra_body`, and nested
+objects are not merged. Unsupported extensions can still produce provider errors.
 
 Malformed JSON, non-object values, and overrides of `model`, `messages`, `tools`,
 `tool_choice`, `stream`, `max_tokens`, `max_completion_tokens`, or
@@ -640,8 +646,8 @@ usage; complete counters do not imply that the model has a known price.
 Generation collection supports OpenAI-compatible, Anthropic and Converse
 providers. Embedding collection supports OpenAI-compatible and Voyage calls.
 Agent-backed, offline and custom providers do not produce generation receipts.
-Enabling collection forces `stream_options.include_usage` on OpenAI-compatible
-streams. The endpoint must support that option. The provider field
+OpenAI-compatible streams request `stream_options.include_usage` only when
+collection is enabled; the endpoint must support that option. The provider field
 identifies the protocol adapter, not the billing vendor behind a custom endpoint.
 Use the response model when provided, otherwise the configured request model.
 

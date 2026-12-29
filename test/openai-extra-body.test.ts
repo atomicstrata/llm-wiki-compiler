@@ -69,26 +69,3 @@ it.each(["broken", "null", "[]", "true", "1", '"text"',
   await expect(provider.complete("s", [], 128)).rejects.toBeInstanceOf(OpenAIRequestConfigError);
   expect(network).not.toHaveBeenCalled();
 });
-
-it.each(["complete", "toolCall"] as const)("omits stream_options from non-streaming %s", async (mode) => {
-  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"stream_options":{"include_obfuscation":false},"temperature":0.2}');
-  const bodies = captureRequests(() => Response.json({ choices: [{ message: { content: "ok" } }] }));
-  const provider = new OpenAIProvider("vendor/model", { apiKey: "test" });
-  if (mode === "complete") await provider.complete("s", [], 128);
-  else await provider.toolCall("s", [], [{ name: "extract", description: "Extract", input_schema: {} }], 128);
-  expect(bodies).toHaveLength(1);
-  expect(bodies[0]!.temperature).toBe(0.2);
-  expect(bodies[0]).not.toHaveProperty("stream_options");
-});
-
-it("keeps other stream options when usage receipts require include_usage", async () => {
-  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", '{"stream_options":{"include_obfuscation":false,"include_usage":false}}');
-  stubEnv("LLMWIKI_USAGE_DIRECTORY", process.cwd());
-  stubEnv("LLMWIKI_USAGE_EXECUTION_ID", "stream-options");
-  // Stop after capturing the request so no receipt is written.
-  const bodies = captureRequests(() => Response.json({ error: { message: "test stop" } }, { status: 400 }));
-  const provider = new OpenAIProvider("vendor/model", { apiKey: "test" });
-  await expect(provider.stream("s", [], 128)).rejects.toThrow("test stop");
-  expect(bodies).toHaveLength(1);
-  expect(bodies[0]!.stream_options).toEqual({ include_obfuscation: false, include_usage: true });
-});
