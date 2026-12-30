@@ -15,7 +15,8 @@ import { AnswerPending } from "../utils/answer-pending.js";
 import { captureCompileOptions } from "../utils/compile-progress.js";
 import type { CompileResult } from "../utils/types.js";
 import { CompilerOperationError } from "./compiler-model-scope.js";
-import { runCompilerOperation } from "./compiler-operation.js";
+import { checkCompilerAnswer, type CompilerAnswerProblem } from "./compiler-answer.js";
+import { runOperation } from "./compiler-operation.js";
 import type { CompilerChatCall, CompilerEmbeddingCall, CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
 import { compilerRequestId, type CompilerRequest } from "./compiler-request-id.js";
 
@@ -52,6 +53,7 @@ export type CompilerStepResult =
 /** The answers of one step: every request is looked up once, and the missing ones are kept by id. */
 class StepAnswers {
   readonly pending = new Set<string>();
+  readonly unusable = new Map<string, CompilerAnswerProblem>();
   private readonly asked = new Map<string, Promise<unknown>>();
 
   constructor(private readonly models: CompilerStepModels, private readonly modelSettings: string) {}
@@ -59,28 +61,43 @@ class StepAnswers {
   /** The answer to `request`, or {@link AnswerPending} when the host has none. Equal requests share one. */
   private answer<T>(request: CompilerRequest, lookUp: (call: CompilerCallId) => Promise<T | undefined>): Promise<T> {
     const id = compilerRequestId(request, this.modelSettings);
-    const known = this.asked.get(id) ?? this.lookedUp(id, () => lookUp({ id, attempt: request.kind === "chat" ? request.attempt : 1 }));
+    const known = this.asked.get(id) ?? this.lookedUp(id, request, () => lookUp({ id, attempt: request.kind === "chat" ? request.attempt : 1 }));
     this.asked.set(id, known);
     return known as Promise<T>;
   }
 
-  /** Look one id up, noting it when there is no answer. */
-  private async lookedUp<T>(id: string, lookUp: () => Promise<T | undefined>): Promise<T> {
-    const found = await lookUp();
+  /** Look one id up, noting it when there is no answer or one that does not fit. */
+  private async lookedUp<T>(id: string, request: CompilerRequest, lookUp: () => Promise<T | undefined>): Promise<T> {
     // A copy, because an equal request may read it after the host has used its list for another answer.
-    if (found !== undefined) return structuredClone(found);
-    this.pending.add(id);
+    const found = structuredClone(await lookUp());
+    if (found === undefined) {
+      this.pending.add(id);
+      throw new AnswerPending();
+    }
+    const reason = checkCompilerAnswer(request, found);
+    return reason ? this.refuse(id, reason) : found;
+  }
+
+  /** Note an answer to replace. The work that needs it waits, as for a missing one, so a step finds all of them. */
+  private refuse(id: string, reason: CompilerAnswerProblem): never {
+    this.unusable.set(id, reason);
     throw new AnswerPending();
   }
 
+  /** The chat request `call` stands for. */
+  private chatRequest(call: CompilerChatCall): CompilerRequest {
+    const { chat, extraction } = this.models;
+    return { kind: "chat", call, model: call.purpose === "compile.extract-concepts" ? extraction ?? chat : chat, attempt: 1 };
+  }
+
+  /** Note that the compile cannot use the answer to `call`, although it fits. */
+  readonly onUnusable = (call: CompilerChatCall): never => this.refuse(compilerRequestId(this.chatRequest(call), this.modelSettings), "unusable_concepts");
+
   /** The callbacks the ordinary operation runs with. */
   callbacks(): Pick<CompilerOperationModels, "complete" | "embed"> {
-    const { chat, extraction, embedding, complete, embed } = this.models;
+    const { embedding, complete, embed } = this.models;
     return {
-      complete: (call) => {
-        const model = call.purpose === "compile.extract-concepts" ? extraction ?? chat : chat;
-        return this.answer({ kind: "chat", call, model, attempt: 1 }, (name) => complete({ ...call, ...name }));
-      },
+      complete: (call) => this.answer(this.chatRequest(call), (name) => complete({ ...call, ...name })),
       embed: (call) => this.answer({ kind: "embedding", call, model: embedding }, (name) => embed({ ...call, ...name })),
     };
   }
@@ -97,7 +114,9 @@ async function requireStep(request: CompilerStepRequest): Promise<void> {
 /**
  * Run one step of a compile. `request.root` is a fresh copy of the project; the
  * host keeps it only after `done`. A failure rejects as in
- * {@link runCompilerOperation}, also when other answers are missing.
+ * `runCompilerOperation`, also when other answers are missing. Answers that
+ * cannot be used reject with `answer_unusable` and their ids; the host replaces
+ * them and calls again.
  */
 export async function runCompilerStep(request: CompilerStepRequest): Promise<CompilerStepResult> {
   const { modelSettings, models: given, ...options } = captureCompileOptions({ ...request, content: { ...request.content } });
@@ -106,10 +125,13 @@ export async function runCompilerStep(request: CompilerStepRequest): Promise<Com
   await requireStep(request);
   const answers = new StepAnswers(models, modelSettings);
   try {
-    const result = await runCompilerOperation({ ...options, kind: "compile", models: { ...models, ...answers.callbacks() } });
-    if (answers.pending.size === 0) return { status: "done", result };
+    const result = await runOperation({ ...options, kind: "compile", models: { ...models, ...answers.callbacks() } }, answers.onUnusable);
+    if (answers.pending.size + answers.unusable.size === 0) return { status: "done", result: result as CompileResult };
   } catch (error) {
     if (!(error instanceof AnswerPending)) throw error;
+  }
+  if (answers.unusable.size > 0) {
+    throw new CompilerOperationError("answer_unusable", { answers: [...answers.unusable].map(([id, reason]) => ({ id, reason })) });
   }
   return { status: "waiting", pending: [...answers.pending] };
 }

@@ -48,10 +48,14 @@ export function explicitConceptBudget(): number | undefined {
   return budgetScope.getStore();
 }
 
+/** Whether an extraction answer keeps the run's explicit budget. */
+export function fitsConceptBudget(concepts: readonly unknown[]): boolean {
+  return concepts.length <= (explicitConceptBudget() ?? Infinity);
+}
+
 /** Refuse an extraction answer over the run's explicit budget; with no budget the answer passes unchanged. */
 export function enforceConceptBudget<T extends readonly unknown[]>(concepts: T): T {
-  const limit = explicitConceptBudget();
-  if (limit !== undefined && concepts.length > limit) throw new Error(`Extraction exceeded the ${limit}-concept budget`);
+  if (!fitsConceptBudget(concepts)) throw new Error(`Extraction exceeded the ${explicitConceptBudget()}-concept budget`);
   return concepts;
 }
 

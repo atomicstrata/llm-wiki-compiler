@@ -18,7 +18,7 @@ import { embedTextBatch } from "../../src/utils/embeddings-batch.js";
 import { writePendingEmbeddings } from "../../src/utils/pending-embeddings.js";
 import { fullEmbeddingMarker } from "../fixtures/embedding-marker-capacity.js";
 import { fileExists } from "./host-models.js";
-import { chatAnswer, forgetExtractions, MODELS, SETTINGS, sourceAbout, vectorAnswer } from "./step-fixture.js";
+import { chatAnswer, MODELS, SETTINGS, sourceAbout, vectorAnswer } from "./step-fixture.js";
 
 /** Longer than any page may be. */
 const TOO_LONG = 12 * 1024 * 1024;
@@ -98,9 +98,7 @@ describe("a step", () => {
   });
 
   it.each([
-    { label: "a source without concepts", purpose: "compile.extract-concepts", answer: JSON.stringify({ withdrawn_slugs: [], concepts: [] }), missing: "compile.generate-page" },
     { label: "a page that may not be written", purpose: "compile.generate-page", answer: "x".repeat(TOO_LONG), missing: "compile.generate-seed-page" },
-    { label: "an empty page", purpose: "compile.generate-page", answer: "", missing: "compile.generate-seed-page" },
   ])("reports $label instead of waiting for later answers", async ({ purpose, answer, missing }) => {
     await addSeedPages();
     let bad = 0;
@@ -111,36 +109,10 @@ describe("a step", () => {
     await expect(step({ complete })).rejects.toMatchObject({ code: "compile_incomplete" });
   });
 
-  it.each([
-    { label: "a source without concepts", purpose: "compile.extract-concepts", answer: JSON.stringify({ withdrawn_slugs: [], concepts: [] }) },
-    { label: "an empty page", purpose: "compile.generate-page", answer: "" },
-  ])("reports $label instead of waiting for the others beside it", async ({ purpose, answer }) => {
-    let asked = 0;
-    const complete: CompilerStepModels["complete"] = async (call) => call.purpose !== purpose ? chatAnswer(call) : (asked += 1) === 2 ? answer : undefined;
-    await expect(step({ complete })).rejects.toMatchObject({ code: "compile_incomplete" });
-    expect(asked).toBeGreaterThan(2);
-  });
-
   it.each(["compile.generate-page", "compile.generate-seed-page"])("reports a page held for review instead of waiting for %s", async (missing) => {
     await addSeedPages();
     await writeCandidate(root, { title: "Alpha", slug: "alpha", summary: "A draft.", sources: ["alpha.md"], body: "---\ntitle: Alpha\n---\n\nText.\n", reviewMode: "imported", expectedTargetHash: "0".repeat(64) });
     const complete: CompilerStepModels["complete"] = async (call) => call.purpose === missing && !/<Alpha>/.test(call.system) ? undefined : chatAnswer(call);
-    await expect(step({ complete })).rejects.toMatchObject({ code: "compile_incomplete" });
-  });
-
-  it("reports an empty seed page instead of waiting for the next one", async () => {
-    await addSeedPages();
-    let seeds = 0;
-    const complete: CompilerStepModels["complete"] = async (call) => call.purpose !== "compile.generate-seed-page" ? chatAnswer(call) : (seeds += 1) === 1 ? "" : undefined;
-    await expect(step({ complete })).rejects.toMatchObject({ code: "compile_incomplete" });
-  });
-
-  it("reports a source without concepts instead of waiting for unchanged sources", async () => {
-    await step({});
-    await forgetExtractions(root);
-    await writeFile(path.join(root, "sources", "none.md"), "Nothing new.");
-    await writeFile(path.join(root, "sources", "delta.md"), sourceAbout("Shared", "Delta"));
-    const complete: CompilerStepModels["complete"] = async (call) => /Nothing new|<Delta>/.test(JSON.stringify([call.system, call.messages])) ? chatAnswer(call) : undefined;
     await expect(step({ complete })).rejects.toMatchObject({ code: "compile_incomplete" });
   });
 

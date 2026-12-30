@@ -9,6 +9,7 @@ import { assertEveryVectorValid } from "../utils/embeddings-validate.js";
 import type { EmbeddingStoreV3 } from "../utils/embeddings-store.js";
 import { MAX_BINARY_STORE_BYTES } from "../utils/embeddings-binary.js";
 import type { EmbeddingInputType, LLMProvider } from "../utils/provider.js";
+import type { CompilerUnusableAnswer } from "./compiler-answer.js";
 import type {
   CompilerChatCall, CompilerEmbeddingCall, CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest,
 } from "./compiler-operation-types.js";
@@ -17,8 +18,12 @@ const storage = new AsyncLocalStorage<CompilerModelScope>();
 
 /** Raised when a supported scope cannot admit or finish an operation. */
 export class CompilerOperationError extends Error {
-  constructor(readonly code: string) {
+  /** With `answer_unusable`: the answers the host has to replace. */
+  readonly answers?: readonly CompilerUnusableAnswer[];
+
+  constructor(readonly code: string, details: { readonly answers?: readonly CompilerUnusableAnswer[] } = {}) {
     super(code);
+    if (details.answers) this.answers = details.answers;
     this.name = "CompilerOperationError";
   }
 }
@@ -39,7 +44,8 @@ export class CompilerModelScope {
   private snapshot: EmbeddingStoreV3 | undefined;
   private question: { text: string; vector: Promise<number[][]> } | undefined;
 
-  constructor(request: CompilerOperationRequest) {
+  /** @param onUnusable - Told of an answer its caller cannot use; it ends the wait for it by throwing. */
+  constructor(request: CompilerOperationRequest, private readonly onUnusable?: (call: CompilerChatCall) => never) {
     this.kind = request.kind;
     this.signal = request.signal;
     this.content = Object.freeze({ ...request.content });
@@ -111,13 +117,14 @@ export class CompilerModelScope {
   /** Dispatch a tagged completion exactly once, without provider retries. */
   // Accessed through compilerModelScope() by the shared chat utility.
   // fallow-ignore-next-line unused-class-member
-  async complete(request: CompilerChatCall): Promise<string> {
+  async complete(request: CompilerChatCall, isUsable?: (output: string) => boolean): Promise<string> {
     this.check();
     if (!request.purpose.startsWith(this.kind + ".")) this.refuse(new CompilerOperationError("unsupported_purpose"));
     try {
       const output = await this.models.complete(request);
       this.check();
       if (typeof output !== "string") this.refuse(new CompilerOperationError("model_output_invalid"));
+      if (this.onUnusable && isUsable && !isUsable(output)) this.onUnusable(request);
       return output;
     } catch (error) {
       return this.failed(error);

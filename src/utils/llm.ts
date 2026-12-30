@@ -70,6 +70,8 @@ interface CallClaudeOptions {
   maxTokens?: number;
   stream?: boolean;
   onToken?: (text: string) => void;
+  /** Whether the caller can use an answer. Only a compile in steps asks, to name the answer; every caller checks it again. */
+  isUsable?: (output: string) => boolean;
 }
 
 /**
@@ -84,7 +86,7 @@ export async function callClaude(options: CallClaudeOptions): Promise<string> {
     const { purpose, system, messages, tools = [], stream } = options;
     if (purpose === undefined) return scope.refuse(new CompilerOperationError("unsupported_purpose"));
     if (stream || tools.length > 1) return scope.refuse(new CompilerOperationError("unsupported_call_kind"));
-    return scope.complete({ purpose, system, messages, ...(tools.length === 1 && { tool: tools[0] }) });
+    return scope.complete({ purpose, system, messages, ...(tools.length === 1 && { tool: tools[0] }) }, options.isUsable);
   }
   return callAmbientProvider(options);
 }
