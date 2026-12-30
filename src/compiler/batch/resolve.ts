@@ -19,9 +19,10 @@
  * OUTBOUND links for every title; a page that is not new gets INBOUND links
  * for the new pages' titles. Both start from the page's ORIGINAL text, and an
  * inbound rewrite supersedes the outbound one, exactly as the incumbent's
- * write map does. Titles are applied through the incumbent `addWikilinks` in
- * chunks, in order: the same fold as one call with all of them (each title is
- * applied to the text the previous ones produced, protections recomputed).
+ * write map does. Titles are applied through the incumbent `addWikilinks`,
+ * which puts longer titles first, so it needs all of a page's titles in one
+ * call. The index is streamed and only the titles the body mentions are kept:
+ * a title the body does not mention adds no link, so the result is the same.
  *
  * TWO PHASES (`./planned-writes.ts`): every rewrite is planned from the
  * ORIGINAL pages before any is written, then the planned bytes are applied,
@@ -30,16 +31,13 @@
 
 import { parseFrontmatter } from "../../utils/markdown.js";
 import { CONCEPTS_DIR } from "../../utils/constants.js";
-import { addWikilinks, linkableTitleOf, type LinkableTitle } from "../resolver.js";
+import { addWikilinks, linkableTitleOf, mentionsTitle, type LinkableTitle } from "../resolver.js";
 import { keySeq, seqKey } from "./contracts.js";
 import type { GeneratedPageV1 } from "./generate.js";
 import { scanPages } from "./page-scan.js";
 import { applyPlannedRewrites, planRewrite } from "./planned-writes.js";
 import { pageContentBounded } from "./pages.js";
 import type { BatchRun } from "./run-store.js";
-
-/** Titles applied per `addWikilinks` call. */
-const TITLE_CHUNK = 512;
 
 /** Whether this run changed `slug`'s page, and whether it is new. */
 async function pageRole(run: BatchRun, slug: string): Promise<{ changed: boolean; isNew: boolean }> {
@@ -88,16 +86,14 @@ async function ensureNewTitles(run: BatchRun): Promise<void> {
   await run.checkpoint({ cursor: { ...run.meta.cursor, newTitles: true } });
 }
 
-/** `body` with every indexed title (or only the new pages' titles, from their projection) applied in order, in chunks. */
+/** `body` with every indexed title it mentions (or only the new pages' titles, from their projection) linked. */
 async function foldTitles(run: BatchRun, body: string, selfTitle: string, onlyNew: boolean): Promise<string> {
-  let result = body;
-  let chunk: LinkableTitle[] = [];
+  const mentioned: LinkableTitle[] = [];
   for await (const row of run.scan(onlyNew ? "tn:" : "tt:")) {
     const title = row.v as LinkableTitle;
-    chunk.push(title);
-    if (chunk.length >= TITLE_CHUNK) { result = addWikilinks(result, chunk, selfTitle); chunk = []; }
+    if (mentionsTitle(body, title.title)) mentioned.push(title);
   }
-  return chunk.length > 0 ? addWikilinks(result, chunk, selfTitle) : result;
+  return mentioned.length > 0 ? addWikilinks(body, mentioned, selfTitle) : body;
 }
 
 /** The linked body: inbound links (from the original text) win; otherwise a changed page's outbound links. */

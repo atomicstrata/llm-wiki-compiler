@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `llmwiki ingest-session` keeps only the text of ChatGPT messages that contain an image or voice recording. Before, each such part was saved as "[object Object]", which could also become the title. Thanks to gvdnikhil ([#419](https://github.com/atomicstrata/llm-wiki-compiler/pull/419)).
+- Interlinks now use the longest title that matches. Before, a page that mentioned "Working Memory" could get `Working [[memory|Memory]]` when both pages exist. A shorter title inside a page's own title is no longer linked either.
 
 ## [1.8.0] - 2026-12-29
 

@@ -122,6 +122,21 @@ function findTitleMatches(text: string, title: string): { start: number; end: nu
   return matches;
 }
 
+/** Whether `text` mentions `title` anywhere, linkable or not. */
+export function mentionsTitle(text: string, title: string): boolean {
+  return findTitleMatches(text, title).length > 0;
+}
+
+/**
+ * Lookup for whether a mention of `title` in `text` is part of the page's own
+ * longer title. A page never links to itself, so no link protects that text.
+ */
+function ownTitleLookup(text: string, selfTitle: string, title: string): (start: number) => boolean {
+  if (!selfTitle.toLowerCase().includes(title.toLowerCase())) return () => false;
+  const own = findTitleMatches(text, selfTitle).filter((m) => isWordBoundary(text, m.start, m.end));
+  return (start) => own.some((m) => m.start <= start && start + title.length <= m.end);
+}
+
 /** Determine whether a match position is eligible for wikilink insertion. */
 function isLinkablePosition(
   text: string,
@@ -157,15 +172,21 @@ function cachedLiteralRegions(): (text: string) => (offset: number) => boolean {
  * Skips literal Markdown (fenced, indented and inline code, HTML blocks),
  * already-linked text, citations, non-word-boundary matches, and any place
  * the renderer would not read a link: Markdown link URLs and text, autolinks,
- * image alt text and reference definitions. Applying `titles` in chunks, in
- * order, is the same fold, so the batch compile streams them.
+ * image alt text and reference definitions.
+ *
+ * Longer titles are applied first, so "Working Memory" is linked as a whole and
+ * not as "Working [[memory|Memory]]"; titles of equal length keep their order.
+ * A page's own title is not linked, and neither is a shorter title inside it.
+ * All titles a body mentions must therefore be passed in one call.
  */
 export function addWikilinks(body: string, titles: LinkableTitle[], selfTitle: string): string {
   let result = body;
   const literalRegions = cachedLiteralRegions();
   const selfLower = selfTitle.toLowerCase();
 
-  for (const page of titles) {
+  const longestFirst = [...titles].sort((a, b) => b.title.length - a.title.length);
+
+  for (const page of longestFirst) {
     if (page.title.toLowerCase() === selfLower) continue;
 
     const matches = findTitleMatches(result, page.title);
@@ -174,11 +195,12 @@ export function addWikilinks(body: string, titles: LinkableTitle[], selfTitle: s
     // Matches are rewritten last-first, so each insertion only shifts text after
     // the positions still to check; regions found once per title stay valid.
     const isLiteral = literalRegions(result);
+    const isOwnTitle = ownTitleLookup(result, selfTitle, page.title);
 
     // Process matches in reverse to preserve positions
     const link = `[[${page.slug}|${page.title}]]`;
     for (const m of matches.reverse()) {
-      if (!isLinkablePosition(result, m.start, m.end, isLiteral)) continue;
+      if (isOwnTitle(m.start) || !isLinkablePosition(result, m.start, m.end, isLiteral)) continue;
       // The cheap checks above cannot see Markdown links, autolinks, image alt
       // text or reference definitions; the renderer can.
       if (!insertsOnlyALink(result, m, link, page.title)) continue;
