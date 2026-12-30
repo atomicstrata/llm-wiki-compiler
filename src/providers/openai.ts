@@ -259,9 +259,13 @@ export class OpenAIProvider implements LLMProvider {
     system: string,
     messages: LLMMessage[],
     maxTokens: number,
+    streaming = false,
   ): OpenAI.ChatCompletionCreateParamsNonStreaming {
+    const extensions = this.endpointExtensions();
+    // The same environment setting applies to every call, but stream_options requires stream: true.
+    if (!streaming) delete extensions.stream_options;
     return {
-      ...this.endpointExtensions(),
+      ...extensions,
       model: this.model,
       ...tokenLimitParams(this.model, maxTokens),
       ...reasoningParams(this.model),
@@ -285,12 +289,14 @@ export class OpenAIProvider implements LLMProvider {
     maxTokens: number,
     onToken: (text: string) => void = () => {},
   ): Promise<string> {
+    const base = this.requestBase(system, messages, maxTokens, true);
+    const collectUsage = usageEnabled();
     const request = this.client.chat.completions.create({
-      ...this.requestBase(system, messages, maxTokens),
+      ...base,
       stream: true,
-      ...(usageEnabled() ? { stream_options: { include_usage: true } } : {}),
+      ...(collectUsage ? { stream_options: { ...base.stream_options, include_usage: true } } : {}),
     });
-    const { data: stream, request_id: requestId } = usageEnabled()
+    const { data: stream, request_id: requestId } = collectUsage
       ? await request.withResponse()
       : { data: await request, request_id: undefined };
 
