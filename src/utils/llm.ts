@@ -13,6 +13,7 @@ import type { LLMMessage, LLMTool } from "./provider.js";
 import { note } from "./output.js";
 import { assertRequestFits } from "./prompt-limit.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
+import type { CompilerAnswerProblem } from "../sdk/compiler-answer.js";
 import type { CompilerChatPurpose } from "../sdk/compiler-operation-types.js";
 
 const DEFAULT_COMPLETION_TOKENS = 4096;
@@ -70,8 +71,10 @@ interface CallClaudeOptions {
   maxTokens?: number;
   stream?: boolean;
   onToken?: (text: string) => void;
-  /** Whether the caller can use an answer. Only a compile in steps asks, to name the answer; every caller checks it again. */
-  isUsable?: (output: string) => boolean;
+  /** Which try this is, when the caller asks again after an answer it cannot use. */
+  attempt?: number;
+  /** Gets the id of the answer in a compile in steps, for {@link rejectAnswers}; stays empty in any other. */
+  answerIds?: string[];
 }
 
 /**
@@ -83,12 +86,21 @@ export async function callClaude(options: CallClaudeOptions): Promise<string> {
   assertRequestFits(options, options.purpose ?? "chat");
   const scope = compilerModelScope();
   if (scope) {
-    const { purpose, system, messages, tools = [], stream } = options;
+    const { purpose, tools = [], stream } = options;
     if (purpose === undefined) return scope.refuse(new CompilerOperationError("unsupported_purpose"));
     if (stream || tools.length > 1) return scope.refuse(new CompilerOperationError("unsupported_call_kind"));
-    return scope.complete({ purpose, system, messages, ...(tools.length === 1 && { tool: tools[0] }) }, options.isUsable);
+    return scope.complete({ purpose, system: options.system, messages: options.messages, ...(tools.length === 1 && { tool: tools[0] }) }, options);
   }
   return callAmbientProvider(options);
+}
+
+/**
+ * Say that the answers with these `ids` cannot be used, and why. A compile in steps then
+ * names them to its host and goes on with other work, so this throws; for any
+ * other compile it does nothing, and the caller treats the answer as failed.
+ */
+export function rejectAnswers(ids: readonly string[], reason: CompilerAnswerProblem): void {
+  compilerModelScope()?.rejectAnswers(ids, reason);
 }
 
 /** Only concept extraction may use the separately configured destination. */

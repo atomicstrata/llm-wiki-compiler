@@ -9,7 +9,7 @@ import { assertEveryVectorValid } from "../utils/embeddings-validate.js";
 import type { EmbeddingStoreV3 } from "../utils/embeddings-store.js";
 import { MAX_BINARY_STORE_BYTES } from "../utils/embeddings-binary.js";
 import type { EmbeddingInputType, LLMProvider } from "../utils/provider.js";
-import type { CompilerUnusableAnswer } from "./compiler-answer.js";
+import type { CompilerAnswerProblem, CompilerUnusableAnswer } from "./compiler-answer.js";
 import type {
   CompilerChatCall, CompilerEmbeddingCall, CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest,
 } from "./compiler-operation-types.js";
@@ -33,6 +33,21 @@ export function compilerModelScope(): CompilerModelScope | undefined {
   return storage.getStore();
 }
 
+/** What a compile in steps needs to know next to a chat request. */
+export interface CompilerAnswerUse {
+  /** Set by a caller that itself decides whether it can use the answer, and may ask again. */
+  readonly attempt?: number;
+  /** Gets the id of the answer. */
+  readonly answerIds?: string[];
+}
+
+/** The saved answers of a compile in steps. Both functions throw where the compile has to wait for a new answer. */
+export interface CompilerStepAnswers {
+  /** The answer to `call`. With an `attempt`, one in the wrong form is empty text, so that the caller asks again. */
+  readonly complete: (call: CompilerChatCall, use: CompilerAnswerUse) => Promise<string>;
+  readonly reject: (ids: readonly string[], reason: CompilerAnswerProblem) => never;
+}
+
 /** One scope's immutable callback bindings and first failure. */
 export class CompilerModelScope {
   readonly models: CompilerOperationModels;
@@ -44,8 +59,8 @@ export class CompilerModelScope {
   private snapshot: EmbeddingStoreV3 | undefined;
   private question: { text: string; vector: Promise<number[][]> } | undefined;
 
-  /** @param onUnusable - Told of an answer its caller cannot use; it ends the wait for it by throwing. */
-  constructor(request: CompilerOperationRequest, private readonly onUnusable?: (call: CompilerChatCall) => never) {
+  /** @param steps - Set for a compile in steps, which looks answers up instead of asking for them. */
+  constructor(request: CompilerOperationRequest, private readonly steps?: CompilerStepAnswers) {
     this.kind = request.kind;
     this.signal = request.signal;
     this.content = Object.freeze({ ...request.content });
@@ -117,18 +132,24 @@ export class CompilerModelScope {
   /** Dispatch a tagged completion exactly once, without provider retries. */
   // Accessed through compilerModelScope() by the shared chat utility.
   // fallow-ignore-next-line unused-class-member
-  async complete(request: CompilerChatCall, isUsable?: (output: string) => boolean): Promise<string> {
+  async complete(request: CompilerChatCall, use: CompilerAnswerUse = {}): Promise<string> {
     this.check();
     if (!request.purpose.startsWith(this.kind + ".")) this.refuse(new CompilerOperationError("unsupported_purpose"));
     try {
-      const output = await this.models.complete(request);
+      const output = await (this.steps ? this.steps.complete(request, use) : this.models.complete(request));
       this.check();
       if (typeof output !== "string") this.refuse(new CompilerOperationError("model_output_invalid"));
-      if (this.onUnusable && isUsable && !isUsable(output)) this.onUnusable(request);
       return output;
     } catch (error) {
       return this.failed(error);
     }
+  }
+
+  /** Name answers the compile cannot use to the host of a compile in steps; nothing for any other. */
+  // Accessed through compilerModelScope() by the shared chat utility.
+  // fallow-ignore-next-line unused-class-member
+  rejectAnswers(ids: readonly string[], reason: CompilerAnswerProblem): void {
+    this.steps?.reject(ids, reason);
   }
 
   /** Retrieve a batch with exact width and cardinality checks. */

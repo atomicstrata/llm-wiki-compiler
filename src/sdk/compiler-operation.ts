@@ -12,9 +12,9 @@ import { assertScaleReady } from "../scale/gate.js";
 import { withQuiet } from "../utils/output.js";
 import { hasProviderOverride } from "../utils/provider.js";
 import type { CompileResult, QueryResult } from "../utils/types.js";
-import { compilerModelScope, CompilerModelScope, CompilerOperationError } from "./compiler-model-scope.js";
+import { compilerModelScope, CompilerModelScope, CompilerOperationError, type CompilerStepAnswers } from "./compiler-model-scope.js";
 import { compilerStoreIsComplete, readCompilerQueryStore, settleBinaryStore } from "./compiler-operation-store.js";
-import type { CompilerChatCall, CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
+import type { CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
 
 type CompileRequest = Extract<CompilerOperationRequest, { kind: "compile" }>;
 type QueryRequest = Extract<CompilerOperationRequest, { kind: "query" }>;
@@ -111,12 +111,12 @@ export async function runCompilerOperation(request: CompilerOperationRequest): P
   return runOperation(request);
 }
 
-/** THE ONE BODY of {@link runCompilerOperation}; a compile in steps also wants to know of answers it cannot use. */
-export async function runOperation(request: CompilerOperationRequest, onUnusable?: (call: CompilerChatCall) => never): Promise<CompileResult | QueryResult> {
+/** THE ONE BODY of {@link runCompilerOperation}; a compile in steps brings its saved answers. */
+export async function runOperation(request: CompilerOperationRequest, steps?: CompilerStepAnswers): Promise<CompileResult | QueryResult> {
   if (compilerModelScope() || hasProviderOverride()) throw new CompilerOperationError("operation_active");
   const captured = captureOperation(request);
   const root = path.resolve(captured.root);
-  const scope = new CompilerModelScope(captured, onUnusable);
+  const scope = new CompilerModelScope(captured, steps);
   validateModels(scope.models);
   return scope.run(() => withQuiet(async () => {
     if (await indexedActive(root)) throw new CompilerOperationError("unsupported_option");

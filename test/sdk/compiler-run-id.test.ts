@@ -48,7 +48,7 @@ describe("the run id", () => {
 
   it("changes with every option that shapes a request or the result", async () => {
     const changes: Change[] = [
-      {}, { compiledAt: "2026-02-01T00:00:00.000Z" }, { modelSettings: "tokens=8192" }, { systemPolicy: "Be brief." }, { maxPromptBytes: 500_000 }, { rebuildSources: ["alpha.md"] },
+      {}, { compiledAt: "2026-02-01T00:00:00.000Z" }, { modelSettings: "tokens=8192" }, { systemPolicy: "Be brief." }, { maxPromptBytes: 500_000 }, { sectionBytes: 5_000 }, { rebuildSources: ["alpha.md"] },
       { binaryEmbeddings: true }, { binaryEmbeddings: true, maxEmbeddingBytes: 9_000_000 }, { content: { outputLanguage: "German" } }, { content: { promptBudgetChars: 90_000 } }, { content: { sourcesSection: false } },
       { models: { chat: { provider: "host", model: "other" } } }, { models: { extraction: { provider: "host", model: "other" } } }, { models: { embeddingBatchSize: 5 } },
       { models: { embedding: { ...MODELS.embedding, dimensions: 3 } } }, { models: { embedding: { ...MODELS.embedding, fingerprint: "b".repeat(64) } } },
