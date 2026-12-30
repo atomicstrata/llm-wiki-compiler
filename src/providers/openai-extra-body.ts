@@ -25,5 +25,11 @@ export function extraBodyParams(): Record<string, unknown> {
   if (Object.keys(parsed).some((key) => OWNED_FIELDS.has(key))) {
     throw new OpenAIRequestConfigError(`${EXTRA_BODY_ENV} cannot override compiler-owned fields: ${[...OWNED_FIELDS].join(", ")}.`);
   }
-  return parsed as Record<string, unknown>;
+  const extensions = parsed as Record<string, unknown>;
+  // Spread into the request's own options when receipts are on, which would hide a wrong type or turn text into numbered fields.
+  const options = extensions.stream_options ?? {};
+  if (typeof options !== "object" || Array.isArray(options)) {
+    throw new OpenAIRequestConfigError(`stream_options in ${EXTRA_BODY_ENV} must be a JSON object or null.`);
+  }
+  return extensions;
 }
