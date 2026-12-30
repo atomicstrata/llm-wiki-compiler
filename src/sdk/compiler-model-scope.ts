@@ -6,6 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { assertEveryVectorValid } from "../utils/embeddings-validate.js";
 import type { EmbeddingStoreV3 } from "../utils/embeddings-store.js";
+import { MAX_BINARY_STORE_BYTES } from "../utils/embeddings-binary.js";
 import type { EmbeddingInputType, LLMProvider } from "../utils/provider.js";
 import type {
   CompilerChatCall, CompilerEmbeddingCall, CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest,
@@ -30,6 +31,8 @@ export function compilerModelScope(): CompilerModelScope | undefined {
 export class CompilerModelScope {
   readonly models: CompilerOperationModels;
   readonly content: Readonly<CompilerOperationContent>;
+  /** The most bytes the binary vector file may have, when the host selected that form; otherwise `undefined`. */
+  readonly binaryEmbeddingBytes: number | undefined;
   private closed = false;
   private failure: { readonly error: unknown } | undefined;
   private snapshot: EmbeddingStoreV3 | undefined;
@@ -39,6 +42,9 @@ export class CompilerModelScope {
     this.kind = request.kind;
     this.signal = request.signal;
     this.content = Object.freeze({ ...request.content });
+    this.binaryEmbeddingBytes = request.kind === "compile" && request.binaryEmbeddings
+      ? Math.min(request.maxEmbeddingBytes ?? MAX_BINARY_STORE_BYTES, MAX_BINARY_STORE_BYTES)
+      : undefined;
     const { models } = request;
     this.models = Object.freeze({
       chat: Object.freeze({ ...models.chat }),
