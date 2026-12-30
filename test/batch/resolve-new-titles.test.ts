@@ -6,7 +6,7 @@
  * which the listing puts after the title it contains), while an existing
  * page hand-edited to mention them (once inside a code span, once beside an
  * already-linked title) is folded INBOUND, and a regenerated but not-new page
- * is both inbound and outbound:
+ * is folded OUTBOUND:
  * - the batch compile leaves exactly the incumbent's pages, index and state;
  * - the resolve phase looks page roles up a bounded number of times (per
  *   title, not per page times title);
