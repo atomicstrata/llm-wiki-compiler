@@ -24,4 +24,8 @@ export const SDK_FEATURES = Object.freeze({
   rebuildSources: true,
   /** `sectionBytes` on `compile`, on a `runCompilerOperation` compile and on `compileDryRun`. */
   sectionBytes: true,
+  /** `binaryEmbeddings` on a `runCompilerOperation` compile. */
+  binaryEmbeddings: true,
+  /** `maxEmbeddingBytes` on a `runCompilerOperation` compile. */
+  maxEmbeddingBytes: true,
 } as const);

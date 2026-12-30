@@ -412,6 +412,9 @@ corpus fits. The index is still loaded into memory for retrieval.
 
 Once `embeddings.bin` exists, readers and writers use it without the flag.
 Any older JSON file is left untouched as a historical backup, not a fallback.
+A program that calls `runCompilerOperation` chooses the form with an
+[option](/guides/sdk#size-of-the-vector-file) instead of this variable; that option
+removes the older JSON file.
 An unreadable or corrupt binary index produces `embedding-store-unavailable`
 and degraded retrieval rather than silently reading that older snapshot.
 The context command uses its existing `embedding-store-missing` warning code

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Compile
+
+- Add `binaryEmbeddings` and `maxEmbeddingBytes` to `runCompilerOperation` compiles. The first saves the vectors in the smaller binary file, `embeddings.bin`, and leaves no `embeddings.json` next to it; a project that has only the JSON file is converted without a model call. The second is the most bytes that file may have: a compile whose vectors would not fit is refused with the code `embedding_limit_exceeded` before any text is embedded. Without the options nothing changes, and `LLMWIKI_BINARY_EMBEDDINGS` still does not affect these compiles. `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` tell whether a version supports them.
+
 ### Fixed
 
 - `llmwiki ingest-session` keeps only the text of ChatGPT messages that contain an image or voice recording. Before, each such part was saved as "[object Object]", which could also become the title. Thanks to gvdnikhil ([#419](https://github.com/atomicstrata/llm-wiki-compiler/pull/419)).

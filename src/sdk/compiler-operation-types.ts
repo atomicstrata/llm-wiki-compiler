@@ -60,6 +60,14 @@ export interface CompilerOperationContent {
   readonly sourcesSection?: boolean;
 }
 
+/** How a compile saves the vectors. Without these options the form is the one the project already has. */
+export interface CompilerEmbeddingStorage {
+  /** Save the vectors in the binary file, `embeddings.bin`, and leave no `embeddings.json` next to it. */
+  readonly binaryEmbeddings?: boolean;
+  /** The most bytes the binary file may have; needs `binaryEmbeddings`. A larger one is refused before any text is embedded. */
+  readonly maxEmbeddingBytes?: number;
+}
+
 /** Inputs captured for a single operation over a host-owned working copy. */
 export type CompilerOperationRequest = Readonly<{
   root: string;
@@ -67,7 +75,7 @@ export type CompilerOperationRequest = Readonly<{
   content?: CompilerOperationContent;
   signal?: AbortSignal;
 }> & (
-  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string; maxPromptBytes?: number; sectionBytes?: number; rebuildSources?: readonly string[]; onProgress?: OnCompileProgress }>
+  | Readonly<{ kind: "compile"; concurrency?: number; systemPolicy?: string; compiledAt?: string; maxPromptBytes?: number; sectionBytes?: number; rebuildSources?: readonly string[]; onProgress?: OnCompileProgress } & CompilerEmbeddingStorage>
   | Readonly<{
       kind: "query";
       question: string;

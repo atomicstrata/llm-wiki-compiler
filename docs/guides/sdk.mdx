@@ -21,7 +21,7 @@ requires SHA-256 hashes for `wiki/index.md` and the authoritative embedding
 file. It verifies the hashes before model calls and makes no project writes.
 Review and the segmented `local-indexed` layout are outside this operation
 surface. The host owns authorization, callback cancellation and any deadlines.
-A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes`, `sectionBytes` and `rebuildSources`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress), [Limiting request size](#limiting-request-size) and [Long sources](#long-sources).
+A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes`, `sectionBytes`, `rebuildSources`, `binaryEmbeddings` and `maxEmbeddingBytes`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress), [Limiting request size](#limiting-request-size), [Long sources](#long-sources) and [Size of the vector file](#size-of-the-vector-file).
 
 Use the SDK when you are embedding llmwiki in your own tooling: a build script, a CI harness, a REST API, a test suite, or any context where you want structured results and clean composability. Use the CLI when you are working interactively from the terminal. Use the MCP server when you want AI agents to drive the pipeline - see [MCP Integration](/guides/mcp-agent-integration).
 
@@ -389,6 +389,23 @@ How sources are split, how many requests that takes and what a page is written f
 - `compileDryRun` takes the option too, and its plan then counts the requests that read the scheduled sources, in `sections`. See [`compile --dry-run`](/cli/compile#planning-with---dry-run).
 - A [batch compile](#batch-compile) does not take the option.
 - `SDK_FEATURES.sectionBytes` is `true` in versions that support it. Versions without it ignore the option and read the source whole.
+
+#### Size of the vector file
+
+A `runCompilerOperation` compile saves the vectors in `.llmwiki/embeddings.json`, whatever `LLMWIKI_BINARY_EMBEDDINGS` says. A host that has to keep that file small can ask for the binary form, which holds each number in 4 bytes:
+
+```ts
+await runCompilerOperation({ kind: "compile", root, models, binaryEmbeddings: true, maxEmbeddingBytes: 50_000_000 });
+```
+
+- With `binaryEmbeddings: true`, a successful compile leaves the vectors in `.llmwiki/embeddings.bin` only. A project that has only `embeddings.json` is converted, also when nothing else changed, and conversion makes no model call. The JSON file is removed last, so an interrupted compile can leave both; the binary one is then the one that counts.
+- A project that already has `embeddings.bin` stays binary, with or without the option. Nothing converts it back. A JSON store that grows past 64 MiB becomes binary by itself, as it does without a host.
+- The vectors are rounded to 32-bit numbers. Similarity scores can differ in the last digits, so two pages with almost the same score can change places.
+- A query's `storeSha256` is the hash of the file that counts: `embeddings.bin` after the switch.
+- `maxEmbeddingBytes` is the most bytes `embeddings.bin` may have, and needs `binaryEmbeddings: true`. A compile that would go over it rejects with a `CompilerOperationError` whose `code` is `embedding_limit_exceeded`. The size is known before any text is embedded, but only after the pages are written, so the requests that read sources and wrote pages have been made by then.
+- The [limits of the binary form](/configuration/environment-variables#embedding-storage) apply with or without `maxEmbeddingBytes`. With `binaryEmbeddings: true`, going over one of them gives the same code.
+- `binaryEmbeddings` other than a boolean, and `maxEmbeddingBytes` other than a whole number above zero or without `binaryEmbeddings: true`, are refused with `operation_invalid` before any model call.
+- `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` are `true` in versions that support these options. Versions without them ignore the options and write JSON.
 
 #### Batch compile
 

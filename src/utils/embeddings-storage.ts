@@ -9,7 +9,8 @@
  * {@link persistEmbeddingStoreFrom}, over the physical mechanisms it runs
  * ({@link StoredEmbeddingWrites}); `persistEmbeddingStore` hands it the local
  * disk's. The binary opt-in is still read from the AMBIENT environment
- * (`LLMWIKI_BINARY_EMBEDDINGS`), and the migration notice still goes to the
+ * (`LLMWIKI_BINARY_EMBEDDINGS`), except under a host operation, whose own
+ * option decides; the migration notice still goes to the
  * process output: neither is storage. A project whose persisted expected-scale
  * architecture is `local-large` also selects binary, through the optional
  * `binarySelected` fact (see `src/scale/selection.ts`).
@@ -141,10 +142,18 @@ export async function readStoredEmbeddingsFrom(reads: StoredEmbeddingReads, { di
     : readSelected(reads, dir, binaryName, true, digest);
 }
 
-/** Match the existing boolean-environment convention used for embeddings flags. */
+/** The host's own choice under a host operation, which never follows the environment; otherwise the environment's flag. */
 function binaryRequested(): boolean {
-  if (compilerModelScope()) return false;
+  const host = compilerModelScope();
+  if (host) return host.binaryEmbeddingBytes !== undefined;
   return ["1", "true", "yes", "on"].includes(process.env.LLMWIKI_BINARY_EMBEDDINGS?.trim().toLowerCase() ?? "");
+}
+
+/** Whether the host asked for the binary form and the store is not in it yet, so a compile with nothing to embed must still save it. */
+export async function hostConversionDue(writes: StoredEmbeddingWrites): Promise<boolean> {
+  if (compilerModelScope()?.binaryEmbeddingBytes === undefined) return false;
+  const dir = await writes.resolvePrivateDir();
+  return dir !== null && (await writes.leafKind(dir, path.basename(EMBEDDINGS_BINARY_FILE))) === "absent";
 }
 
 /** Convert a binary format limit into the public persistence error contract. */

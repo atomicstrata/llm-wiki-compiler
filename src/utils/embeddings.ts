@@ -40,7 +40,8 @@ import {
   storeMatchesActiveEmbedding,
   type EmbeddingStoreV3,
 } from "./embeddings-store.js";
-import { diskStoredEmbeddingWrites, type StoredEmbeddingWrites } from "./embeddings-storage.js";
+import { diskStoredEmbeddingWrites, hostConversionDue, type StoredEmbeddingWrites } from "./embeddings-storage.js";
+import { requireHostRoom } from "./embeddings-host-limit.js";
 import { resolveEmbedBatchSize } from "./embeddings-batch.js";
 import { getActiveEmbeddingProviderName } from "./embedding-provider.js";
 import { releaseLock } from "./lock.js";
@@ -204,7 +205,11 @@ export async function updateEmbeddingsLockedCoreFrom(
   // upgrade (version-driven migration, S1), OR a prune that shrank the store
   // (a deleted page dropped by migration). A clean project (no store on disk)
   // with nothing eligible stays clean — never materialize an empty store.
-  if (!shouldPersist(parsedOld, migrated, reembed, onDiskVersion)) return { embedded: [], eligible, pruned };
+  // A host that asked for the binary form gets it even when there is no other work.
+  const persist = shouldPersist(parsedOld, migrated, reembed, onDiskVersion)
+    || (onDiskVersion > 0 && await hostConversionDue(sources.writes));
+  if (persist || onDiskVersion > 0) requireHostRoom(migrated, collected, reembed);
+  if (!persist) return { embedded: [], eligible, pruned };
 
   await embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder);
   // The re-embed INTENT set (what we attempted). It may over-include an id the

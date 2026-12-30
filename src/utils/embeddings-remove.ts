@@ -48,7 +48,7 @@ export async function openPageVectorRemoval(root: string): Promise<RemovePageVec
 }
 
 /** Once vectors are saved as `embeddings.bin`, an `embeddings.json` from before is never read or updated, so it would keep the pages. */
-async function dropSupersededJson(root: string): Promise<void> {
+export async function dropSupersededJson(root: string): Promise<void> {
   const reads = diskStoredEmbeddingReads(root);
   const dir = await reads.resolvePrivateDir();
   if (dir === null || (await reads.leafKind(dir, path.basename(EMBEDDINGS_BINARY_FILE))) === "absent") return;
