@@ -16,7 +16,8 @@ import type { PageId } from "./page-id.js";
 /**
  * Refuse the running host operation with `embedding_limit_exceeded` when the
  * binary file would be larger than its limit. Does nothing outside a host
- * operation, or when the host did not ask for the binary form.
+ * operation, or when the host did not ask for the binary form. A store that is
+ * not written again is measured by the operation itself, from the file.
  *
  * @param migrated - The records that are kept.
  * @param collected - Every eligible live page.
@@ -26,6 +27,8 @@ export function requireHostRoom(migrated: EmbeddingStoreV3, collected: Collected
   const host = compilerModelScope();
   if (host?.binaryEmbeddingBytes === undefined) return;
   const { dimensions, fingerprint } = host.models.embedding;
-  const planned = { ...planReembed(migrated, collected, reembed), dimensions, fingerprint };
+  const plan = planReembed(migrated, collected, reembed);
+  // A store without records keeps the number of dimensions it has; the first vectors set it.
+  const planned = { ...plan, fingerprint, dimensions: plan.entries.length > 0 ? dimensions : plan.dimensions };
   if (binaryStoreBytes(planned) > host.binaryEmbeddingBytes) host.refuse(new CompilerOperationError("embedding_limit_exceeded"));
 }

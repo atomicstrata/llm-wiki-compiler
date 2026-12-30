@@ -9,12 +9,14 @@
  * whichever model is configured now.
  */
 
+import { constants } from "node:fs";
 import path from "node:path";
-import { unlinkConfinedLeafDurable } from "./confined-delete.js";
+import { fsyncConfinedDirectory, unlinkConfinedLeafDurable } from "./confined-delete.js";
 import { EMBEDDINGS_BINARY_FILE, EMBEDDINGS_FILE, PENDING_EMBEDDINGS_FILE, QUARANTINED_EMBEDDINGS_FILE } from "./constants.js";
 import { STORE_VERSION, writeEmbeddingStore, type EmbeddingStoreV3 } from "./embeddings-store.js";
 import { diskStoredEmbeddingReads, readStoredEmbeddings } from "./embeddings-storage.js";
 import { assertEmbeddingStoreValid } from "./embeddings-validate.js";
+import { openFileNoFollow } from "./no-follow-open.js";
 import type { PageId } from "./page-id.js";
 import { loadPendingEmbeddings, writePendingEmbeddings } from "./pending-embeddings.js";
 
@@ -47,12 +49,26 @@ export async function openPageVectorRemoval(root: string): Promise<RemovePageVec
   };
 }
 
-/** Once vectors are saved as `embeddings.bin`, an `embeddings.json` from before is never read or updated, so it would keep the pages. */
+/**
+ * Once vectors are saved as `embeddings.bin`, an `embeddings.json` from before is never read or updated, so it would keep the pages.
+ * The binary file and its name are forced to disk first: an ordinary save does not wait for that, and until then a power cut could
+ * leave neither file whole.
+ */
 export async function dropSupersededJson(root: string): Promise<void> {
   const reads = diskStoredEmbeddingReads(root);
   const dir = await reads.resolvePrivateDir();
-  if (dir === null || (await reads.leafKind(dir, path.basename(EMBEDDINGS_BINARY_FILE))) === "absent") return;
+  if (dir === null || (await reads.leafKind(dir, path.basename(EMBEDDINGS_FILE))) === "absent") return;
+  if ((await reads.leafKind(dir, path.basename(EMBEDDINGS_BINARY_FILE))) === "absent") return;
+  await syncLeaf(path.join(dir, path.basename(EMBEDDINGS_BINARY_FILE)));
+  await fsyncConfinedDirectory(root, path.dirname(path.join(root, EMBEDDINGS_FILE)));
   await unlinkConfinedLeafDurable(root, path.join(root, EMBEDDINGS_FILE), path.dirname(path.join(root, EMBEDDINGS_FILE)));
+}
+
+/** Force one file's bytes to disk. Opened for writing, because Windows cannot sync a handle that only reads. */
+async function syncLeaf(leaf: string): Promise<void> {
+  const handle = await openFileNoFollow(leaf, constants.O_RDWR | constants.O_NOFOLLOW);
+  try { await handle.sync(); }
+  finally { await handle.close(); }
 }
 
 /** Drop the pages from the two lists of embedding work left to retry; a page's id is made from its title. */

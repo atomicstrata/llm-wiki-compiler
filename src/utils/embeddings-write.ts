@@ -62,11 +62,16 @@ export async function reembedIntoStore(
   expectedDim: number | undefined,
   recorder?: EmbeddingAttemptRecorder,
 ): Promise<{ store: EmbeddingStoreV3; report: ReembedReport }> {
-  const byId = new Map(collected.map((p) => [p.pageId, p]));
-  const targets = [...reembedIds].map((id) => byId.get(id)).filter((p): p is CollectedPage => Boolean(p));
+  const targets = targetsOf(collected, reembedIds);
   const { pageEntries, chunkEntries, report } = await embedTargets(targets, batchSize, expectedDim, recorder);
   const reembedSet = new Set(targets.map((p) => p.pageId));
   return { store: mergeReembedded(migrated, pageEntries, chunkEntries, reembedSet), report };
+}
+
+/** The pages to embed, one for each id; an id without a live page is skipped. */
+function targetsOf(collected: CollectedPage[], reembedIds: Set<PageId>): CollectedPage[] {
+  const byId = new Map(collected.map((p) => [p.pageId, p]));
+  return [...reembedIds].map((id) => byId.get(id)).filter((p): p is CollectedPage => Boolean(p));
 }
 
 /**
@@ -75,7 +80,7 @@ export async function reembedIntoStore(
  * size of the result can be checked first.
  */
 export function planReembed(migrated: EmbeddingStoreV3, collected: CollectedPage[], reembedIds: Set<PageId>): EmbeddingStoreV3 {
-  const targets = collected.filter(({ pageId }) => reembedIds.has(pageId));
+  const targets = targetsOf(collected, reembedIds);
   const now = recordTime();
   const pages = targets.map((page) => pageRecord(page, [], now));
   const chunks = buildChunkWork(targets).map((item) => chunkRecord(item, [], now));

@@ -208,8 +208,8 @@ export async function updateEmbeddingsLockedCoreFrom(
   // A host that asked for the binary form gets it even when there is no other work.
   const persist = shouldPersist(parsedOld, migrated, reembed, onDiskVersion)
     || (onDiskVersion > 0 && await hostConversionDue(sources.writes));
-  if (persist || onDiskVersion > 0) requireHostRoom(migrated, collected, reembed);
   if (!persist) return { embedded: [], eligible, pruned };
+  requireHostRoom(migrated, collected, reembed);
 
   await embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder);
   // The re-embed INTENT set (what we attempted). It may over-include an id the

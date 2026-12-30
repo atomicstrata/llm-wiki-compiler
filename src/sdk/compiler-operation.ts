@@ -9,12 +9,11 @@ import { isQueryPageLimitWarning } from "../commands/query-page-limit.js";
 import { compileAndReport } from "../compiler/index.js";
 import { indexedActive } from "../indexed/routing.js";
 import { assertScaleReady } from "../scale/gate.js";
-import { dropSupersededJson } from "../utils/embeddings-remove.js";
 import { withQuiet } from "../utils/output.js";
 import { hasProviderOverride } from "../utils/provider.js";
 import type { CompileResult, QueryResult } from "../utils/types.js";
 import { compilerModelScope, CompilerModelScope, CompilerOperationError } from "./compiler-model-scope.js";
-import { compilerStoreIsComplete, readCompilerQueryStore } from "./compiler-operation-store.js";
+import { compilerStoreIsComplete, readCompilerQueryStore, settleBinaryStore } from "./compiler-operation-store.js";
 import type { CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
 
 type CompileRequest = Extract<CompilerOperationRequest, { kind: "compile" }>;
@@ -61,7 +60,7 @@ async function runCompile(scope: CompilerModelScope, root: string, request: Comp
     throw new CompilerOperationError("compile_incomplete");
   }
   // Only now: until the binary file is complete, the JSON one is the only copy of the vectors.
-  if (request.binaryEmbeddings) await dropSupersededJson(root);
+  if (scope.binaryEmbeddingBytes !== undefined) await settleBinaryStore(root, scope.binaryEmbeddingBytes);
   return result;
 }
 

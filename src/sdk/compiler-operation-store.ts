@@ -5,15 +5,18 @@
  */
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { lstat } from "node:fs/promises";
 import { loadProfile } from "../profile/load.js";
 import { journalHealth } from "../trust/journal-health.js";
 import { readConfinedLeafBuffer } from "../utils/confined-read.js";
-import { INDEX_FILE, QUARANTINED_EMBEDDINGS_FILE } from "../utils/constants.js";
+import { EMBEDDINGS_BINARY_FILE, EMBEDDINGS_FILE, INDEX_FILE, QUARANTINED_EMBEDDINGS_FILE } from "../utils/constants.js";
 import { collectEligibleLivePages } from "../utils/embeddings-collect.js";
 import { migrateEmbeddingStore, type EligibleLivePage } from "../utils/embeddings-migrate.js";
+import { dropSupersededJson } from "../utils/embeddings-remove.js";
 import { readStoredEmbeddings, type ParsedStore } from "../utils/embeddings-storage.js";
 import { validateV3ForSearch, type EmbeddingStoreV3 } from "../utils/embeddings-store.js";
 import { readPendingMarker } from "../utils/pending-embeddings.js";
+import { resolveExistingConfinedPrivateDir } from "../utils/private-dir.js";
 import { CompilerOperationError } from "./compiler-model-scope.js";
 import type { CompilerOperationModels, CompilerQueryGeneration } from "./compiler-operation-types.js";
 
@@ -79,6 +82,39 @@ function coversEveryChunk(store: EmbeddingStoreV3, pages: EligibleLivePage[]): b
     (byPage.get(pageId)?.size ?? 0) === chunkContentHashes.length);
 }
 
+/** A store that was rebuilt without a single record has 0 dimensions until its first vectors, which is no mismatch. */
+function withHostDimensionsWhenEmpty(parsed: ParsedStore, { dimensions }: CompilerOperationModels["embedding"]): ParsedStore {
+  const { entries, dimensions: stored } = parsed.store;
+  const empty = Array.isArray(entries) && entries.length === 0 && stored === 0;
+  return empty ? { ...parsed, store: { ...parsed.store, dimensions } } : parsed;
+}
+
+/**
+ * Require the binary vector file the host asked for, within its size, and then remove the JSON one. A save that failed leaves
+ * the JSON file as it was, and a store in that form is complete too, so the form is checked by itself. The file's own size
+ * counts, which also covers a store that this compile did not write again.
+ */
+export async function settleBinaryStore(root: string, maxBytes: number): Promise<void> {
+  const dir = await resolveExistingConfinedPrivateDir(root);
+  if (dir === null) return;
+  const size = await leafSize(path.join(dir, path.basename(EMBEDDINGS_BINARY_FILE)));
+  if (size === null) {
+    if ((await leafSize(path.join(dir, path.basename(EMBEDDINGS_FILE)))) === null) return;
+    throw new CompilerOperationError("compile_incomplete");
+  }
+  if (size > maxBytes) throw new CompilerOperationError("embedding_limit_exceeded");
+  await dropSupersededJson(root);
+}
+
+/** The size of what is at `leaf`, a link not followed, or `null` when nothing is there. */
+async function leafSize(leaf: string): Promise<number | null> {
+  try { return (await lstat(leaf)).size; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 /** Require a settled journal and complete coverage of eligible live pages and chunks. */
 export async function compilerStoreIsComplete(
   root: string,
@@ -88,7 +124,7 @@ export async function compilerStoreIsComplete(
   const pages = await collectEligibleLivePages(root, await loadProfile(root));
   const read = await readStoredEmbeddings(root);
   if (read.kind === "absent") return pages.length === 0;
-  if (read.kind !== "parsed" || storeProblem(read.parsed, embedding)) return false;
+  if (read.kind !== "parsed" || storeProblem(withHostDimensionsWhenEmpty(read.parsed, embedding), embedding)) return false;
   const { store, reembedPageIds } = migrateEmbeddingStore(read.parsed, pages, embedding.model);
   return reembedPageIds.length === 0 && coversEveryChunk(store, pages);
 }

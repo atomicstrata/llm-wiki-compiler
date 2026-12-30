@@ -6,10 +6,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createWiki, initWiki, runCompilerOperation, SDK_FEATURES, type CompilerOperationModels } from "../../src/index.js";
+import { encodeBinaryStore } from "../../src/utils/embeddings-binary.js";
 import { readStoredEmbeddings } from "../../src/utils/embeddings-storage.js";
 import type { EmbeddingStoreV3 } from "../../src/utils/embeddings-store.js";
 
@@ -31,7 +32,7 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const vectorOf = (text: string): number[] => [...createHash("sha256").update(text).digest().subarray(0, DIMENSIONS)].map((byte) => (byte + 1) / 300);
 
 /** Host models that turn each source into one page of its own and record what they are asked for. */
-function models(calls: string[]): CompilerOperationModels {
+function models(calls: string[], embedded: string[] = []): CompilerOperationModels {
   return {
     chat: { provider: "host", model: "writer" },
     embedding: { provider: "host", model: "vectors", dimensions: DIMENSIONS, fingerprint: "a".repeat(64) },
@@ -45,7 +46,7 @@ function models(calls: string[]): CompilerOperationModels {
       if (purpose !== "compile.extract-concepts") return `${topic} is a synthetic subject.`;
       return JSON.stringify({ withdrawn_slugs: [], concepts: [{ concept: topic, summary: "A fixture.", is_new: true }] });
     },
-    embed: async ({ purpose, inputs }) => { calls.push(purpose); return inputs.map(vectorOf); },
+    embed: async ({ purpose, inputs }) => { calls.push(purpose); embedded.push(...inputs); return inputs.map(vectorOf); },
   };
 }
 
@@ -100,7 +101,10 @@ describe("binaryEmbeddings", () => {
   it("converts a JSON store together with a changed source, embedding only that source's page", async () => {
     await compile();
     await changeAlpha();
-    expect(await compile({ binaryEmbeddings: true })).toEqual(["compile.extract-concepts", "compile.generate-page", "compile.embed-documents", "compile.embed-documents"]);
+    const embedded: string[] = [];
+    await runCompilerOperation({ kind: "compile", root, models: models([], embedded), binaryEmbeddings: true });
+    expect(embedded).toHaveLength(2);
+    expect(embedded.every((text) => text.includes("Alpha"))).toBe(true);
     expect(await vectorFiles()).toEqual([BINARY_FILE]);
     expect(await records()).toHaveLength(TOPICS.length * 2);
   });
@@ -110,6 +114,41 @@ describe("binaryEmbeddings", () => {
     await writeFile(fileOf(JSON_FILE), "{}");
     await compile({ binaryEmbeddings: true });
     expect(await vectorFiles()).toEqual([BINARY_FILE]);
+  });
+
+  it("removes the JSON file only after the binary one could be forced to disk", async () => {
+    await compile({ binaryEmbeddings: true });
+    await writeFile(fileOf(JSON_FILE), "{}");
+    await chmod(fileOf(BINARY_FILE), 0o444);
+    await expect(compile({ binaryEmbeddings: true })).rejects.toThrow();
+    expect(await vectorFiles()).toEqual([BINARY_FILE, JSON_FILE]);
+    await chmod(fileOf(BINARY_FILE), 0o600);
+    await compile({ binaryEmbeddings: true });
+    expect(await vectorFiles()).toEqual([BINARY_FILE]);
+  });
+
+  it("rejects and leaves the JSON store as it was when its vectors do not fit the binary form", async () => {
+    const tooLargeForFloat32 = 1e39;
+    const calls: string[] = [];
+    const host = { ...models(calls), embed: async ({ inputs }: { inputs: readonly string[] }) => inputs.map((text) => [tooLargeForFloat32, ...vectorOf(text).slice(1)]) };
+    await runCompilerOperation({ kind: "compile", root, models: host });
+    const json = await readFile(fileOf(JSON_FILE), "utf8");
+    await expect(compile({ binaryEmbeddings: true })).rejects.toMatchObject({ code: "compile_incomplete" });
+    expect(await vectorFiles()).toEqual([JSON_FILE]);
+    expect(await readFile(fileOf(JSON_FILE), "utf8")).toBe(json);
+  });
+
+  it("converts an empty store of the first format", async () => {
+    const empty = await mkdtemp(path.join(tmpdir(), "llm-wiki-compiler-host-binary-empty-"));
+    try {
+      await initWiki({ root: empty });
+      await mkdir(path.join(empty, ".llmwiki"), { recursive: true });
+      await writeFile(path.join(empty, ".llmwiki", JSON_FILE), JSON.stringify({ version: 1, model: "vectors", dimensions: 2, entries: [] }));
+      expect(await compile({ binaryEmbeddings: true, maxEmbeddingBytes: 1000 }, empty)).toEqual([]);
+      expect((await readdir(path.join(empty, ".llmwiki"))).filter((name) => name.startsWith("embeddings"))).toEqual([BINARY_FILE]);
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
   });
 
   it("is not needed again: a binary store stays binary without it", async () => {
@@ -148,6 +187,17 @@ describe("maxEmbeddingBytes", () => {
     const { size } = await stat(fileOf(BINARY_FILE));
     await expect(compile({ binaryEmbeddings: true, maxEmbeddingBytes: size - 1 })).rejects.toMatchObject({ code: "embedding_limit_exceeded" });
     expect(await compile({ binaryEmbeddings: true, maxEmbeddingBytes: size })).toEqual([]);
+  });
+
+  it("measures the file itself when it is not written again, whatever its header holds", async () => {
+    await compile({ binaryEmbeddings: true });
+    const read = await readStoredEmbeddings(root);
+    if (read.kind !== "parsed") throw new Error(`no readable store: ${read.kind}`);
+    const padded = encodeBinaryStore({ ...read.parsed.store, note: "x".repeat(500) } as unknown as EmbeddingStoreV3);
+    await writeFile(fileOf(BINARY_FILE), padded);
+    await expect(compile({ binaryEmbeddings: true, maxEmbeddingBytes: padded.byteLength - 1 })).rejects.toMatchObject({ code: "embedding_limit_exceeded" });
+    expect(await compile({ binaryEmbeddings: true, maxEmbeddingBytes: padded.byteLength })).toEqual([]);
+    expect((await readFile(fileOf(BINARY_FILE))).equals(padded)).toBe(true);
   });
 
   const invalid = [{ maxEmbeddingBytes: 1000 }, { binaryEmbeddings: false, maxEmbeddingBytes: 1000 }, { binaryEmbeddings: true, maxEmbeddingBytes: 0 },
