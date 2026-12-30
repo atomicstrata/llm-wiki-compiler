@@ -13,6 +13,7 @@ import path from "node:path";
 import Ajv from "ajv";
 import yaml from "js-yaml";
 import { describe, expect, it, afterEach } from "bun:test";
+import { resolveStorageTestProfile } from "./config/storage-test-profile.js";
 import { connectMcpClient, useMcpRoot, type McpClientHandle } from "./fixtures/mcp-test-env.js";
 import { spawnCaptured } from "./fixtures/spawn-captured.js";
 
@@ -25,6 +26,8 @@ const MAX_SKILL_DESCRIPTION_CHARS = 1024;
 const MAX_SKILL_COMPATIBILITY_CHARS = 500;
 const MAX_SKILL_BODY_LINES = 500;
 const MAX_REGISTRY_DESCRIPTION_CHARS = 100;
+/** npm walks the whole package here, which can take longer than the usual limit on a busy Windows machine. */
+const PACK_TIMEOUT_MS = Math.max(120_000, resolveStorageTestProfile(process.env.LLMWIKI_TEST_STORAGE_PROFILE).testTimeoutMs);
 
 interface PackageManifest {
   name: string; version: string; description: string; mcpName: string;
@@ -133,7 +136,7 @@ describe("bundled Agent Skill", () => {
     const report = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: REPO_ROOT, encoding: "utf8" });
     const packed = (JSON.parse(report) as Array<{ files: Array<{ path: string }> }>)[0].files.map((f) => f.path);
     expect(packed).toContain("skills/llmwiki/SKILL.md");
-  });
+  }, PACK_TIMEOUT_MS);
 });
 
 describe("npm discovery metadata", () => {

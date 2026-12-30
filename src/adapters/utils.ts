@@ -28,16 +28,16 @@ function truncateTitle(text: string): string {
  * when a later line has one. Without any such line, the title or the first line
  * stays as it is, and saving it is refused.
  *
- * @param rawTitle - Optional title from session metadata.
+ * @param rawTitle - The title in the export, which is not checked: anything but text counts as no title.
  * @param firstUserContent - Content of the first user turn (for fallback).
  * @param defaultTitle - Adapter-specific default (e.g. "Claude Session").
  */
 export function resolveSessionTitle(
-  rawTitle: string | undefined,
+  rawTitle: unknown,
   firstUserContent: string | undefined,
   defaultTitle: string,
 ): string {
-  const candidates = [rawTitle || "", ...(firstUserContent ?? "").split("\n")].map(truncateTitle);
+  const candidates = [typeof rawTitle === "string" ? rawTitle : "", ...(firstUserContent ?? "").split("\n")].map(truncateTitle);
   const [title, firstLine] = candidates;
   return candidates.find((candidate) => slugify(candidate) !== "") ?? (title || firstLine || defaultTitle);
 }
