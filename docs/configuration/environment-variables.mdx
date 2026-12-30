@@ -424,6 +424,9 @@ corpus fits. The index is still loaded into memory for retrieval.
 
 Once `embeddings.bin` exists, readers and writers use it without the flag.
 Any older JSON file is left untouched as a historical backup, not a fallback.
+A program that calls `runCompilerOperation` chooses the form with an
+[option](/guides/sdk#size-of-the-vector-file) instead of this variable; that option
+removes the older JSON file.
 An unreadable or corrupt binary index produces `embedding-store-unavailable`
 and degraded retrieval rather than silently reading that older snapshot.
 The context command uses its existing `embedding-store-missing` warning code
@@ -516,10 +519,15 @@ LLMWIKI_OPENAI_EXTRA_BODY='{"thinking":{"type":"disabled"}}' llmwiki compile
 
 Check your endpoint's documentation before using vendor-specific fields. For
 example, [DeepSeek documents its thinking toggle](https://api-docs.deepseek.com/guides/thinking_mode/).
-Fields are added at the top level, not nested under `extra_body`, and nested
-objects are not merged. Unsupported extensions can still produce provider errors.
+llmwiki adds fields at the top level. It sends `stream_options` only on streaming
+requests. When usage receipts are enabled, llmwiki sets `stream_options.include_usage`
+to `true` and preserves your other stream options. Without receipts it sends your
+stream options as they are, so `include_usage` there still asks the endpoint for
+usage, but no receipt is written. Other nested objects pass through unchanged.
+Unsupported extensions can still produce provider errors.
 
-Malformed JSON, non-object values, and overrides of `model`, `messages`, `tools`,
+Malformed JSON, a setting that is not a JSON object, `stream_options` that is neither
+an object nor `null`, and overrides of `model`, `messages`, `tools`,
 `tool_choice`, `stream`, `max_tokens`, `max_completion_tokens`, or
 `reasoning_effort` fail locally without retry backoff. Use the dedicated token
 and reasoning settings for those limits. Required tool selection remains in
@@ -646,8 +654,8 @@ usage; complete counters do not imply that the model has a known price.
 Generation collection supports OpenAI-compatible, Anthropic and Converse
 providers. Embedding collection supports OpenAI-compatible and Voyage calls.
 Agent-backed, offline and custom providers do not produce generation receipts.
-OpenAI-compatible streams request `stream_options.include_usage` only when
-collection is enabled; the endpoint must support that option. The provider field
+Enabling collection forces `stream_options.include_usage` on OpenAI-compatible
+streams. The endpoint must support that option. The provider field
 identifies the protocol adapter, not the billing vendor behind a custom endpoint.
 Use the response model when provided, otherwise the configured request model.
 

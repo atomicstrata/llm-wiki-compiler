@@ -10,16 +10,18 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import path from "path";
 import os from "os";
-import { mkdir, readdir } from "fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
 import { claudeAdapter } from "../src/adapters/claude.js";
 import { codexAdapter } from "../src/adapters/codex.js";
 import { cursorAdapter } from "../src/adapters/cursor.js";
 import { detectAdapter, parseSessionFile, formatSessionAsMarkdown, ADAPTERS } from "../src/adapters/registry.js";
+import { resolveSessionTitle } from "../src/adapters/utils.js";
 import { ingestSessionFile } from "../src/commands/ingest-session.js";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures/sessions");
 const claudeFile = path.join(FIXTURES, "claude-session.jsonl");
 const codexFile = path.join(FIXTURES, "codex-session.json");
+const codexMediaFile = path.join(FIXTURES, "codex-media-parts.json");
 const cursorFile = path.join(FIXTURES, "cursor-session.json");
 const malformedFile = path.join(FIXTURES, "malformed.jsonl");
 const metadataFirstFile = path.join(FIXTURES, "claude-metadata-first.jsonl");
@@ -98,6 +100,68 @@ describe("codexAdapter", () => {
     const session = await codexAdapter.parse(codexFile);
     expect(session.startedAt).toBe("2024-01-15T10:00:00.000Z");
     expect(session.endedAt).toBe("2024-01-15T10:05:00.000Z");
+  });
+
+  it("keeps the text of messages with images or voice and drops the media parts", async () => {
+    const session = await codexAdapter.parse(codexMediaFile);
+    expect(session.title).toBe("What does this diagram show?");
+    expect(session.turns.map((turn) => turn.content)).toEqual([
+      "What does this diagram show?",
+      "A request passing through a queue.",
+      "And what happens on failure?",
+    ]);
+  });
+
+  it.each(["image_asset_pointer", "audio_asset_pointer"])("says that a conversation of only %s parts has no text to import", async (type) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "llm-wiki-compiler-media-only-"));
+    try {
+      const file = path.join(dir, "media-only.json");
+      const media = { content_type: type, asset_pointer: "file-service://file-example" };
+      await writeFile(file, JSON.stringify([{ title: "Picture", mapping: { one: { message: { author: { role: "user" }, content: { parts: [media] } } } } }]));
+      await expect(parseSessionFile(file)).rejects.toThrow(/images or voice recordings has no text to import/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resolveSessionTitle", () => {
+  it.each([
+    ["🎉\nHow do queues work?\nMore.", "How do queues work?"],
+    ["\n\n  \nSecond paragraph first", "Second paragraph first"],
+    ["Plain first line\nOther", "Plain first line"],
+    ["🎉", "🎉"],
+    ["  \n ", "Default"],
+    ["\n🎉", "Default"],
+    [undefined, "Default"],
+  ])("takes the first line of %j that can name a file", (content, title) => {
+    expect(resolveSessionTitle(undefined, content, "Default")).toBe(title);
+  });
+
+  it("prefers the session's own title unless it cannot name a file", () => {
+    expect(resolveSessionTitle(" Queues ", "How do queues work?", "Default")).toBe("Queues");
+    expect(resolveSessionTitle("🎉", "How do queues work?", "Default")).toBe("How do queues work?");
+  });
+
+  // Exports are not checked against a schema, so a title can be any JSON value.
+  it.each([[false], [42], [["Queues"]], [{ text: "Queues" }]])("treats the title %j as no title", (title) => {
+    expect(resolveSessionTitle(title, "How do queues work?", "Default")).toBe("How do queues work?");
+  });
+
+  it("imports ChatGPT and Cursor exports whose title is a number", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "llm-wiki-compiler-session-title-"));
+    const question = "How do queues work?";
+    const chatGpt = [{ title: 42, mapping: { one: { message: { author: { role: "user" }, content: { parts: [question] } } } } }];
+    const cursor = { tabs: [{ title: 42, messages: [{ role: "user", content: question }] }] };
+    try {
+      for (const [name, data] of Object.entries({ chatGpt, cursor })) {
+        const file = path.join(dir, `${name}.json`);
+        await writeFile(file, JSON.stringify(data));
+        expect((await parseSessionFile(file)).title).toBe(question);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

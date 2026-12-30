@@ -1,11 +1,12 @@
 /**
  * @file test/batch/resolve-new-titles.test.ts
  * @description The batch resolver's NEW-TITLE PROJECTION (twin projects,
- * mocked provider, no network). An incremental run adds two new titles, one
- * containing the other (`Fresh Idea`, `Fresh Idea Plus`), while an existing
+ * mocked provider, no network). An incremental run adds three new titles, two
+ * containing the other (`Fresh Idea`, `Fresh Idea Plus`, and `Very Fresh Idea`,
+ * which the listing puts after the title it contains), while an existing
  * page hand-edited to mention them (once inside a code span, once beside an
  * already-linked title) is folded INBOUND, and a regenerated but not-new page
- * is both inbound and outbound:
+ * is folded OUTBOUND:
  * - the batch compile leaves exactly the incumbent's pages, index and state;
  * - the resolve phase looks page roles up a bounded number of times (per
  *   title, not per page times title);
@@ -28,21 +29,21 @@ const SOURCES = {
   "gamma.md": sourceNaming("Gamma", "Gamma Topic"),
 };
 /** The hand-edited text of the existing Beta page: plain mentions, a code span, an existing link. */
-const MENTIONS = "\n\nMentions Fresh Idea Plus first, `Fresh Idea` in code, [[Alpha Topic]] already linked, and Fresh Idea alone.\n";
+const MENTIONS = "\n\nMentions Fresh Idea Plus and Very Fresh Idea first, `Fresh Idea` in code, [[Alpha Topic]] already linked, and Fresh Idea alone.\n";
 
-/** The same text once linked: the longer overlapping title first, the code span and the existing link left alone. */
-const LINKED_MENTIONS = "Mentions [[fresh-idea-plus|Fresh Idea Plus]] first, `Fresh Idea` in code, [[Alpha Topic]] already linked, and [[fresh-idea|Fresh Idea]] alone.";
+/** The same text once linked: the longer overlapping titles first, the code span and the existing link left alone. */
+const LINKED_MENTIONS = "Mentions [[fresh-idea-plus|Fresh Idea Plus]] and [[very-fresh-idea|Very Fresh Idea]] first, `Fresh Idea` in code, [[Alpha Topic]] already linked, and [[fresh-idea|Fresh Idea]] alone.";
 
 let twin: Twin;
 
 useTwinFixture(() => twin);
 
-/** The deterministic double, except that only concepts named `Fresh …` are new to the wiki. */
+/** The deterministic double, except that only concepts named `… Fresh …` are new to the wiki. */
 function stubFreshIsNew(): void {
-  stubDeterministicProvider((concept) => concept.startsWith("Fresh"));
+  stubDeterministicProvider((concept) => concept.includes("Fresh"));
 }
 
-/** Compile both twins, then on both: hand-edit Beta's page, change Alpha, and add Delta naming the two new titles. */
+/** Compile both twins, then on both: hand-edit Beta's page, change Alpha, and add Delta naming the three new titles. */
 async function incrementalTwin(): Promise<void> {
   twin = await makeTwin(SOURCES);
   await compileTwins(twin, 2);
@@ -51,7 +52,7 @@ async function incrementalTwin(): Promise<void> {
     await writeFile(beta, `${(await readFile(beta, "utf-8")).trimEnd()}${MENTIONS}`);
     await writeFile(path.join(root, "wiki", "queries", "saved.md"), "---\ntitle: Saved Query\n---\n\nSee [[beta]].\n");
     await writeFile(path.join(root, "sources", "alpha.md"), sourceNaming("Alpha", "Alpha Topic", "Alpha Detail"));
-    await writeFile(path.join(root, "sources", "delta.md"), sourceNaming("Delta", "Fresh Idea", "Fresh Idea Plus"));
+    await writeFile(path.join(root, "sources", "delta.md"), sourceNaming("Delta", "Fresh Idea", "Fresh Idea Plus", "Very Fresh Idea"));
   }
   stubFreshIsNew();
   await compileUnderTestProvider(twin.plain, EMBEDDINGS_OFF);

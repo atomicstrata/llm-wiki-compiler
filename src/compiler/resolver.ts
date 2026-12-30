@@ -2,7 +2,7 @@
  * Interlink resolution for wiki pages.
  *
  * Rule-based (not LLM-based) pass that scans wiki pages for concept title
- * mentions and wraps them in [[slug|Title]] wikilinks. The piped alias form
+ * mentions and wraps them in [[slug|mention]] wikilinks. The piped alias form
  * keeps Obsidian link resolution stable when a page's filename (slug) differs
  * from its display title.
  *
@@ -101,38 +101,74 @@ function isInsideCitation(text: string, position: number): boolean {
   return closeBefore >= position;
 }
 
+/** What separates words in a text and in a title. */
+const WORD_SEPARATOR = /[\s,.:;!?()\[\]{}/"']/;
+
 /** Check if a match is at a word boundary. */
 function isWordBoundary(text: string, start: number, end: number): boolean {
-  const before = start === 0 || /[\s,.:;!?()\[\]{}/"']/.test(text[start - 1]);
-  const after = end >= text.length || /[\s,.:;!?()\[\]{}/"']/.test(text[end]);
-  return before && after;
+  return (start === 0 || WORD_SEPARATOR.test(text[start - 1])) && (end >= text.length || WORD_SEPARATOR.test(text[end]));
 }
 
-/** Find all regex matches for a title in the text, returned as position spans. */
-function findTitleMatches(text: string, title: string): { start: number; end: number }[] {
+/** Find a title's whole-word matches in the text from `from` on, returned as position spans. */
+function findTitleMatches(text: string, title: string, from = 0): { start: number; end: number }[] {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const regex = new RegExp(escaped, "gi");
+  regex.lastIndex = from;
   const matches: { start: number; end: number }[] = [];
   let match;
 
   while ((match = regex.exec(text)) !== null) {
-    matches.push({ start: match.index, end: match.index + match[0].length });
+    const end = match.index + match[0].length;
+    if (isWordBoundary(text, match.index, end)) matches.push({ start: match.index, end });
+    // A match inside a word can overlap a whole-word one, as in "xBlue Blue Blue".
+    else regex.lastIndex = match.index + 1;
   }
 
   return matches;
+}
+
+/** Whether `text` mentions `title` as whole words anywhere, linkable or not. */
+export function mentionsTitle(text: string, title: string): boolean {
+  return findTitleMatches(text, title).length > 0;
+}
+
+/** The words of a title, and each separator that is not white space. */
+const TITLE_PARTS = /[^\s,.:;!?()\[\]{}/"']+|\S/g;
+
+/**
+ * A test for the titles whose mention can overlap a mention of one of `titles`.
+ * Mentions start and end between words, so two that overlap have a word or a
+ * separator in common. Upper case joins every pair of letters the title search
+ * treats as the same.
+ */
+export function canOverlap(titles: readonly LinkableTitle[]): (title: LinkableTitle) => boolean {
+  const partsOf = ({ title }: LinkableTitle): string[] => title.toUpperCase().match(TITLE_PARTS) ?? [];
+  const parts = new Set(titles.flatMap(partsOf));
+  return (title) => partsOf(title).some((part) => parts.has(part));
+}
+
+/**
+ * Whether `match` overlaps the mention of a longer title. A link there would
+ * split that title, whether or not the longer one is a link itself.
+ */
+function isPartOfLongerTitle(text: string, match: { start: number; end: number }, titles: readonly LinkableTitle[]): boolean {
+  return titles.some(({ title }) => {
+    if (title.length <= match.end - match.start) return false;
+    // A mention that starts here or later and before the match's end overlaps it.
+    const from = Math.max(0, match.start - title.length + 1);
+    return findTitleMatches(text.slice(0, match.end + title.length), title, from).some((longer) => longer.start < match.end);
+  });
 }
 
 /** Determine whether a match position is eligible for wikilink insertion. */
 function isLinkablePosition(
   text: string,
   start: number,
-  end: number,
   isLiteral: (offset: number) => boolean,
 ): boolean {
   if (isLiteral(start)) return false;
   if (isInsideWikilink(text, start)) return false;
-  if (isInsideCitation(text, start)) return false;
-  return isWordBoundary(text, start, end);
+  return !isInsideCitation(text, start);
 }
 
 /**
@@ -157,31 +193,55 @@ function cachedLiteralRegions(): (text: string) => (offset: number) => boolean {
  * Skips literal Markdown (fenced, indented and inline code, HTML blocks),
  * already-linked text, citations, non-word-boundary matches, and any place
  * the renderer would not read a link: Markdown link URLs and text, autolinks,
- * image alt text and reference definitions. Applying `titles` in chunks, in
- * order, is the same fold, so the batch compile streams them.
+ * image alt text and reference definitions.
+ *
+ * A link shows the words the page already has, so linking never rewrites them.
+ * Longer titles are applied first, and a mention that overlaps a longer title
+ * not yet linked is left alone: "Working Memory" is never linked as "Working
+ * [[memory|Memory]]". Where a link already took words of a longer title, that
+ * title is no longer in the text, and the words beside the link are free: with
+ * "Models of Working Memory" linked, "Memory Consolidation" does not hold back
+ * "Consolidation". Titles of equal length keep their order.
+ *
+ * @param titles - The titles to link.
+ * @param selfTitle - The page's own title, which is not linked.
+ * @param known - Every title whose text a shorter link must not split, the
+ *   page's own included; `titles` when left out. Titles the body does not
+ *   mention may be missing.
  */
-export function addWikilinks(body: string, titles: LinkableTitle[], selfTitle: string): string {
+export function addWikilinks(
+  body: string,
+  titles: readonly LinkableTitle[],
+  selfTitle: string,
+  known?: readonly LinkableTitle[],
+): string {
+  const isMentioned = (page: LinkableTitle): boolean => mentionsTitle(body, page.title);
+  const mentioned = titles.filter(isMentioned);
+  if (mentioned.length === 0) return body;
+  // A wiki can have thousands of titles; only those in the body are compared with each mention.
+  const protectedTitles = known ? known.filter(isMentioned) : mentioned;
+
   let result = body;
   const literalRegions = cachedLiteralRegions();
   const selfLower = selfTitle.toLowerCase();
+  const longestFirst = [...mentioned].sort((a, b) => b.title.length - a.title.length);
 
-  for (const page of titles) {
+  for (const page of longestFirst) {
     if (page.title.toLowerCase() === selfLower) continue;
-
     const matches = findTitleMatches(result, page.title);
-    if (matches.length === 0) continue;
     // Code is copied verbatim by readers, so a title inside it is never linked.
     // Matches are rewritten last-first, so each insertion only shifts text after
     // the positions still to check; regions found once per title stay valid.
     const isLiteral = literalRegions(result);
 
     // Process matches in reverse to preserve positions
-    const link = `[[${page.slug}|${page.title}]]`;
     for (const m of matches.reverse()) {
-      if (!isLinkablePosition(result, m.start, m.end, isLiteral)) continue;
+      if (!isLinkablePosition(result, m.start, isLiteral) || isPartOfLongerTitle(result, m, protectedTitles)) continue;
+      const mention = result.slice(m.start, m.end);
+      const link = `[[${page.slug}|${mention}]]`;
       // The cheap checks above cannot see Markdown links, autolinks, image alt
       // text or reference definitions; the renderer can.
-      if (!insertsOnlyALink(result, m, link, page.title)) continue;
+      if (!insertsOnlyALink(result, m, link, mention)) continue;
       result = result.slice(0, m.start) + link + result.slice(m.end);
     }
   }
@@ -196,11 +256,12 @@ export function addWikilinks(body: string, titles: LinkableTitle[], selfTitle: s
  *
  * Two passes:
  * 1. Outbound: changed pages get [[wikilinks]] for any title they mention.
- * 2. Inbound: every indexed page except the new ones gets scanned for mentions
- *    of newly created titles.
+ * 2. Inbound: every indexed page this run did not change gets scanned for
+ *    mentions of newly created titles.
  *    This ensures existing pages link to new concepts without a full recompile.
  *
- * Complexity: O(changed * total) for outbound, O(newTitles * total) for inbound.
+ * Complexity: O(changed * total) for outbound, O(newTitles * total) for inbound,
+ * plus, for each page that mentions a new title, the titles that can overlap one.
  * @returns The rewritten pages (one per page whose body actually changed).
  */
 export async function resolveLinks(
@@ -215,9 +276,8 @@ export async function resolveLinks(
 /**
  * {@link resolveLinks} over {@link LegacyLocalReads}: THE ONE BODY. The title
  * index is listed first (none means nothing to plan), then the outbound pass
- * over the changed pages, then the inbound pass, which scans every indexed
- * page EXCEPT the new ones (as it always has) for the new titles. A page
- * planned by both passes keeps its first position with the inbound body.
+ * over the changed pages, then the inbound pass, which scans every other
+ * indexed page for the new titles.
  *
  * @param reads - The raw legacy-local reads the listing and every page read go through.
  * @param changedSlugs - Slugs whose pages get outbound links re-resolved.
@@ -233,21 +293,16 @@ export async function resolveLinksFrom(
   const titleIndex = await listLinkableTitlesFrom(pageReads);
   if (titleIndex.length === 0) return [];
 
-  // Pass 1 (outbound) on changed pages, then Pass 2 (inbound) on all pages,
-  // de-duplicated by slug so a page changed in both passes is written once with
-  // the latest body (inbound supersedes outbound for the same page).
-  const writes = new Map<string, CompilePageWrite>();
-  for (const write of await resolveOutboundLinks(pageReads, titleIndex, changedSlugs)) {
-    writes.set(write.slug, write);
-  }
-  for (const write of await resolveInboundLinks(pageReads, titleIndex, newSlugs)) {
-    writes.set(write.slug, write);
-  }
+  // The passes share no page: a changed page gets links for every title, the new ones included.
+  const writes = [
+    ...(await resolveOutboundLinks(pageReads, titleIndex, changedSlugs)),
+    ...(await resolveInboundLinks(pageReads, titleIndex, changedSlugs, newSlugs)),
+  ];
 
-  if (writes.size > 0) {
-    output.status("🔗", output.dim(`Resolved links in ${writes.size} page(s)`));
+  if (writes.length > 0) {
+    output.status("🔗", output.dim(`Resolved links in ${writes.length} page(s)`));
   }
-  return [...writes.values()];
+  return writes;
 }
 
 /**
@@ -313,25 +368,26 @@ async function resolveOutboundLinks(
   return writes;
 }
 
-/** Compute inbound [[wikilink]] rewrites: scan every indexed page except the new ones for new concept titles. */
+/** Compute inbound [[wikilink]] rewrites: scan every indexed page that is neither changed nor new for new concept titles. */
 async function resolveInboundLinks(
   reads: LegacyLocalReads,
   titleIndex: LinkableTitle[],
+  changedSlugs: string[],
   newSlugs: string[],
 ): Promise<CompilePageWrite[]> {
   if (newSlugs.length === 0) return [];
   const newTitles = titleIndex.filter((p) => newSlugs.includes(p.slug));
   if (newTitles.length === 0) return [];
+  const overlapping = titleIndex.filter(canOverlap(newTitles));
 
   const writes: CompilePageWrite[] = [];
   for (const page of titleIndex) {
-    // Skip the new pages themselves (not every changed page: an older changed
-    // page is still scanned here, and its inbound body replaces its outbound one).
-    if (newSlugs.includes(page.slug)) continue;
+    // The outbound pass already linked a changed page's mentions of the new titles.
+    if (newSlugs.includes(page.slug) || changedSlugs.includes(page.slug)) continue;
     const content = await readWikiPageContentOrWarnFrom(reads, CONCEPTS_DIR, page.slug);
     if (!content) continue;
     const { body } = parseFrontmatter(content);
-    const write = rewritePage(page, content, addWikilinks(body, newTitles, page.title), body);
+    const write = rewritePage(page, content, addWikilinks(body, newTitles, page.title, overlapping), body);
     if (write) writes.push(write);
   }
   return writes;

@@ -102,6 +102,37 @@ async function verifyPublicSurface(fixture: string, symbols: string[]): Promise<
 }
 
 /**
+ * The installed package runs a host-driven compile in both vector-file forms: JSON without the option, then the
+ * binary file alone with it, and a refusal by code when the file would be too large. Exit 7: a wrong set of files;
+ * exit 8: no refusal, or another one.
+ */
+async function verifyHostVectorFile(fixture: string): Promise<void> {
+  await writeFile(path.join(fixture, "probe-vectors.mjs"), `
+    import { readdir } from "node:fs/promises";
+    import { initWiki, runCompilerOperation, SDK_FEATURES } from "llm-wiki-compiler";
+    const root = "host-wiki";
+    const wiki = await initWiki({ root });
+    await wiki.ingestText({ title: "Alpha", text: "Alpha is a synthetic fixture source. ".repeat(6) });
+    const models = {
+      chat: { provider: "host", model: "writer" }, embeddingBatchSize: 4,
+      embedding: { provider: "host", model: "vectors", dimensions: 2, fingerprint: "a".repeat(64) },
+      complete: async ({ purpose }) => purpose === "compile.extract-concepts"
+        ? JSON.stringify({ withdrawn_slugs: [], concepts: [{ concept: "Alpha", summary: "A fixture.", is_new: true }] }) : "Alpha is a fixture.",
+      embed: async ({ inputs }) => inputs.map(() => [1, 0]),
+    };
+    const compile = (options) => runCompilerOperation({ kind: "compile", root, models, ...options });
+    const files = async () => (await readdir(root + "/.llmwiki")).filter((name) => name.startsWith("embeddings")).join();
+    await compile({});
+    if (!SDK_FEATURES.binaryEmbeddings || await files() !== "embeddings.json") process.exit(7);
+    const refusal = await compile({ binaryEmbeddings: true, maxEmbeddingBytes: 1 }).then(() => "none", ({ code }) => code);
+    if (refusal !== "embedding_limit_exceeded") process.exit(8);
+    await compile({ binaryEmbeddings: true });
+    if (await files() !== "embeddings.bin") process.exit(7);
+  `);
+  execFileSync("node", ["probe-vectors.mjs"], { cwd: fixture, stdio: "pipe" });
+}
+
+/**
  * Rebuild, pack and a full `npm install` are slow on a native Windows volume (measured: the rebuild alone took
  * about 70s); the sibling private-package pack test gets the same 600s budget.
  * This only widens the deadline: every build, install, types and cleanup assertion still runs.
@@ -125,6 +156,7 @@ describe("packaging (slow; run via `npm run test:pack`)", () => {
       execFileSync("node", ["probe.mjs"], { cwd: fixture, stdio: "ignore" });
       await verifyPublicSurface(fixture, await forbiddenSymbols(repo));
       await verifyInstalledTypes(repo, fixture);
+      await verifyHostVectorFile(fixture);
     } finally {
       await rm(out, { recursive: true, force: true });   // no .tgz left in the repo
       await rm(fixture, { recursive: true, force: true });

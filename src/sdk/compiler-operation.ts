@@ -13,7 +13,7 @@ import { withQuiet } from "../utils/output.js";
 import { hasProviderOverride } from "../utils/provider.js";
 import type { CompileResult, QueryResult } from "../utils/types.js";
 import { compilerModelScope, CompilerModelScope, CompilerOperationError } from "./compiler-model-scope.js";
-import { compilerStoreIsComplete, readCompilerQueryStore } from "./compiler-operation-store.js";
+import { compilerStoreIsComplete, readCompilerQueryStore, settleBinaryStore } from "./compiler-operation-store.js";
 import type { CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
 
 type CompileRequest = Extract<CompilerOperationRequest, { kind: "compile" }>;
@@ -39,6 +39,13 @@ function validEmbeddingIdentity(embedding: CompilerOperationModels["embedding"],
     && Number.isSafeInteger(batchSize) && batchSize > 0;
 }
 
+/** Refuse a vector-file option this version would otherwise misread or ignore. */
+function validateEmbeddingStorage({ binaryEmbeddings, maxEmbeddingBytes }: CompileRequest): void {
+  const limitValid = maxEmbeddingBytes === undefined
+    || (binaryEmbeddings === true && Number.isSafeInteger(maxEmbeddingBytes) && maxEmbeddingBytes > 0);
+  if (!limitValid || !["undefined", "boolean"].includes(typeof binaryEmbeddings)) throw new CompilerOperationError("operation_invalid");
+}
+
 /** Run compilation and require a complete generation before returning it. */
 async function runCompile(scope: CompilerModelScope, root: string, request: CompileRequest): Promise<CompileResult> {
   const result = await compileAndReport(root, {
@@ -52,6 +59,8 @@ async function runCompile(scope: CompilerModelScope, root: string, request: Comp
     || !(await compilerStoreIsComplete(root, scope.models.embedding))) {
     throw new CompilerOperationError("compile_incomplete");
   }
+  // Only now: until the binary file is complete, the JSON one is the only copy of the vectors.
+  if (scope.binaryEmbeddingBytes !== undefined) await settleBinaryStore(root, scope.binaryEmbeddingBytes);
   return result;
 }
 
@@ -74,6 +83,7 @@ function captureOperation(request: CompilerOperationRequest): CompilerOperationR
   switch (request.kind) {
     case "compile":
       if (Object.hasOwn(request, "review")) throw new CompilerOperationError("unsupported_option");
+      validateEmbeddingStorage(request);
       return captureCompileOptions(request);
     case "query":
       return captureQuery(request);
