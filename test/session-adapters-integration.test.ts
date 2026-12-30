@@ -212,6 +212,17 @@ describe("ingest-session — filename safety (#35/#36 inheritance)", () => {
     expect(files.some((f) => /-[0-9a-f]{8}\.md$/.test(f))).toBe(true);
   });
 
+  it.each([
+    ["\n🎉", "claude-session.md"],
+    ["🎉\nHow do queues work?", "how-do-queues-work.md"],
+  ])("a first message of %j is saved as %s", async (content, name) => {
+    const cwd = await makeWorkspace();
+    const file = path.join(cwd, "emoji-first.jsonl");
+    await writeFile(file, `${JSON.stringify({ type: "user", message: { role: "user", content }, timestamp: "2024-01-15T10:00:00.000Z" })}\n`, "utf-8");
+    expectCLIExit(await runCLI(["ingest-session", file], cwd), 0);
+    expect(await readdir(path.join(cwd, "sources"))).toEqual([name]);
+  });
+
   it("session whose title slugifies to empty fails loudly without writing a dotfile", async () => {
     const cwd = await makeWorkspace();
     const file = path.join(cwd, "emoji-only.jsonl");

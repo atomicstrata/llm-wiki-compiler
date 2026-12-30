@@ -158,6 +158,8 @@ Imports Claude, Codex, or Cursor session exports into `sources/`. Session export
 
 You can pass either a **single session file** or a **directory**. When you pass a directory, `llmwiki ingest-session` scans every file at the top level of that directory, imports all recognised session files, and skips unrecognised ones with a warning. The batch run throws an error if zero files were imported, so you always know if something went wrong.
 
+The source is named after the session's title, or else after the first line of the first user message. A title or line that cannot name a file, such as one with only emoji, is passed over when a later line of that message can. A conversation of only images or voice recordings, without any text or transcript, has nothing to import and is refused.
+
 ### Examples
 
 ```bash
