@@ -402,6 +402,7 @@ await runCompilerOperation({ kind: "compile", root, models, binaryEmbeddings: tr
 - A project that already has `embeddings.bin` stays binary, with or without the option. Nothing converts it back. A JSON store that grows past 64 MiB becomes binary by itself, as it does without a host.
 - The vectors are rounded to 32-bit numbers. Similarity scores can differ in the last digits, so two pages with almost the same score can change places.
 - A query's `storeSha256` is the hash of the file that counts: `embeddings.bin` after the switch.
+- llmwiki 1.3.0 and later read `embeddings.bin`. Before the switch, upgrade anything older that reads the project, and change code of your own that opens `embeddings.json`.
 - `maxEmbeddingBytes` is the most bytes `embeddings.bin` may have, and needs `binaryEmbeddings: true`. A compile that would go over it rejects with a `CompilerOperationError` whose `code` is `embedding_limit_exceeded`. The size is known before any text is embedded, but only after the pages are written, so the requests that read sources and wrote pages have been made by then. A file that needs no change is checked at the end of the compile.
 - The [limits of the binary form](/configuration/environment-variables#embedding-storage) apply with or without `maxEmbeddingBytes`. With `binaryEmbeddings: true`, going over one of them gives the same code.
 - `binaryEmbeddings` other than a boolean, and `maxEmbeddingBytes` other than a whole number above zero or without `binaryEmbeddings: true`, are refused with `operation_invalid` before any model call.
