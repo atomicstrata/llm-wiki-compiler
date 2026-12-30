@@ -32,6 +32,7 @@ import {
 } from "../providers/atlascloud.js";
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
+import { WorldRouterProvider } from "../providers/worldrouter.js";
 import { NodecodeProvider } from "../providers/nodecode.js";
 import { AtlaraProvider } from "../providers/atlara.js";
 import { HopscotchProvider } from "../providers/hopscotch.js";
@@ -108,6 +109,7 @@ interface KeyedGateway {
 const KEYED_GATEWAYS = {
   runcrate: { label: "Runcrate", keyVar: "RUNCRATE_API_KEY", Provider: RuncrateProvider },
   morse: { label: "Morse", keyVar: "MORSE_API_KEY", Provider: MorseProvider },
+  worldrouter: { label: "WorldRouter", keyVar: "WORLDROUTER_API_KEY", Provider: WorldRouterProvider },
   nodecode: { label: "Nodecode", keyVar: "NODECODE_API_KEY", Provider: NodecodeProvider },
   atlara: { label: "Atlara", keyVar: "ATLARA_API_KEY", Provider: AtlaraProvider },
   hopscotch: { label: "Hopscotch", keyVar: "HOPSCOTCH_API_KEY", Provider: HopscotchProvider },

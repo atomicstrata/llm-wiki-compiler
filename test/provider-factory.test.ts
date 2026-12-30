@@ -15,8 +15,9 @@ import { MiniMaxProvider } from "../src/providers/minimax.js";
 import { AtlasCloudProvider } from "../src/providers/atlascloud.js";
 import { RuncrateProvider } from "../src/providers/runcrate.js";
 import { MorseProvider } from "../src/providers/morse.js";
+import { WorldRouterProvider } from "../src/providers/worldrouter.js";
 import { NodecodeProvider } from "../src/providers/nodecode.js";
-import { ATLASCLOUD_BASE_URL, MORSE_BASE_URL, NODECODE_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
+import { ATLASCLOUD_BASE_URL, MORSE_BASE_URL, NODECODE_BASE_URL, WORLDROUTER_BASE_URL, PROVIDER_MODELS, RUNCRATE_BASE_URL } from "../src/utils/constants.js";
 import { OrcaRouterProvider } from "../src/providers/orcarouter.js";
 
 const TEST_SETTINGS_PATH_ENV = "LLMWIKI_CLAUDE_SETTINGS_PATH";
@@ -76,6 +77,7 @@ describe("getProvider", () => {
     delete process.env.ORCAROUTER_API_KEY;
     delete process.env.RUNCRATE_API_KEY;
     delete process.env.MORSE_API_KEY;
+    delete process.env.WORLDROUTER_API_KEY;
     delete process.env.NODECODE_API_KEY;
     delete process.env.ATLARA_API_KEY;
 
@@ -251,6 +253,38 @@ describe("getProvider", () => {
     process.env.LLMWIKI_PROVIDER = "morse";
 
     expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.morse);
+  });
+
+  it("returns WorldRouterProvider when LLMWIKI_PROVIDER=worldrouter", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+    process.env.WORLDROUTER_API_KEY = "worldrouter-test-key";
+
+    const provider = getProvider();
+
+    expect(provider).toBeInstanceOf(WorldRouterProvider);
+    expect(Reflect.get(provider, "model")).toBe(PROVIDER_MODELS.worldrouter);
+    expectClientBaseURL(provider, "client", WORLDROUTER_BASE_URL);
+  });
+
+  it("honors LLMWIKI_MODEL for the worldrouter provider", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+    process.env.WORLDROUTER_API_KEY = "worldrouter-test-key";
+    process.env.LLMWIKI_MODEL = "deepseek-v4-flash";
+
+    expect(Reflect.get(getProvider(), "model")).toBe("deepseek-v4-flash");
+    expect(resolveActiveModelId()).toBe("deepseek-v4-flash");
+  });
+
+  it("throws when WORLDROUTER_API_KEY is absent for worldrouter provider", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+
+    expect(() => getProvider()).toThrow("WORLDROUTER_API_KEY");
+  });
+
+  it("resolves the WorldRouter default model", () => {
+    process.env.LLMWIKI_PROVIDER = "worldrouter";
+
+    expect(resolveActiveModelId()).toBe(PROVIDER_MODELS.worldrouter);
   });
 
   it("returns NodecodeProvider when LLMWIKI_PROVIDER=nodecode", () => {

@@ -18,6 +18,7 @@ const gateways = [
   ["atlascloud", "ATLASCLOUD_API_KEY", "https://api.atlascloud.ai/v1"],
   ["runcrate", "RUNCRATE_API_KEY", "https://api.runcrate.ai/v1"],
   ["morse", "MORSE_API_KEY", "https://inference.trymorse.ai/v1"],
+  ["worldrouter", "WORLDROUTER_API_KEY", "https://inference-api.worldrouter.ai/v1"],
   ["nodecode", "NODECODE_API_KEY", "https://api.nodecode.ai/v1"],
   ["atlara", "ATLARA_API_KEY", "https://api.atlara.ai/v1"],
   ["hopscotch", "HOPSCOTCH_API_KEY", "https://api.hopscotchlabs.ai/v1"],

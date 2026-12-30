@@ -12,6 +12,7 @@ afterEach(restoreEnv);
 describe.each([
   ["runcrate", "Runcrate", "RUNCRATE_API_KEY"],
   ["morse", "Morse", "MORSE_API_KEY"],
+  ["worldrouter", "WorldRouter", "WORLDROUTER_API_KEY"],
   ["nodecode", "Nodecode", "NODECODE_API_KEY"],
   ["atlara", "Atlara", "ATLARA_API_KEY"],
   ["hopscotch", "Hopscotch", "HOPSCOTCH_API_KEY"],
