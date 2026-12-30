@@ -10,11 +10,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import path from "path";
 import os from "os";
-import { mkdir, readdir } from "fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
 import { claudeAdapter } from "../src/adapters/claude.js";
 import { codexAdapter } from "../src/adapters/codex.js";
 import { cursorAdapter } from "../src/adapters/cursor.js";
 import { detectAdapter, parseSessionFile, formatSessionAsMarkdown, ADAPTERS } from "../src/adapters/registry.js";
+import { resolveSessionTitle } from "../src/adapters/utils.js";
 import { ingestSessionFile } from "../src/commands/ingest-session.js";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures/sessions");
@@ -109,6 +110,39 @@ describe("codexAdapter", () => {
       "A request passing through a queue.",
       "And what happens on failure?",
     ]);
+  });
+
+  it.each(["image_asset_pointer", "audio_asset_pointer"])("says that a conversation of only %s parts has no text to import", async (type) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "llm-wiki-compiler-media-only-"));
+    try {
+      const file = path.join(dir, "media-only.json");
+      const media = { content_type: type, asset_pointer: "file-service://file-example" };
+      await writeFile(file, JSON.stringify([{ title: "Picture", mapping: { one: { message: { author: { role: "user" }, content: { parts: [media] } } } } }]));
+      await expect(parseSessionFile(file)).rejects.toThrow(/images or voice recordings has no text to import/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resolveSessionTitle", () => {
+  it.each([
+    ["🎉\nHow do queues work?\nMore.", "How do queues work?"],
+    ["\n\n  \nSecond paragraph first", "Second paragraph first"],
+    ["Plain first line\nOther", "Plain first line"],
+    ["🎉", "🎉"],
+    ["  \n ", "Default"],
+    ["\n🎉", "Default"],
+    [undefined, "Default"],
+  ])("takes the first line of %j that can name a file", (content, title) => {
+    expect(resolveSessionTitle(undefined, content, "Default")).toBe(title);
+  });
+
+  it("prefers the session's own title unless it cannot name a file", () => {
+    expect(resolveSessionTitle(" Queues ", "How do queues work?", "Default")).toBe("Queues");
+    expect(resolveSessionTitle("🎉", "How do queues work?", "Default")).toBe("How do queues work?");
+    // Exports are not checked against a schema, so a title can be any JSON value that is not text.
+    expect(resolveSessionTitle(false as unknown as string, "How do queues work?", "Default")).toBe("How do queues work?");
   });
 });
 

@@ -5,6 +5,8 @@
  * for common operations like title truncation and JSON file parsing.
  */
 
+import { slugify } from "../utils/markdown.js";
+
 /** Maximum title characters before truncation with an ellipsis. */
 const MAX_TITLE_CHARS = 80;
 
@@ -20,9 +22,11 @@ function truncateTitle(text: string): string {
 }
 
 /**
- * Derive a session title from an optional raw title or a fallback default.
- * Falls back to the first line of `firstUserContent` when `rawTitle` is absent,
- * and to `defaultTitle` when both are unavailable.
+ * Derive a session title: `rawTitle`, or else the first line of
+ * `firstUserContent`, or else `defaultTitle`. A title also names the file, so a
+ * candidate without a letter or digit, such as a line of emoji, is passed over
+ * when a later line has one. Without any such line, the title or the first line
+ * stays as it is, and saving it is refused.
  *
  * @param rawTitle - Optional title from session metadata.
  * @param firstUserContent - Content of the first user turn (for fallback).
@@ -33,12 +37,9 @@ export function resolveSessionTitle(
   firstUserContent: string | undefined,
   defaultTitle: string,
 ): string {
-  if (rawTitle && rawTitle.trim().length > 0) return truncateTitle(rawTitle);
-  if (firstUserContent) {
-    const firstLine = firstUserContent.split("\n")[0];
-    if (firstLine.trim().length > 0) return truncateTitle(firstLine);
-  }
-  return defaultTitle;
+  const candidates = [rawTitle || "", ...(firstUserContent ?? "").split("\n")].map(truncateTitle);
+  const [title, firstLine] = candidates;
+  return candidates.find((candidate) => slugify(candidate) !== "") ?? (title || firstLine || defaultTitle);
 }
 
 /**
