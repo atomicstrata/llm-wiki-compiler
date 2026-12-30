@@ -3,11 +3,10 @@
  * @description The interlink PLANNER, WHOLE, over reads held in memory:
  * `resolveLinksFrom` lists the concept titles (orphaned, untitled and non-`.md`
  * entries excluded), plans the outbound pass over the changed pages, then the
- * inbound pass over every indexed page except the new ones, and returns one
- * write per rewritten page: a page planned by both passes appears ONCE, at its
- * outbound position, with the body the inbound pass made from the page as it
- * was read (L8 shows this with two different bodies). It exists only after the planner was given a body of
- * its own, so this file has NO before-edit run. Applying the writes
+ * inbound pass over every other indexed page except the new ones, and returns
+ * one write per rewritten page (L8 shows a changed page that also mentions a
+ * new title). It exists only after the planner was given a body of its own, so
+ * this file has NO before-edit run. Applying the writes
  * (`resolveAndApplyLinks`) stays root-bound and is not run here.
  *
  * HOW IT IS BUILT. Two projects are minted on real disk, once, and each tree is
@@ -151,12 +150,12 @@ describe("the interlink planner over copied projects, with every minting directo
     expect(log).toEqual([`exists ${CONCEPTS_DIR}`, `list ${CONCEPTS_DIR}`, ...listed.map((slug) => `read ${slug}`)]);
   });
 
-  it("L8 plans a page in both passes once, at its outbound position, with the inbound body, as the disk did", async () => {
+  it("L8 plans a changed page once, with links to the new and the existing titles, as the disk did", async () => {
     const [, , , , twice] = await expectDiskParity("wiki");
-    // Outbound plans the changed pages in listing order; inbound then replaces alpha's write in place.
+    // Outbound plans the changed pages in listing order; no other page mentions Beta, so inbound plans nothing.
     const outboundOrder = seededCopy("wiki").listings.get(CONCEPTS_DIR)!.map((one) => one.name).filter((file) => file === "alpha.md" || file === "beta.md");
     expect(ALPHA_INBOUND.body).not.toBe(ALPHA_OUTBOUND.body);
-    expect(twice).toEqual(outboundOrder.map((file) => (file === "alpha.md" ? ALPHA_INBOUND : BETA_WRITE)));
+    expect(twice).toEqual(outboundOrder.map((file) => (file === "alpha.md" ? ALPHA_OUTBOUND : BETA_WRITE)));
   });
 
   it("L7 keeps a dropped page out of the index and passes a listing failure on raw (memory only)", async () => {

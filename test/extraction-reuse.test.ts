@@ -121,7 +121,7 @@ describe("unchanged extraction reuse", () => {
     expect(shared.meta.sources).toEqual(["beta.md"]);
     const beta = await betaPage();
     expect(beta.body).toBe(body);
-    expect(beta.meta.summary).toBe("Supported content about the Shared subject.");
+    expect(beta.meta.summary).toBe("Supported content about the shared subject.");
   });
 
   it("tries a shared page again, still without extraction, when its rebuild failed", async () => {

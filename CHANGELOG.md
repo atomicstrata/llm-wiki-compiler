@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stream_options` in `LLMWIKI_OPENAI_EXTRA_BODY` are sent only on streaming requests, because some endpoints refuse them elsewhere, and usage receipts no longer replace them. Thanks to honqusafu-eng ([#421](https://github.com/atomicstrata/llm-wiki-compiler/pull/421)). A value that is neither an object nor `null` is now refused before a chat request is sent.
 - `llmwiki ingest-session` passes over a title or first line that cannot name a file, such as one with only emoji, when a later line of the first message can. A conversation of only images or voice recordings, without any text or transcript, is refused with a message that says so.
 - `llmwiki ingest-session` no longer fails on a ChatGPT or Cursor export whose title is not text, such as a number. It is treated like an export without a title.
-- Interlinks now use the longest title that matches. Before, a page that mentioned "Working Memory" could get `Working [[memory|Memory]]` when both pages exist. A shorter title inside a page's own title is no longer linked either.
+- Interlinks now use the longest title that matches. Before, a page that mentioned "Working Memory" could get `Working [[memory|Memory]]` when both pages exist. A shorter title inside a page's own title is no longer linked either. Thanks to gvdnikhil ([#424](https://github.com/atomicstrata/llm-wiki-compiler/pull/424)).
+- Interlinks keep the words the page already has: a mention of "memory" becomes `[[memory|memory]]` and no longer `[[memory|Memory]]`. A new page's title no longer splits a longer title that is already in the wiki, and a changed page gets its links to existing pages also when the same compile adds new ones.
 
 ## [1.8.0] - 2026-12-29
 

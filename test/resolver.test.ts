@@ -52,7 +52,7 @@ describe("resolveLinks", () => {
 
     await resolveAndApply(["alpha"], []);
     const content = await readPage("alpha");
-    expect(content).toContain("[[beta|Beta Concept]]");
+    expect(content).toContain("[[beta|beta concept]]");
   });
 
   it("does not double-link already linked text", async () => {
@@ -104,8 +104,8 @@ describe("resolveLinks", () => {
     await writePage("working-memory", "Working Memory", "Working Memory is limited, and memory is not.");
 
     await resolveAndApply(["alpha", "working-memory"], []);
-    expect(await readPage("alpha")).toContain("[[working-memory|Working Memory]] differs from [[memory|Memory]].");
+    expect(await readPage("alpha")).toContain("[[working-memory|Working Memory]] differs from [[memory|memory]].");
     // A page's own title is not linked, and neither is the shorter title inside it.
-    expect(await readPage("working-memory")).toContain("Working Memory is limited, and [[memory|Memory]] is not.");
+    expect(await readPage("working-memory")).toContain("Working Memory is limited, and [[memory|memory]] is not.");
   });
 });

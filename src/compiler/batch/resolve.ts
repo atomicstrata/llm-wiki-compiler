@@ -16,13 +16,14 @@
  * a run already applying needs no projection.
  *
  * PAGES. A page this run changed (a written concept page or a seed page) gets
- * OUTBOUND links for every title; a page that is not new gets INBOUND links
- * for the new pages' titles. Both start from the page's ORIGINAL text, and an
- * inbound rewrite supersedes the outbound one, exactly as the incumbent's
- * write map does. Titles are applied through the incumbent `addWikilinks`,
- * which puts longer titles first, so it needs all of a page's titles in one
- * call. The index is streamed and only the titles the body mentions are kept:
- * a title the body does not mention adds no link, so the result is the same.
+ * OUTBOUND links for every title; any other page gets INBOUND links for the
+ * new pages' titles. Titles are applied through the incumbent `addWikilinks`,
+ * which puts longer titles first and splits none, so it needs all of a page's
+ * titles in one call. The index is streamed and only the titles the body
+ * mentions are kept: a title the body does not mention adds no link, so the
+ * result is the same. For inbound links the indexed titles that can overlap a
+ * new one are read once and held in memory for the pass (titles only, at most
+ * the whole index), because their text must not be split.
  *
  * TWO PHASES (`./planned-writes.ts`): every rewrite is planned from the
  * ORIGINAL pages before any is written, then the planned bytes are applied,
@@ -31,7 +32,7 @@
 
 import { parseFrontmatter } from "../../utils/markdown.js";
 import { CONCEPTS_DIR } from "../../utils/constants.js";
-import { addWikilinks, linkableTitleOf, mentionsTitle, type LinkableTitle } from "../resolver.js";
+import { addWikilinks, linkableTitleOf, mentionsTitle, canOverlap, type LinkableTitle } from "../resolver.js";
 import { keySeq, seqKey } from "./contracts.js";
 import type { GeneratedPageV1 } from "./generate.js";
 import { scanPages } from "./page-scan.js";
@@ -86,43 +87,50 @@ async function ensureNewTitles(run: BatchRun): Promise<void> {
   await run.checkpoint({ cursor: { ...run.meta.cursor, newTitles: true } });
 }
 
-/** `body` with every indexed title it mentions (or only the new pages' titles, from their projection) linked. */
-async function foldTitles(run: BatchRun, body: string, selfTitle: string, onlyNew: boolean): Promise<string> {
-  const mentioned: LinkableTitle[] = [];
-  for await (const row of run.scan(onlyNew ? "tn:" : "tt:")) {
-    const title = row.v as LinkableTitle;
-    if (mentionsTitle(body, title.title)) mentioned.push(title);
-  }
-  return mentioned.length > 0 ? addWikilinks(body, mentioned, selfTitle) : body;
+/** The titles under `prefix` that pass `keep`, in listing order. */
+async function titlesWhere(run: BatchRun, prefix: "tn:" | "tt:", keep: (title: LinkableTitle) => boolean): Promise<LinkableTitle[]> {
+  const kept: LinkableTitle[] = [];
+  for await (const row of run.scan(prefix)) if (keep(row.v as LinkableTitle)) kept.push(row.v as LinkableTitle);
+  return kept;
 }
 
-/** The linked body: inbound links (from the original text) win; otherwise a changed page's outbound links. */
-async function linkedBody(run: BatchRun, body: string, title: string, rewrite: { inbound: boolean; outbound: boolean }): Promise<string> {
-  const fromInbound = rewrite.inbound ? await foldTitles(run, body, title, true) : body;
-  if (fromInbound !== body || !rewrite.outbound) return fromInbound;
-  return foldTitles(run, body, title, false);
+/**
+ * The indexed titles that can overlap a new one, read at most once in a pass and
+ * only when a page mentions a new title: reading them for each page again would
+ * cost pages x titles.
+ */
+function overlappingTitles(run: BatchRun): () => Promise<LinkableTitle[]> {
+  let titles: Promise<LinkableTitle[]> | undefined;
+  return () => (titles ??= titlesWhere(run, "tn:", () => true).then((added) => titlesWhere(run, "tt:", canOverlap(added))));
+}
+
+/** `body` with every title linked (a changed page), or only the new pages' titles (any other page). */
+async function linkedBody(run: BatchRun, body: string, title: string, unchanged: false | (() => Promise<LinkableTitle[]>)): Promise<string> {
+  const mentioned = await titlesWhere(run, unchanged ? "tn:" : "tt:", (one) => mentionsTitle(body, one.title));
+  if (mentioned.length === 0) return body;
+  return addWikilinks(body, mentioned, title, unchanged ? await unchanged() : undefined);
 }
 
 /** The rewritten content of one indexed page, or `null` when it does not change. */
-async function resolvedContent(run: BatchRun, page: LinkableTitle, hasNew: boolean): Promise<string | null> {
+async function resolvedContent(run: BatchRun, page: LinkableTitle, hasNew: boolean, overlapping: () => Promise<LinkableTitle[]>): Promise<string | null> {
   const role = await pageRole(run, page.slug);
-  const rewrite = { inbound: hasNew && !role.isNew, outbound: role.changed };
-  if (!rewrite.outbound && !rewrite.inbound) return null;
+  if (!role.changed && !hasNew) return null;
   const content = await pageContentBounded(run.root, CONCEPTS_DIR, page.slug);
   if (!content) return null;
   const { body } = parseFrontmatter(content);
-  const linked = await linkedBody(run, body, page.title, rewrite);
+  const linked = await linkedBody(run, body, page.title, role.changed ? false : overlapping);
   return linked === body ? null : content.replace(body, () => linked);
 }
 
 /** Plan every rewrite from the original pages, after the cursor's `after`, checkpointing every batch. */
 async function planResolution(run: BatchRun): Promise<void> {
   const hasNew = run.meta.cursor.hasNew === true;
+  const overlapping = overlappingTitles(run);
   let planned = (run.meta.cursor.planned as number | undefined) ?? 0;
   let since = 0;
   for await (const row of run.scan("tt:", seqKey("tt:", (run.meta.cursor.after as number) + 1))) {
     const page = row.v as LinkableTitle;
-    const content = await resolvedContent(run, page, hasNew);
+    const content = await resolvedContent(run, page, hasNew, overlapping);
     if (content !== null) await planRewrite(run, "rs", planned++, { namespace: "concepts", slug: page.slug, content });
     if ((since += 1) < run.meta.batchSize) continue;
     await run.checkpoint({ cursor: { ...run.meta.cursor, after: keySeq("tt:", row.k), planned } });
