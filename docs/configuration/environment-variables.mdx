@@ -509,10 +509,13 @@ Check your endpoint's documentation before using vendor-specific fields. For
 example, [DeepSeek documents its thinking toggle](https://api-docs.deepseek.com/guides/thinking_mode/).
 llmwiki adds fields at the top level. It sends `stream_options` only on streaming
 requests. When usage receipts are enabled, llmwiki sets `stream_options.include_usage`
-to `true` and preserves your other stream options. Other nested objects pass through
-unchanged. Unsupported extensions can still produce provider errors.
+to `true` and preserves your other stream options. Without receipts it sends your
+stream options as they are, so `include_usage` there still asks the endpoint for
+usage, but no receipt is written. Other nested objects pass through unchanged.
+Unsupported extensions can still produce provider errors.
 
-Malformed JSON, non-object values, and overrides of `model`, `messages`, `tools`,
+Malformed JSON, a setting that is not a JSON object, `stream_options` that is neither
+an object nor `null`, and overrides of `model`, `messages`, `tools`,
 `tool_choice`, `stream`, `max_tokens`, `max_completion_tokens`, or
 `reasoning_effort` fail locally without retry backoff. Use the dedicated token
 and reasoning settings for those limits. Required tool selection remains in

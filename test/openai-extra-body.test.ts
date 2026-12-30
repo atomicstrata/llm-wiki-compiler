@@ -7,6 +7,8 @@ import { OpenAIRequestConfigError } from "../src/providers/openai-request.js";
 beforeEach(() => {
   stubEnv("LLMWIKI_OPENAI_TOKEN_PARAM", undefined);
   stubEnv("LLMWIKI_OPENAI_REASONING_EFFORT", undefined);
+  stubEnv("LLMWIKI_USAGE_DIRECTORY", undefined);
+  stubEnv("LLMWIKI_USAGE_EXECUTION_ID", undefined);
 });
 afterEach(() => { restoreEnv(); restoreGlobals(); });
 
@@ -61,6 +63,7 @@ it("adds vendor fields while preserving required structured extraction", async (
 it.each(["broken", "null", "[]", "true", "1", '"text"',
   ...["model", "messages", "tools", "tool_choice", "stream", "max_tokens", "max_completion_tokens", "reasoning_effort"]
     .map((field) => JSON.stringify({ [field]: null })),
+  ...['"text"', "[]", "true", "1"].map((options) => `{"stream_options":${options}}`),
 ])("rejects unsupported extra body %s before sending", async (value) => {
   stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", value);
   const network = vi.fn(async () => Response.json({ choices: [] }));
@@ -79,6 +82,16 @@ it.each(["complete", "toolCall"] as const)("omits stream_options from non-stream
   expect(bodies).toHaveLength(1);
   expect(bodies[0]!.temperature).toBe(0.2);
   expect(bodies[0]).not.toHaveProperty("stream_options");
+});
+
+it.each([null, { include_usage: true }])("streams with stream_options %j as they are when receipts are off", async (options) => {
+  stubEnv("LLMWIKI_OPENAI_EXTRA_BODY", JSON.stringify({ stream_options: options }));
+  const bodies = captureRequests(() => new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', {
+    headers: { "content-type": "text/event-stream" },
+  }));
+  expect(await new OpenAIProvider("vendor/model", { apiKey: "test" }).stream("s", [], 128)).toBe("ok");
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]!.stream_options).toEqual(options);
 });
 
 it("keeps other stream options when usage receipts require include_usage", async () => {
