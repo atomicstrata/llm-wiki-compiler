@@ -10,7 +10,9 @@ import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createWiki, initWiki, runCompilerOperation, SDK_FEATURES, type CompilerOperationModels } from "../../src/index.js";
+import { compilerStoreIsComplete } from "../../src/sdk/compiler-operation-store.js";
 import { encodeBinaryStore } from "../../src/utils/embeddings-binary.js";
+import { dropSupersededJson } from "../../src/utils/embeddings-remove.js";
 import { readStoredEmbeddings } from "../../src/utils/embeddings-storage.js";
 import type { EmbeddingStoreV3 } from "../../src/utils/embeddings-store.js";
 
@@ -116,14 +118,14 @@ describe("binaryEmbeddings", () => {
     expect(await vectorFiles()).toEqual([BINARY_FILE]);
   });
 
-  it("removes the JSON file only after the binary one could be forced to disk", async () => {
+  it("keeps the JSON file when the binary one cannot be forced to disk", async () => {
     await compile({ binaryEmbeddings: true });
     await writeFile(fileOf(JSON_FILE), "{}");
-    await chmod(fileOf(BINARY_FILE), 0o444);
-    await expect(compile({ binaryEmbeddings: true })).rejects.toThrow();
+    await chmod(fileOf(BINARY_FILE), 0o000);
+    await expect(dropSupersededJson(root)).rejects.toThrow();
     expect(await vectorFiles()).toEqual([BINARY_FILE, JSON_FILE]);
     await chmod(fileOf(BINARY_FILE), 0o600);
-    await compile({ binaryEmbeddings: true });
+    await dropSupersededJson(root);
     expect(await vectorFiles()).toEqual([BINARY_FILE]);
   });
 
@@ -149,6 +151,17 @@ describe("binaryEmbeddings", () => {
     } finally {
       await rm(empty, { recursive: true, force: true });
     }
+  });
+
+  it("does not take a store with a chunk but no page for an empty one", async () => {
+    const embedding = models([]).embedding;
+    const chunk = { pageId: "concepts/gone", title: "Gone", chunkIndex: 0, contentHash: "b".repeat(64), text: "Gone.", vector: vectorOf("Gone."), updatedAt: "2026-01-01T00:00:00.000Z" };
+    const empty = { version: 3, model: embedding.model, dimensions: 0, fingerprint: embedding.fingerprint, entries: [], chunks: [] as unknown[] };
+    await mkdir(path.join(root, ".llmwiki"), { recursive: true });
+    await writeFile(fileOf(JSON_FILE), JSON.stringify(empty));
+    expect(await compilerStoreIsComplete(root, embedding)).toBe(true);
+    await writeFile(fileOf(JSON_FILE), JSON.stringify({ ...empty, chunks: [chunk] }));
+    expect(await compilerStoreIsComplete(root, embedding)).toBe(false);
   });
 
   it("is not needed again: a binary store stays binary without it", async () => {

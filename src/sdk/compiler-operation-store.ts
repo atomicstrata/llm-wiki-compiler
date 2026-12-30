@@ -84,8 +84,8 @@ function coversEveryChunk(store: EmbeddingStoreV3, pages: EligibleLivePage[]): b
 
 /** A store that was rebuilt without a single record has 0 dimensions until its first vectors, which is no mismatch. */
 function withHostDimensionsWhenEmpty(parsed: ParsedStore, { dimensions }: CompilerOperationModels["embedding"]): ParsedStore {
-  const { entries, dimensions: stored } = parsed.store;
-  const empty = Array.isArray(entries) && entries.length === 0 && stored === 0;
+  const { entries, chunks = [], dimensions: stored } = parsed.store;
+  const empty = [entries, chunks].every((records) => Array.isArray(records) && records.length === 0) && stored === 0;
   return empty ? { ...parsed, store: { ...parsed.store, dimensions } } : parsed;
 }
 

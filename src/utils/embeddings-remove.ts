@@ -9,14 +9,13 @@
  * whichever model is configured now.
  */
 
-import { constants } from "node:fs";
 import path from "node:path";
+import { openLeafForSync } from "./atomic-write-durability.js";
 import { fsyncConfinedDirectory, unlinkConfinedLeafDurable } from "./confined-delete.js";
 import { EMBEDDINGS_BINARY_FILE, EMBEDDINGS_FILE, PENDING_EMBEDDINGS_FILE, QUARANTINED_EMBEDDINGS_FILE } from "./constants.js";
 import { STORE_VERSION, writeEmbeddingStore, type EmbeddingStoreV3 } from "./embeddings-store.js";
 import { diskStoredEmbeddingReads, readStoredEmbeddings } from "./embeddings-storage.js";
 import { assertEmbeddingStoreValid } from "./embeddings-validate.js";
-import { openFileNoFollow } from "./no-follow-open.js";
 import type { PageId } from "./page-id.js";
 import { loadPendingEmbeddings, writePendingEmbeddings } from "./pending-embeddings.js";
 
@@ -64,9 +63,9 @@ export async function dropSupersededJson(root: string): Promise<void> {
   await unlinkConfinedLeafDurable(root, path.join(root, EMBEDDINGS_FILE), path.dirname(path.join(root, EMBEDDINGS_FILE)));
 }
 
-/** Force one file's bytes to disk. Opened for writing, because Windows cannot sync a handle that only reads. */
+/** Force one file's bytes to disk. */
 async function syncLeaf(leaf: string): Promise<void> {
-  const handle = await openFileNoFollow(leaf, constants.O_RDWR | constants.O_NOFOLLOW);
+  const handle = await openLeafForSync(leaf);
   try { await handle.sync(); }
   finally { await handle.close(); }
 }
