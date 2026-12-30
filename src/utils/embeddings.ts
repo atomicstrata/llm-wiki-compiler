@@ -42,6 +42,7 @@ import {
 } from "./embeddings-store.js";
 import { diskStoredEmbeddingWrites, hostConversionDue, type StoredEmbeddingWrites } from "./embeddings-storage.js";
 import { requireHostRoom } from "./embeddings-host-limit.js";
+import { unlessFailed } from "./known-failure.js";
 import { resolveEmbedBatchSize } from "./embeddings-batch.js";
 import { getActiveEmbeddingProviderName } from "./embedding-provider.js";
 import { releaseLock } from "./lock.js";
@@ -211,7 +212,9 @@ export async function updateEmbeddingsLockedCoreFrom(
   if (!persist) return { embedded: [], eligible, pruned };
   requireHostRoom(migrated, collected, reembed);
 
-  await embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder);
+  // A page that needs vectors and was left out gets none in this run, whatever the answers for the others are.
+  const leavesPageOut = (): boolean => reembedPageIds.some((id) => !reembed.has(id));
+  await unlessFailed(leavesPageOut, () => embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder));
   // The re-embed INTENT set (what we attempted). It may over-include an id the
   // writer skips — see the @returns note; the marker lifecycle tolerates that.
   return { embedded: [...reembed], eligible, pruned };

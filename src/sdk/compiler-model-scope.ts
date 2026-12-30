@@ -4,6 +4,7 @@
  * the process model configuration.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { AnswerPending } from "../utils/answer-pending.js";
 import { assertEveryVectorValid } from "../utils/embeddings-validate.js";
 import type { EmbeddingStoreV3 } from "../utils/embeddings-store.js";
 import { MAX_BINARY_STORE_BYTES } from "../utils/embeddings-binary.js";
@@ -59,6 +60,15 @@ export class CompilerModelScope {
   readonly kind: CompilerOperationRequest["kind"];
   readonly signal: AbortSignal | undefined;
 
+  /** Pass on a missing answer, which is no failure; latch anything else. */
+  private failed(error: unknown): never {
+    if (error instanceof AnswerPending) {
+      this.check();
+      throw error;
+    }
+    return this.refuse(error);
+  }
+
   /** Latch the first failure even when the compiler catches it. */
   refuse(error: unknown): never {
     this.failure ??= { error };
@@ -80,7 +90,7 @@ export class CompilerModelScope {
       this.check();
       return result;
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     } finally {
       this.closed = true;
     }
@@ -110,7 +120,7 @@ export class CompilerModelScope {
       if (typeof output !== "string") this.refuse(new CompilerOperationError("model_output_invalid"));
       return output;
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     }
   }
 
@@ -126,7 +136,7 @@ export class CompilerModelScope {
       assertEveryVectorValid(output, this.models.embedding.dimensions);
       return output.map((vector) => Array.from(vector));
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     }
   }
 

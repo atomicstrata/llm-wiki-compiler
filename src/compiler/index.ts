@@ -19,6 +19,7 @@
  * terminal output and `timeStage` stay host collaborators.
  */
 
+import { unlessFailed } from "../utils/known-failure.js";
 import path from "path";
 import { listDirectoryNames } from "../storage/disk-guarded-leaves.js";
 import { CompileStateDraft } from "./compile-state-draft.js";
@@ -441,11 +442,12 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   // Snapshot pages on disk before generation so the journal can tell which
   // produced pages are new (created) versus overwritten (updated).
   const existingIds = await listExistingPageIds(steps, root);
-  const generation = await timeStage("compile.page-generation", () => generatePagesPhase({
+  const hasFailedSource = (): boolean => extractions.some((result) => result.failed);
+  const generation = await timeStage("compile.page-generation", () => unlessFailed(hasFailedSource, () => generatePagesPhase({
     access, extractions, frozenSlugs, reconciliationSlugs, schema, options,
     policy: prep.reviewPolicy, concurrency,
     commitLive: (outcomes) => commitLivePageWrites(steps, root, outcomes),
-  }));
+  })));
 
   const written = new Set(generation.writtenPages.map((entry) => entry.slug));
   const retained = new Set(
@@ -466,7 +468,7 @@ async function generateAndFinalize(run: LiveRun): Promise<CompileResult> {
   // no-source-changes branch (see seedThenFinalize). The draft flush is the
   // single durable state write, done in `compile-finalize.ts` after resolution
   // commits.
-  await timeStage("compile.finalize", () => steps.seedThenFinalize(root, schema, generation, options, draft));
+  await timeStage("compile.finalize", () => unlessFailed(hasFailedSource, () => steps.seedThenFinalize(root, schema, generation, options, draft)));
   await steps.logCompile(root, buckets, generation, existingIds);
   verbose(`compile finished in ${Date.now() - run.startMs} ms`);
   return summarizeCompile(buckets, generation, extractions, options);
