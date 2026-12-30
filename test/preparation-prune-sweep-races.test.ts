@@ -26,6 +26,7 @@
  * nothing about whether anybody can reach it.
  */
 
+import { resolveStorageTestProfile } from "./config/storage-test-profile.js";
 import { gateDecision } from "./preparations/lifecycle-fixture.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
@@ -47,6 +48,8 @@ import {
 const AT = "2026-08-08T00:00:00.000Z";
 /** Far enough in the past that the thirty-day floor is cleared by real time. */
 const LONG_AGO = "2026-01-01T00:00:00.000Z";
+/** Filling a whole workspace writes many small files, which can take longer than the usual limit on a busy Windows machine. */
+const FULL_WORKSPACE_TIMEOUT_MS = Math.max(120_000, resolveStorageTestProfile(process.env.LLMWIKI_TEST_STORAGE_PROFILE).testTimeoutMs);
 
 let root = "";
 beforeEach(async () => { root = await mkdtemp(path.join(os.tmpdir(), "prep-prune-races-")); });
@@ -104,7 +107,7 @@ describe("what reclamation does and does not give back", () => {
     expect(inventory.workspacePreparations.get("research"))
       .toBe(MAX_ACTIVE_PREPARATIONS_PER_WORKSPACE);
     await expect(stagePreparation(root)).rejects.toThrow(/workspace-preparations/u);
-  });
+  }, FULL_WORKSPACE_TIMEOUT_MS);
 });
 
 describe("two destructive calls race for the same bytes", () => {

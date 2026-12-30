@@ -141,8 +141,27 @@ describe("resolveSessionTitle", () => {
   it("prefers the session's own title unless it cannot name a file", () => {
     expect(resolveSessionTitle(" Queues ", "How do queues work?", "Default")).toBe("Queues");
     expect(resolveSessionTitle("🎉", "How do queues work?", "Default")).toBe("How do queues work?");
-    // Exports are not checked against a schema, so a title can be any JSON value that is not text.
-    expect(resolveSessionTitle(false as unknown as string, "How do queues work?", "Default")).toBe("How do queues work?");
+  });
+
+  // Exports are not checked against a schema, so a title can be any JSON value.
+  it.each([[false], [42], [["Queues"]], [{ text: "Queues" }]])("treats the title %j as no title", (title) => {
+    expect(resolveSessionTitle(title, "How do queues work?", "Default")).toBe("How do queues work?");
+  });
+
+  it("imports ChatGPT and Cursor exports whose title is a number", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "llm-wiki-compiler-session-title-"));
+    const question = "How do queues work?";
+    const chatGpt = [{ title: 42, mapping: { one: { message: { author: { role: "user" }, content: { parts: [question] } } } } }];
+    const cursor = { tabs: [{ title: 42, messages: [{ role: "user", content: question }] }] };
+    try {
+      for (const [name, data] of Object.entries({ chatGpt, cursor })) {
+        const file = path.join(dir, `${name}.json`);
+        await writeFile(file, JSON.stringify(data));
+        expect((await parseSessionFile(file)).title).toBe(question);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
