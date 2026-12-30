@@ -62,11 +62,29 @@ export async function reembedIntoStore(
   expectedDim: number | undefined,
   recorder?: EmbeddingAttemptRecorder,
 ): Promise<{ store: EmbeddingStoreV3; report: ReembedReport }> {
-  const byId = new Map(collected.map((p) => [p.pageId, p]));
-  const targets = [...reembedIds].map((id) => byId.get(id)).filter((p): p is CollectedPage => Boolean(p));
+  const targets = targetsOf(collected, reembedIds);
   const { pageEntries, chunkEntries, report } = await embedTargets(targets, batchSize, expectedDim, recorder);
   const reembedSet = new Set(targets.map((p) => p.pageId));
   return { store: mergeReembedded(migrated, pageEntries, chunkEntries, reembedSet), report };
+}
+
+/** The pages to embed, one for each id; an id without a live page is skipped. */
+function targetsOf(collected: CollectedPage[], reembedIds: Set<PageId>): CollectedPage[] {
+  const byId = new Map(collected.map((p) => [p.pageId, p]));
+  return [...reembedIds].map((id) => byId.get(id)).filter((p): p is CollectedPage => Boolean(p));
+}
+
+/**
+ * The store {@link reembedIntoStore} would return for the same input, with
+ * empty vectors in the records it would embed. No text is embedded, so the
+ * size of the result can be checked first.
+ */
+export function planReembed(migrated: EmbeddingStoreV3, collected: CollectedPage[], reembedIds: Set<PageId>): EmbeddingStoreV3 {
+  const targets = targetsOf(collected, reembedIds);
+  const now = recordTime();
+  const pages = targets.map((page) => pageRecord(page, [], now));
+  const chunks = buildChunkWork(targets).map((item) => chunkRecord(item, [], now));
+  return mergeReembedded(migrated, pages, chunks, new Set(targets.map(({ pageId }) => pageId)));
 }
 
 /**
@@ -105,14 +123,17 @@ async function embedPageLevel(
   const vectors = await embedWorkItems(
     provider, targets, (p) => p.embeddingText, pageAt, "page", batchSize, expectedDim, recorder?.observe(pageAt),
   );
-  return targets.map((page, i) => ({
-    pageId: page.pageId,
-    title: page.title,
-    summary: page.summary,
-    embeddingTextHash: page.embeddingTextHash,
-    vector: vectors[i],
-    updatedAt: now,
-  }));
+  return targets.map((page, i) => pageRecord(page, vectors[i], now));
+}
+
+/** The stored record of one page. */
+function pageRecord({ pageId, title, summary, embeddingTextHash }: CollectedPage, vector: number[], updatedAt: string): PageEmbeddingV3 {
+  return { pageId, title, summary, embeddingTextHash, vector, updatedAt };
+}
+
+/** The stored record of one chunk. */
+function chunkRecord({ pageId, title, chunkIndex, contentHash, text }: ChunkWork, vector: number[], updatedAt: string): ChunkEmbeddingV3 {
+  return { pageId, title, chunkIndex, contentHash, text, vector, updatedAt };
 }
 
 /** Embed every chunk in one shared batch, keyed by (pageId, index). */
@@ -125,15 +146,7 @@ async function embedChunkLevel(
   const vectors = await embedWorkItems(
     provider, work, (w) => w.text, pageAt, "chunk", batchSize, expectedDim, recorder?.observe(pageAt),
   );
-  return work.map((w, i) => ({
-    pageId: w.pageId,
-    title: w.title,
-    chunkIndex: w.chunkIndex,
-    contentHash: w.contentHash,
-    text: w.text,
-    vector: vectors[i],
-    updatedAt: now,
-  }));
+  return work.map((item, i) => chunkRecord(item, vectors[i], now));
 }
 
 /** Flatten every target's chunk texts into a deterministic (page, index) work-list. */

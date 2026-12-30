@@ -70,14 +70,29 @@ function assertPayloadSize(dimensions: number, count: number, payloadBytes: numb
   }
 }
 
+/** The store as the container's metadata holds it: every record without its vector. */
+function metadataOf(store: EmbeddingStore | EmbeddingStoreV3): Record<string, unknown> {
+  return { ...store, entries: store.entries.map(withoutVector),
+    ...(store.chunks === undefined ? {} : { chunks: store.chunks.map(withoutVector) }) };
+}
+
+/**
+ * The exact size {@link encodeBinaryStore} gives `store`. It reads no vector,
+ * so it can be asked before the texts are embedded. Infinite when the store
+ * has more metadata or records than the container takes.
+ */
+export function binaryStoreBytes(store: EmbeddingStoreV3): number {
+  const count = store.entries.length + (store.chunks?.length ?? 0);
+  const prefix = count > MAX_EMBEDDING_ENTRIES ? null : encodeBinaryPrefix(metadataOf(store));
+  return prefix === null ? Infinity : prefix.byteLength + count * store.dimensions * FLOAT_BYTES;
+}
+
 /** Encode metadata and vectors into one container. */
 export function encodeBinaryStore(store: EmbeddingStore | EmbeddingStoreV3): Buffer {
   assertEmbeddingStoreValid(store);
   assertFieldCaps(store as unknown as Record<string, unknown>);
   const records = [...store.entries, ...(store.chunks ?? [])];
-  const metadata = { ...store, entries: store.entries.map(withoutVector),
-    ...(store.chunks === undefined ? {} : { chunks: store.chunks.map(withoutVector) }) };
-  const prefix = encodeBinaryPrefix(metadata);
+  const prefix = encodeBinaryPrefix(metadataOf(store));
   if (prefix === null) throw new RangeError("binary metadata exceeds 256 MiB; prune entries");
   const size = prefix.byteLength + records.length * store.dimensions * FLOAT_BYTES;
   if (!Number.isSafeInteger(size) || size > MAX_BINARY_STORE_BYTES) {

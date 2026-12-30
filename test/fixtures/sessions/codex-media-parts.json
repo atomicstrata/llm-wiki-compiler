@@ -1,0 +1,85 @@
+[
+  {
+    "title": "",
+    "create_time": 1705312800,
+    "update_time": 1705313100,
+    "mapping": {
+      "root": {
+        "message": null
+      },
+      "node-1": {
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              {
+                "content_type": "image_asset_pointer",
+                "asset_pointer": "file-service://file-example",
+                "width": 640,
+                "height": 480
+              },
+              "What does this diagram show?"
+            ]
+          },
+          "create_time": 1705312800
+        }
+      },
+      "node-2": {
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "A request passing through a queue."
+            ]
+          },
+          "create_time": 1705312860
+        }
+      },
+      "node-3": {
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              {
+                "content_type": "image_asset_pointer",
+                "asset_pointer": "file-service://file-example-2"
+              }
+            ]
+          },
+          "create_time": 1705312920
+        }
+      },
+      "node-4": {
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              {
+                "content_type": "audio_transcription",
+                "text": "And what happens on failure?",
+                "direction": "in"
+              },
+              {
+                "content_type": "audio_asset_pointer",
+                "asset_pointer": "sediment://file-example"
+              }
+            ]
+          },
+          "create_time": 1705312980
+        }
+      }
+    }
+  }
+]

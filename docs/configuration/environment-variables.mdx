@@ -14,7 +14,7 @@ You don't need to set everything - only the variables relevant to your chosen pr
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `worldrouter`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `atlascloud` (aliases: `atlas-cloud`, `atlas`). `straitly`, `trustedrouter`, `kunavo` and `sidehop` are on `main` and not in `1.7.0` |
+| `LLMWIKI_PROVIDER` | `anthropic` | Provider to use. One of: `anthropic`, `openai`, `converse`, `ollama`, `minimax`, `copilot`, `claude-agent`, `codex-agent`, `orcarouter`, `runcrate`, `morse`, `worldrouter`, `nodecode`, `atlara`, `hopscotch`, `straitly`, `trustedrouter`, `kunavo`, `sidehop`, `atlascloud` (aliases: `atlas-cloud`, `atlas`). `straitly`, `trustedrouter`, `kunavo` and `sidehop` need `1.8.0` or later |
 | `LLMWIKI_MODEL` | Provider default | Model name to use. Overrides the provider's built-in default model. For `codex-agent`, unset delegates model choice to Codex and a set value is passed through with `--model` |
 | `LLMWIKI_EMBEDDINGS` | Enabled | Set to `off`, `false`, `0`, or `no` (case-insensitive) to skip all embedding refreshes, including compile, review approval, import, and `query --save`. Existing embedding and pending files are left untouched. |
 | `LLMWIKI_EMBEDDING_PROVIDER` | Active chat provider | Backend serving embeddings, independent of `LLMWIKI_PROVIDER`. One of `anthropic`, `claude-agent`, `openai`, `ollama`, `orcarouter` |
@@ -264,7 +264,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ## Straitly
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=straitly`.
+Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -276,7 +276,7 @@ For concept extraction, choose a model that accepts `tool_choice: "required"` an
 
 ## TrustedRouter
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=trustedrouter`.
+Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -288,7 +288,7 @@ For concept extraction, choose a model and route that accept `tool_choice: "requ
 
 ## Kunavo
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=kunavo`.
+Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -301,7 +301,7 @@ Choose a separate embedding backend or disable embedding writes. See [Kunavo set
 
 ## Sidehop
 
-Available on `main`. Not in `1.7.0`: that release refuses `LLMWIKI_PROVIDER=sidehop`.
+Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -422,6 +422,9 @@ corpus fits. The index is still loaded into memory for retrieval.
 
 Once `embeddings.bin` exists, readers and writers use it without the flag.
 Any older JSON file is left untouched as a historical backup, not a fallback.
+A program that calls `runCompilerOperation` chooses the form with an
+[option](/guides/sdk#size-of-the-vector-file) instead of this variable; that option
+removes the older JSON file.
 An unreadable or corrupt binary index produces `embedding-store-unavailable`
 and degraded retrieval rather than silently reading that older snapshot.
 The context command uses its existing `embedding-store-missing` warning code
@@ -514,10 +517,15 @@ LLMWIKI_OPENAI_EXTRA_BODY='{"thinking":{"type":"disabled"}}' llmwiki compile
 
 Check your endpoint's documentation before using vendor-specific fields. For
 example, [DeepSeek documents its thinking toggle](https://api-docs.deepseek.com/guides/thinking_mode/).
-Fields are added at the top level, not nested under `extra_body`, and nested
-objects are not merged. Unsupported extensions can still produce provider errors.
+llmwiki adds fields at the top level. It sends `stream_options` only on streaming
+requests. When usage receipts are enabled, llmwiki sets `stream_options.include_usage`
+to `true` and preserves your other stream options. Without receipts it sends your
+stream options as they are, so `include_usage` there still asks the endpoint for
+usage, but no receipt is written. Other nested objects pass through unchanged.
+Unsupported extensions can still produce provider errors.
 
-Malformed JSON, non-object values, and overrides of `model`, `messages`, `tools`,
+Malformed JSON, a setting that is not a JSON object, `stream_options` that is neither
+an object nor `null`, and overrides of `model`, `messages`, `tools`,
 `tool_choice`, `stream`, `max_tokens`, `max_completion_tokens`, or
 `reasoning_effort` fail locally without retry backoff. Use the dedicated token
 and reasoning settings for those limits. Required tool selection remains in
@@ -644,8 +652,8 @@ usage; complete counters do not imply that the model has a known price.
 Generation collection supports OpenAI-compatible, Anthropic and Converse
 providers. Embedding collection supports OpenAI-compatible and Voyage calls.
 Agent-backed, offline and custom providers do not produce generation receipts.
-OpenAI-compatible streams request `stream_options.include_usage` only when
-collection is enabled; the endpoint must support that option. The provider field
+Enabling collection forces `stream_options.include_usage` on OpenAI-compatible
+streams. The endpoint must support that option. The provider field
 identifies the protocol adapter, not the billing vendor behind a custom endpoint.
 Use the response model when provided, otherwise the configured request model.
 

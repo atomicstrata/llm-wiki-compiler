@@ -65,8 +65,8 @@ function assertSessionHasUsableTurns(session: NormalizedSession, filePath: strin
     throw new Error(
       `${session.adapter} session has no usable turns: ${filePath}\n` +
         `The file matches the ${session.adapter} export shape, but no user or ` +
-        `assistant message with content was found. Re-export the session or ` +
-        `delete the file if it is empty.`,
+        `assistant message with text was found. A conversation of only images or voice recordings ` +
+        `has no text to import. Otherwise, re-export the session, or delete the file if it is empty.`,
     );
   }
 }

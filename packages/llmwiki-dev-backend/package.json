@@ -20,6 +20,6 @@
     "prepack": "bun run build:lib"
   },
   "peerDependencies": {
-    "@atomicstrata/llmwiki-core": "1.7.0"
+    "@atomicstrata/llmwiki-core": "1.8.0"
   }
 }

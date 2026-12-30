@@ -13,6 +13,9 @@
  *                            "create_time": 1234 } } } }]
  * ```
  *
+ * A part can also be an object. Its `text` is kept when it has one (voice
+ * transcriptions); parts without text, such as uploaded images, are left out.
+ *
  * When the file contains multiple conversations, only the first is parsed.
  * For bulk import, callers should split the array and pass each element
  * as a separate file (or use the directory bulk-import path).
@@ -29,8 +32,14 @@ interface CodexAuthor {
   role: string;
 }
 
+/** A non-text part, such as an uploaded image or a voice transcription. */
+interface CodexMediaPart {
+  content_type?: string;
+  text?: string;
+}
+
 interface CodexContent {
-  parts: string[];
+  parts: (string | CodexMediaPart | null)[];
 }
 
 interface CodexMessage {
@@ -83,9 +92,15 @@ function normalizeRole(role: string | undefined): "user" | "assistant" | null {
   return null;
 }
 
-/** Join Codex content parts into a single trimmed string. */
-function joinTrimmedParts(parts: string[] | undefined): string {
-  return (parts ?? []).join("\n").trim();
+/** Text of one content part, or null for a part without text, such as an image. */
+function partText(part: CodexContent["parts"][number]): string | null {
+  const text = typeof part === "string" ? part : part?.text;
+  return typeof text === "string" ? text : null;
+}
+
+/** Join the text of Codex content parts into a single trimmed string. */
+function joinTrimmedParts(parts: CodexContent["parts"] | undefined): string {
+  return (parts ?? []).map(partText).filter((text) => text !== null).join("\n").trim();
 }
 
 /** Convert an optional Unix timestamp to ISO-8601 or undefined. */
