@@ -39,6 +39,11 @@
  * complete mock, a class implementing it): such a caller must add the members.
  * No diagnostic is filtered and no type is exempt by kind.
  *
+ * ADDED OUTPUT CODES. A union of string literals the library only returns may
+ * gain the exact literals a policy in `outputLiteralUnions` names
+ * (`./literal-unions.mjs`). The comparison then reads the candidate's union as
+ * the baseline's; every probe still runs.
+ *
  * TWO COPIES, ONE IDENTITY. The trees are two copies of the source, so a
  * declaration with identity (a `unique symbol` brand, a class with private
  * members) differs between them even when nothing changed. Two rules make the
@@ -64,6 +69,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pairBrands, unifyBrandText } from "./brands.mjs";
+import { bindLiteralUnions, withBaselineUnions } from "./literal-unions.mjs";
 import { bindPolicies, screenPolicies } from "./shape-policies.mjs";
 import { extractPlainTar } from "./tar.mjs";
 
@@ -200,7 +206,8 @@ function locate(fileName, shared, baselineDir) {
 /**
  * A compiler host that resolves in-repository package specifiers per tree and
  * an unchanged baseline module to the candidate's file, and that reads a
- * module with matched brands as its brand-unified text.
+ * module with matched brands as its brand-unified text. A candidate module
+ * with an accepted literal union is read with the baseline's union in it.
  */
 function hostFor(options, entries, baselineDir, shared) {
   const host = ts.createCompilerHost(options);
@@ -217,9 +224,11 @@ function hostFor(options, entries, baselineDir, shared) {
   const readSource = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, ...rest) => {
     const relative = locate(fileName, shared, baselineDir);
-    const keys = relative === null ? undefined : shared.brands.shared.get(relative);
-    if (keys === undefined) return readSource(fileName, languageVersion, ...rest);
-    return ts.createSourceFile(fileName, unifyBrandText(readFileSync(fileName, "utf8"), keys, shared.brandsModule, fileName), languageVersion, true);
+    const keys = shared.brands.shared.get(relative);
+    const edits = relativeInside(baselineDir, fileName) === null ? shared.unions.edits.get(relative) : undefined;
+    if (keys === undefined && edits === undefined) return readSource(fileName, languageVersion, ...rest);
+    const text = withBaselineUnions(readFileSync(fileName, "utf8"), edits ?? []);
+    return ts.createSourceFile(fileName, keys === undefined ? text : unifyBrandText(text, keys, shared.brandsModule, fileName), languageVersion, true);
   };
   return host;
 }
@@ -322,6 +331,29 @@ function compareFacade(context, facade, names) {
   return { facade: facade.key, probed: probe.lineNames.size, skipped: probe.skipped, findings, applied: [...bound.applied.keys()].map((name) => `${facade.key}:${name}`) };
 }
 
+/** A finding's export (`facade:name`), and the same with its probe direction. */
+const exportOf = (finding) => `${finding.facade}:${finding.name}`;
+const probeOf = (finding) => `${exportOf(finding)}:${finding.direction}`;
+
+/**
+ * Hold the accepted literal unions to the exports they list. Without the
+ * baseline's union in place, exactly the listed exports may fail, and only
+ * because they yield the new literal.
+ *
+ * @param accepted - The findings of the comparison with the unions accepted.
+ */
+function unlistedLiteralUses(context, baselineExports, accepted) {
+  const { unions } = context.shared;
+  if (unions.edits.size === 0) return [];
+  const raw = { ...context, shared: { ...context.shared, unions: { ...unions, edits: new Map() } } };
+  const known = new Set(accepted.map(probeOf));
+  const uses = FACADES.flatMap((facade) => compareFacade(raw, facade, baselineExports[facade.key]).findings).filter((finding) => !known.has(probeOf(finding)));
+  const reached = new Set(uses.map(exportOf));
+  const unaffected = [...unions.affected].filter((name) => !reached.has(name));
+  return [...uses.filter((finding) => finding.direction !== FORWARD || !unions.affected.has(exportOf(finding))),
+    ...unaffected.map((name) => policyFinding("manifest", { policy: name, reason: "listed as affected by an accepted literal, but it is not" }))];
+}
+
 /** Every repository-relative `.ts` source either tree has. */
 function sourcesOfBoth(root, baselineDir) {
   return [...new Set([...sourcesUnder(baselineDir), ...sourcesUnder(root)])].sort();
@@ -341,15 +373,17 @@ export function compareShapes(root, manifest, baselineDir, baselineExports) {
   const brands = pairBrands(root, baselineDir, sourcesOfBoth(root, baselineDir));
   const brandsModule = path.join(scratchDir(root, manifest), "shared-brands.ts");
   writeFileSync(brandsModule, brands.moduleText);
-  const shared = { root, brands, brandsModule, modules: unchangedModules(root, baselineDir, Object.keys(manifest.packageEntries)) };
+  const unions = bindLiteralUnions(manifest.surface.shapePolicies?.outputLiteralUnions ?? [], root, baselineDir);
+  const shared = { root, brands, brandsModule, unions, modules: unchangedModules(root, baselineDir, Object.keys(manifest.packageEntries)) };
   const screened = screenPolicies(manifest.surface.shapePolicies?.libraryOutputTypes ?? [], FACADES.map((facade) => facade.key));
   const context = { root, manifest, baselineDir, options, entries: packageEntriesOf(root, manifest, baselineDir), shared, policies: screened.valid };
   const facades = FACADES.map((facade) => compareFacade(context, facade, baselineExports[facade.key]));
-  const findings = [...screened.rejected.map((rejection) => policyFinding("manifest", rejection)), ...facades.flatMap((facade) => [...facade.findings,
+  const unlisted = unlistedLiteralUses(context, baselineExports, facades.flatMap((facade) => facade.findings));
+  const findings = [...unlisted, ...[...screened.rejected, ...unions.rejected].map((rejection) => policyFinding("manifest", rejection)), ...facades.flatMap((facade) => [...facade.findings,
     ...facade.skipped.notExportedByBaselineSource.map((name) => ({ facade: facade.facade, name, code: 0, kind: "baseline-name-not-exported", message: "recorded baseline name is not exported by the baseline source" }))])];
   const unifiedBrands = [...brands.shared.values()].reduce((total, keys) => total + keys.size, 0);
   const rejectedPolicies = findings.filter((finding) => finding.kind === "policy-invalid").map((finding) => ({ policy: finding.name, reason: finding.message }));
-  return { unchangedModules: shared.modules.size, unifiedBrands, brandsOnlyInOneTree: brands.unmatched, outputPolicies: facades.flatMap((facade) => facade.applied).sort(), rejectedPolicies,
+  return { unchangedModules: shared.modules.size, unifiedBrands, brandsOnlyInOneTree: brands.unmatched, outputPolicies: facades.flatMap((facade) => facade.applied).sort(), literalUnions: unions.applied, rejectedPolicies,
     facades: facades.map(({ findings: _dropped, ...rest }) => rest), findings, passed: findings.length === 0 };
 }
 

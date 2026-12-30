@@ -94,13 +94,16 @@ function dependencyFindings(allow, packageJson) {
   });
 }
 
+/** Fields only this repository's own development uses. */
+const DEVELOPMENT_FIELDS = ["devDependencies", "workspaces", "packageManager"];
+
 /** Findings for fields a published package must not carry: private, lifecycle scripts, development fields. */
 function publicationFieldFindings(packageJson) {
   const findings = [];
   if (packageJson.private === true) findings.push({ file: "package.json", kind: "public-package-is-private" });
   const scripts = Object.keys(packageJson.scripts ?? {}).filter((name) => LIFECYCLE_SCRIPTS.includes(name));
   if (scripts.length > 0) findings.push({ file: "package.json", kind: "lifecycle-script-present", scripts });
-  if (packageJson.devDependencies !== undefined || packageJson.workspaces !== undefined) findings.push({ file: "package.json", kind: "development-field-present" });
+  if (DEVELOPMENT_FIELDS.some((field) => packageJson[field] !== undefined)) findings.push({ file: "package.json", kind: "development-field-present" });
   return findings;
 }
 
