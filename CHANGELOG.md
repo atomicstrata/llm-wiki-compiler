@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `llmwiki ingest-session` keeps only the text of ChatGPT messages that contain an image or voice recording. Before, each such part was saved as "[object Object]", which could also become the title. Thanks to gvdnikhil ([#419](https://github.com/atomicstrata/llm-wiki-compiler/pull/419)).
+
 ## [1.8.0] - 2026-12-29
 
 Read more kinds of sources, read long ones in sections, and preview a compile
