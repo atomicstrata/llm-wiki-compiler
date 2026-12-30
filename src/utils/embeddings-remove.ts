@@ -63,10 +63,13 @@ export async function dropSupersededJson(root: string): Promise<void> {
   await unlinkConfinedLeafDurable(root, path.join(root, EMBEDDINGS_FILE), path.dirname(path.join(root, EMBEDDINGS_FILE)));
 }
 
-/** Force one file's bytes to disk. */
+/** Force one file's bytes to disk. Anything but a regular file is refused: a directory can be synced too, and holds no vectors. */
 async function syncLeaf(leaf: string): Promise<void> {
   const handle = await openLeafForSync(leaf);
-  try { await handle.sync(); }
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error(`not a regular file: ${leaf}`);
+    await handle.sync();
+  }
   finally { await handle.close(); }
 }
 

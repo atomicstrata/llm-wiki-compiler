@@ -129,6 +129,13 @@ describe("binaryEmbeddings", () => {
     expect(await vectorFiles()).toEqual([BINARY_FILE]);
   });
 
+  it("keeps the JSON file when a directory stands in the binary one's place", async () => {
+    await mkdir(fileOf(BINARY_FILE), { recursive: true });
+    await writeFile(fileOf(JSON_FILE), "{}");
+    await expect(dropSupersededJson(root)).rejects.toThrow();
+    expect(await vectorFiles()).toEqual([BINARY_FILE, JSON_FILE]);
+  });
+
   it("rejects and leaves the JSON store as it was when its vectors do not fit the binary form", async () => {
     const tooLargeForFloat32 = 1e39;
     const calls: string[] = [];
