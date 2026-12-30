@@ -35,6 +35,7 @@ describe("an answer that cannot be used", () => {
     { label: "a source's answer that is no JSON", purpose: "compile.extract-concepts", answer: "Sorry.", reason: "invalid_concepts", next: "compile.generate-page" },
     { label: "a source without concepts", purpose: "compile.extract-concepts", answer: concepts(), reason: "unusable_concepts", next: "compile.generate-page" },
     { label: "an empty page", purpose: "compile.generate-page", answer: " \n", reason: "empty_text", next: "compile.generate-seed-page" },
+    { label: "a page of nothing but a reference to a line that does not exist", purpose: "compile.generate-page", answer: "^[9999]", reason: "empty_text", next: "compile.generate-seed-page" },
     { label: "an empty seed page", purpose: "compile.generate-seed-page", answer: "", reason: "empty_text", next: "compile.embed-documents" },
   ])("is named with all others beside it, and nothing after it is asked for: $label", async ({ purpose, answer, reason, next }) => {
     const seedPages = ["Overview", "Second", "Third"].map((title) => ({ title, kind: "overview", summary: "All." }));
@@ -87,14 +88,14 @@ describe("checkCompilerAnswer", () => {
   const vectors = { kind: "embedding", model: MODELS.embedding, call: { purpose: "compile.embed-documents", inputs: ["a", "b"] } } as const;
 
   it("accepts what a compile can use", () => {
-    for (const answer of [concepts(GOOD), concepts(), JSON.stringify({ concepts: JSON.stringify([GOOD]) })]) expect(checkCompilerAnswer(extraction, answer)).toBeUndefined();
+    for (const answer of [concepts(GOOD), concepts({ ...GOOD, tags: ["one"] }), concepts(), JSON.stringify({ concepts: JSON.stringify([GOOD]) })]) expect(checkCompilerAnswer(extraction, answer)).toBeUndefined();
     expect(checkCompilerAnswer(page, "Text.")).toBeUndefined();
     expect(checkCompilerAnswer(vectors, [[1, 2], [3, 4]])).toBeUndefined();
   });
 
   it("says what is wrong with anything else", () => {
-    for (const answer of ["{", "[]", "{}", concepts(GOOD, { concept: "Beta" }), concepts({ ...GOOD, concept: "!?" })]) expect(checkCompilerAnswer(extraction, answer)).toBe("invalid_concepts");
+    for (const answer of ["{", "[]", "{}", concepts(GOOD, { concept: "Beta" }), concepts({ ...GOOD, concept: "!?" }), concepts({ ...GOOD, tags: [1, 2] })]) expect(checkCompilerAnswer(extraction, answer)).toBe("invalid_concepts");
     for (const answer of ["", "\n ", undefined, null, { text: "Text." }]) expect(checkCompilerAnswer(page, answer)).toBe("empty_text");
-    for (const answer of [undefined, "ab", [[1, 2]], [[1, 2], [3]], [[1, 2], [3, 4], [5, 6]], [[1, 2], [3, Number.NaN]], [[1, 2], [3, "4"]]]) expect(checkCompilerAnswer(vectors, answer)).toBe("invalid_vectors");
+    for (const answer of [undefined, "ab", [[1, 2]], [[1, 2], [3]], [[1, 2], [3, 4], [5, 6]], [[1, 2], [3, Number.NaN]], [[1, 2], [3, "4"]], [[1, 2], [3, 1e39]]]) expect(checkCompilerAnswer(vectors, answer)).toBe("invalid_vectors");
   });
 });

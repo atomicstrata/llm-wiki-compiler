@@ -49,6 +49,11 @@ const PUBLIC_RUNTIME_EXPORTS: Readonly<Record<string, string>> = {
   // The host execution API exposes the runner and its stable refusal type.
   CompilerOperationError: "function",
   runCompilerOperation: "function",
+  // A host compile that waits for its answers, with the ids and the check of the answers a host saves.
+  COMPILER_STEP_CONTRACT: "number",
+  checkCompilerAnswer: "function",
+  compilerRequestId: "function",
+  runCompilerStep: "function",
   // What an SDK host checks before it relies on an option.
   PromptLimitError: "function",
   SDK_FEATURES: "object",

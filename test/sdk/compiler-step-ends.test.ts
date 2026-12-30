@@ -170,12 +170,12 @@ describe("a step", () => {
     const asked: string[] = [];
     const end = await step({ complete: async ({ id }) => { asked.push(id); return undefined; } });
     expect(asked).toHaveLength(4);
-    expect(end).toEqual({ status: "waiting", pending: asked });
+    expect(end).toMatchObject({ status: "waiting", pending: asked });
   });
 
   it("refuses what it cannot do before it asks for anything", async () => {
     const complete = async (): Promise<never> => { throw new Error("asked"); };
-    await expect(step({ complete }, { sectionBytes: 5_000 })).rejects.toMatchObject({ code: "unsupported_option" });
+    await expect(step({ complete }, { sectionBytes: 5_000 } as object)).rejects.toMatchObject({ code: "unsupported_option" });
     await expect(step({ complete }, { compiledAt: undefined })).rejects.toMatchObject({ code: "operation_invalid" });
     await writeFile(path.join(root, ".llmwiki", "config.json"), JSON.stringify({ version: 1, review: { hold: ["all"] } }));
     await expect(step({ complete })).rejects.toMatchObject({ code: "unsupported_option" });

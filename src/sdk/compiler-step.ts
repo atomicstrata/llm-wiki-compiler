@@ -4,9 +4,7 @@
  * answers the host has saved. Where one is missing the step goes on with all
  * work that does not need it, and ends by naming the requests still open.
  *
- * Not exported from the package yet: the check that a step has the same input
- * as the one before, the check of saved answers, and sources read in sections
- * are still missing.
+ * Sources read in sections are not supported yet.
  */
 import path from "node:path";
 import { loadReviewPolicy } from "../review/config.js";
@@ -19,6 +17,7 @@ import { checkCompilerAnswer, type CompilerAnswerProblem } from "./compiler-answ
 import { runOperation } from "./compiler-operation.js";
 import type { CompilerChatCall, CompilerEmbeddingCall, CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
 import { compilerRequestId, type CompilerRequest } from "./compiler-request-id.js";
+import { compilerRunId } from "./compiler-run-id.js";
 
 /** What the host saves an answer under. */
 export interface CompilerCallId {
@@ -37,18 +36,20 @@ export interface CompilerStepModels extends Omit<CompilerOperationModels, "compl
 type CompileRequest = Extract<CompilerOperationRequest, { kind: "compile" }>;
 
 /** The input of one step: a `runCompilerOperation` compile whose answers may be missing. */
-export type CompilerStepRequest = Omit<CompileRequest, "kind" | "models" | "compiledAt"> & Readonly<{
+export type CompilerStepRequest = Omit<CompileRequest, "kind" | "models" | "compiledAt" | "sectionBytes"> & Readonly<{
   /** The same for every step of a compile; with the current time every step would ask for everything again. */
   compiledAt: string;
   models: CompilerStepModels;
   /** The host's label for what shapes an answer and the compiler cannot see, such as a token limit. Part of every id. */
   modelSettings: string;
+  /** From the first step's result. A step on a changed project, or with other options, rejects with `step_mismatch`. */
+  runId?: string;
 }>;
 
 /** How a step ended. */
 export type CompilerStepResult =
-  | { readonly status: "done"; readonly result: CompileResult }
-  | { readonly status: "waiting"; readonly pending: readonly string[] };
+  | { readonly status: "done"; readonly runId: string; readonly result: CompileResult }
+  | { readonly status: "waiting"; readonly runId: string; readonly pending: readonly string[] };
 
 /** The answers of one step: every request is looked up once, and the missing ones are kept by id. */
 class StepAnswers {
@@ -91,7 +92,9 @@ class StepAnswers {
   }
 
   /** Note that the compile cannot use the answer to `call`, although it fits. */
-  readonly onUnusable = (call: CompilerChatCall): never => this.refuse(compilerRequestId(this.chatRequest(call), this.modelSettings), "unusable_concepts");
+  readonly onUnusable = (call: CompilerChatCall): never => this.refuse(
+    compilerRequestId(this.chatRequest(call), this.modelSettings), call.purpose === "compile.extract-concepts" ? "unusable_concepts" : "empty_text",
+  );
 
   /** The callbacks the ordinary operation runs with. */
   callbacks(): Pick<CompilerOperationModels, "complete" | "embed"> {
@@ -103,12 +106,10 @@ class StepAnswers {
   }
 }
 
-/** Refuse what a step cannot do before the first request is asked for. */
-async function requireStep(request: CompilerStepRequest): Promise<void> {
+/** Refuse a request that is incomplete or asks for what a step cannot do. */
+function requireStep(request: CompilerStepRequest): void {
   if (typeof request.compiledAt !== "string" || typeof request.modelSettings !== "string") throw new CompilerOperationError("operation_invalid");
-  if (request.sectionBytes !== undefined) throw new CompilerOperationError("unsupported_option");
-  // A page that is sent to review never becomes part of the result, so such a compile cannot end.
-  if (!isPolicyOff(await loadReviewPolicy(path.resolve(request.root)))) throw new CompilerOperationError("unsupported_option");
+  if (Object.hasOwn(request, "sectionBytes")) throw new CompilerOperationError("unsupported_option");
 }
 
 /**
@@ -119,19 +120,24 @@ async function requireStep(request: CompilerStepRequest): Promise<void> {
  * them and calls again.
  */
 export async function runCompilerStep(request: CompilerStepRequest): Promise<CompilerStepResult> {
-  const { modelSettings, models: given, ...options } = captureCompileOptions({ ...request, content: { ...request.content } });
+  const { modelSettings, runId: expected, models: given, ...options } = captureCompileOptions({ ...request, content: { ...request.content } });
   // As with the options, what counts is the call: the ids and the vectors must name the same models to the end.
   const models = { ...given, chat: { ...given.chat }, extraction: given.extraction && { ...given.extraction }, embedding: { ...given.embedding } };
-  await requireStep(request);
+  requireStep(request);
+  const root = path.resolve(options.root);
+  const runId = await compilerRunId(root, { options, models, modelSettings });
+  if (expected !== undefined && expected !== runId) throw new CompilerOperationError("step_mismatch");
+  // A page that is sent to review never becomes part of the result, so such a compile cannot end.
+  if (!isPolicyOff(await loadReviewPolicy(root))) throw new CompilerOperationError("unsupported_option");
   const answers = new StepAnswers(models, modelSettings);
   try {
     const result = await runOperation({ ...options, kind: "compile", models: { ...models, ...answers.callbacks() } }, answers.onUnusable);
-    if (answers.pending.size + answers.unusable.size === 0) return { status: "done", result: result as CompileResult };
+    if (answers.pending.size + answers.unusable.size === 0) return { status: "done", runId, result: result as CompileResult };
   } catch (error) {
     if (!(error instanceof AnswerPending)) throw error;
   }
   if (answers.unusable.size > 0) {
     throw new CompilerOperationError("answer_unusable", { answers: [...answers.unusable].map(([id, reason]) => ({ id, reason })) });
   }
-  return { status: "waiting", pending: [...answers.pending] };
+  return { status: "waiting", runId, pending: [...answers.pending] };
 }

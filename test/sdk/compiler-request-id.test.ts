@@ -29,6 +29,11 @@ describe("the id of a request", () => {
     expect(idOf(EMBEDDING)).toBe("bc93e8ceb79a5689222a2ac33d33f6d72c5c80f3c7ab9915a8b59023a3811452");
   });
 
+  it("is the one the guide shows", () => {
+    const call = { purpose: "compile.generate-page", system: "Write.", messages: [{ role: "user", content: "Go on." }] } as const;
+    expect(idOf({ kind: "chat", attempt: 1, model: { provider: "host", model: "writer" }, call })).toBe("c1149eaf8b347a1decabd5eda480b1309dd516b707ed3aa4af3f869a358d1d27");
+  });
+
   it("does not depend on the order of fields, on absent ones, or on what a host adds", () => {
     const { purpose, system, messages, tool } = CHAT.call;
     expect(idOf({ ...CHAT, call: { tool, messages, system, purpose } })).toBe(idOf(CHAT));
