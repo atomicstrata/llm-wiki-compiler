@@ -97,4 +97,15 @@ describe("resolveLinks", () => {
     const content = await readPage("existing");
     expect(content).toContain("[[new-concept|New Concept]]");
   });
+
+  it("links the longest title when one title is part of another", async () => {
+    await writePage("alpha", "Alpha", "Working Memory differs from memory.");
+    await writePage("memory", "Memory", "About memory.");
+    await writePage("working-memory", "Working Memory", "Working Memory is limited, and memory is not.");
+
+    await resolveAndApply(["alpha", "working-memory"], []);
+    expect(await readPage("alpha")).toContain("[[working-memory|Working Memory]] differs from [[memory|Memory]].");
+    // A page's own title is not linked, and neither is the shorter title inside it.
+    expect(await readPage("working-memory")).toContain("Working Memory is limited, and [[memory|Memory]] is not.");
+  });
 });
