@@ -74,6 +74,24 @@
             "group": "Configuration",
             "pages": [
               "configuration/providers",
+              {
+                "group": "Third-party gateways",
+                "expanded": false,
+                "pages": [
+                  "configuration/gateways",
+                  "configuration/gateways/atlara",
+                  "configuration/gateways/atlascloud",
+                  "configuration/gateways/hopscotch",
+                  "configuration/gateways/kunavo",
+                  "configuration/gateways/morse",
+                  "configuration/gateways/nodecode",
+                  "configuration/gateways/orcarouter",
+                  "configuration/gateways/runcrate",
+                  "configuration/gateways/sidehop",
+                  "configuration/gateways/straitly",
+                  "configuration/gateways/trustedrouter"
+                ]
+              },
               "configuration/environment-variables",
               "configuration/review-policy",
               "configuration/schema",

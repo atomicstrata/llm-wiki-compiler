@@ -1,0 +1,39 @@
+---
+title: "Morse"
+description: "Use Morse as a third-party gateway for llmwiki."
+---
+
+The `morse` provider routes chat and tool calls through [Morse](https://trymorse.ai/inference), which calls itself a private inference API, with an OpenAI-compatible endpoint at `https://inference.trymorse.ai/v1` whose catalogue includes uncensored open-weight models alongside standard ones.
+
+<Warning>
+  The default model, `z-ai/glm-5.3-flash-uncensored`, is an abliterated (modified to refuse less), uncensored variant. Morse's [catalogue](https://inference.trymorse.ai/v1/models) lists a single provider for it, `heabsy`, on its private tier. "Private" is Morse's own term: its [privacy tier docs](https://trymorse.ai/inference/docs/privacy-tiers) say the provider keeps nothing under a contract or its published policy, and call that "a promise, not a proof". Set `LLMWIKI_MODEL` to choose a model explicitly. The CLI warns once per process unless output is quiet when you do not; the SDK and the MCP server do not warn, so pin the model there. A future release will require it.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `morse` |
+| `MORSE_API_KEY` | Yes | Your Morse API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `z-ai/glm-5.3-flash-uncensored`; must be a model that supports tool calls |
+
+**Setup**
+
+Embeddings are not wired up for Morse in llmwiki, so either turn embedding refreshes off as below or route them to another backend (see [Embeddings](/configuration/environment-variables#embeddings)).
+
+```bash
+export LLMWIKI_PROVIDER=morse
+export MORSE_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+Morse embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Morse for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=morse
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
