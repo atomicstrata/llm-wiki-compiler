@@ -249,6 +249,7 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
       workDone("writing-pages");
       return { entry, result };
     },
+    ({ result }) => Boolean(result.error ?? result.candidate),
   );
   const errors: string[] = [];
   const candidates: string[] = [];

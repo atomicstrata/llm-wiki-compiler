@@ -36,6 +36,7 @@
  * configuration (including strict mode) and the process output stay AMBIENT.
  */
 
+import { AnswerPending } from "./answer-pending.js";
 import {
   diskEmbeddingWriterSources,
   updateEmbeddingsLockedCoreFrom,
@@ -138,11 +139,14 @@ export async function refreshEmbeddingsFrom(sources: EmbeddingRefreshSources, ch
   // leaves a durable retry list even though source-state already marks sources current.
   await retry.recordPending();
   const failure = await attemptAndSettle(sources.writer, retry, scope);
-  if (failure !== undefined) {
+  // A missing answer is no failure, but it must not keep deferred work from being reported.
+  const pending = failure instanceof AnswerPending;
+  if (failure !== undefined && !pending) {
     const message = failure instanceof Error ? failure.message : String(failure);
     handleSafeEmbeddingFailure(failure, `Skipped embeddings update: ${message}`);
   }
   reportDeferredWork(retry.deferred);
+  if (pending) throw failure;
   return retry.deferred.length === 0;
 }
 
@@ -160,6 +164,8 @@ async function attemptAndSettle(
   try {
     result = await updateEmbeddingsLockedCoreFrom(writer, retry.pageIds, (ids, hashes) => retry.prepare(ids, hashes), scope, retry.recorder);
   } catch (err) {
+    // A compile in steps still waits for an answer: this copy is thrown away, so there is nothing to settle.
+    if (err instanceof AnswerPending) return err;
     failure = err;
   }
   try {

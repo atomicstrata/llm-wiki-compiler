@@ -10,6 +10,7 @@
  * results feed the page-generation phase in the orchestration spine.
  */
 
+import { unlessFailed } from "../utils/known-failure.js";
 import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
@@ -69,7 +70,7 @@ async function extractSourcesLimited(
     const result = await extractForSource(access, file, reuse);
     workDone("reading-sources");
     return result;
-  });
+  }, (result) => result.failed === true);
 }
 
 /**
@@ -160,7 +161,7 @@ export async function runExtractionPhases(
     for (const file of lateAffected) {
       output.status("~", output.info(`${file} [shares concept with new source]`));
     }
-    const batch = await extractSourcesLimited(access, lateAffected, limit, reuse);
+    const batch = await unlessFailed(() => extractions.some((result) => result.failed), () => extractSourcesLimited(access, lateAffected, limit, reuse));
     extractions.push(...batch);
   }
 
