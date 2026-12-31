@@ -45,7 +45,7 @@ async function projectWith(wiki: Wiki): Promise<string> {
 /** The body of `slug` in `root`. */
 async function bodyOf(root: string, slug: string): Promise<string> {
   const page = await readFile(path.join(root, "wiki", "concepts", `${slug}.md`), "utf-8");
-  return page.split("---\n\n")[1].trimEnd();
+  return page.split("---\n\n")[1];
 }
 
 /** `slug`'s body after the ordinary resolver linked `wiki`. */
@@ -66,10 +66,10 @@ async function linkedByBatch(wiki: Wiki, slug: string): Promise<string> {
   return bodyOf(root, slug);
 }
 
-/** Both ways of linking `wiki` leave `expected` as the body of `slug`. */
+/** Both ways of linking `wiki` leave `expected`, and the line end after it, as the body of `slug`. */
 async function expectLinked(wiki: Wiki, slug: string, expected: string): Promise<void> {
-  expect(await linkedByCompile(wiki, slug)).toBe(expected);
-  expect(await linkedByBatch(wiki, slug)).toBe(expected);
+  expect(await linkedByCompile(wiki, slug)).toBe(`${expected}\n`);
+  expect(await linkedByBatch(wiki, slug)).toBe(`${expected}\n`);
 }
 
 const WORKING_MEMORY = ["working-memory", "Working Memory", "A page."] as const;
@@ -130,6 +130,13 @@ describe("linking and the titles a wiki already has", () => {
     const expected = "[[beta|Memory]](/u) and [[alpha|Memory]].\n\n[beta|Memory]: /ref";
     await expectLinked({ pages, changed: ["note"] }, "note", expected);
     await expectLinked({ pages, added: ["alpha", "beta"] }, "note", expected);
+  });
+
+  it("keeps the listing's order for overlapping titles of one length", async () => {
+    const pages = [["note", "Note", "Alpha Beta Gamma."], ["a", "Beta Gamma", "A page."], ["b", "Alpha Beta", "A page."]] as const;
+    const expected = "Alpha [[a|Beta Gamma]].";
+    await expectLinked({ pages, changed: ["note"] }, "note", expected);
+    await expectLinked({ pages, added: ["a", "b"] }, "note", expected);
   });
 
   it("puts the longest title first across a long title list", async () => {

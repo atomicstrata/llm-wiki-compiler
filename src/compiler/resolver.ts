@@ -127,24 +127,33 @@ function findTitleMatches(text: string, title: string, from = 0): { start: numbe
   return matches;
 }
 
-/** Whether `text` mentions `title` as whole words anywhere, linkable or not. */
-export function mentionsTitle(text: string, title: string): boolean {
-  return findTitleMatches(text, title).length > 0;
+/** The words of a text or title, and each separator that is not white space. */
+const TEXT_PARTS = /[^\s,.:;!?()\[\]{}/"']+|\S/g;
+
+/** The parts of `text` in upper case, which joins every pair of letters the title search treats as the same. */
+function partsOf(text: string): string[] {
+  return text.toUpperCase().match(TEXT_PARTS) ?? [];
 }
 
-/** The words of a title, and each separator that is not white space. */
-const TITLE_PARTS = /[^\s,.:;!?()\[\]{}/"']+|\S/g;
+/**
+ * A test for the titles `text` mentions as whole words anywhere, linkable or
+ * not. Mentions start and end between words, so a mentioned title has all its
+ * parts in the text: most titles are ruled out by looking those up, and only
+ * the others are searched for.
+ */
+export function mentionedIn(text: string): (title: LinkableTitle) => boolean {
+  const parts = new Set(partsOf(text));
+  return ({ title }) => partsOf(title).every((part) => parts.has(part)) && findTitleMatches(text, title).length > 0;
+}
 
 /**
  * A test for the titles whose mention can overlap a mention of one of `titles`.
- * Mentions start and end between words, so two that overlap have a word or a
- * separator in common. Upper case joins every pair of letters the title search
- * treats as the same.
+ * Two mentions that overlap in more than white space have a word or a separator
+ * in common, so a title without one in common is left out.
  */
 export function canOverlap(titles: readonly LinkableTitle[]): (title: LinkableTitle) => boolean {
-  const partsOf = ({ title }: LinkableTitle): string[] => title.toUpperCase().match(TITLE_PARTS) ?? [];
-  const parts = new Set(titles.flatMap(partsOf));
-  return (title) => partsOf(title).some((part) => parts.has(part));
+  const parts = new Set(titles.flatMap(({ title }) => partsOf(title)));
+  return ({ title }) => partsOf(title).some((part) => parts.has(part));
 }
 
 /**
@@ -215,7 +224,7 @@ export function addWikilinks(
   selfTitle: string,
   known?: readonly LinkableTitle[],
 ): string {
-  const isMentioned = (page: LinkableTitle): boolean => mentionsTitle(body, page.title);
+  const isMentioned = mentionedIn(body);
   const mentioned = titles.filter(isMentioned);
   if (mentioned.length === 0) return body;
   // A wiki can have thousands of titles; only those in the body are compared with each mention.

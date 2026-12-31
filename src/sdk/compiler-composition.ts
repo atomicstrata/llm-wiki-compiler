@@ -8,7 +8,7 @@ export { withQuiet } from "../utils/output.js";
 export type * from "./core-types.js";
 export { initProjectAtRoot } from "./scale-facade.js";
 export { runCompilerOperation } from "./compiler-operation.js";
-export { CompilerOperationError } from "./compiler-model-scope.js";
+export { CompilerOperationError, type CompilerPageLimit } from "./compiler-model-scope.js";
 export { runCompilerStep, type CompilerCallId, type CompilerStepModels, type CompilerStepRequest, type CompilerStepResult } from "./compiler-step.js";
 export { checkCompilerAnswer, type CompilerAnswerProblem, type CompilerUnusableAnswer } from "./compiler-answer.js";
 export { COMPILER_STEP_CONTRACT, compilerRequestId, type CompilerRequest } from "./compiler-request-id.js";

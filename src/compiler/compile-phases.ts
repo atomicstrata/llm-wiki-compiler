@@ -15,7 +15,11 @@
  * review-mode compile, not a second pipeline written for another backend.
  */
 
+import path from "node:path";
 import { requirePagesFit } from "./prompt-fit.js";
+import { CONCEPTS_DIR } from "../utils/constants.js";
+import { requireHostRoomForPages } from "../utils/embeddings-page-limit.js";
+import { qualifiedPageId } from "../utils/page-id.js";
 import { expectWork, workDone } from "../utils/compile-progress.js";
 import pLimit from "p-limit";
 import type { CompileAccess, PendingSourceState } from "./compile-access.js";
@@ -235,6 +239,7 @@ export async function generatePagesPhase(input: PageGenerationInput): Promise<Pa
   // derive candidates/review by iterating outcomes in source order. A fatal page
   // failure stops admission and rejects here, after in-flight pages settle and
   // before any live commit.
+  requireHostRoomForPages(concepts.filter((entry) => !entry.refresh).map((entry) => qualifiedPageId(path.basename(CONCEPTS_DIR), entry.slug)));
   expectWork("writing-pages", merged.length);
   const outcomes: GeneratedOutcome[] = await runLimitedUntilFailure(
     pLimit(input.concurrency),
