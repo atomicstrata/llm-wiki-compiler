@@ -1,0 +1,49 @@
+---
+title: "Atlas Cloud"
+description: "Use Atlas Cloud as a third-party gateway for llmwiki."
+---
+
+The `atlascloud` provider routes calls through [Atlas Cloud](https://www.atlascloud.ai), a hosted gateway exposing an OpenAI-compatible API across models from several vendors. Model names are namespaced by publisher (for example `qwen/qwen3.5-35b-a3b`).
+
+<Warning>
+  Atlas Cloud's [data retention policy](https://www.atlascloud.ai/data-retention) states that customer content may be retained for up to seven days on its standard services, that zero data retention is offered to eligible enterprise customers, and that where a third-party model provider is involved, that provider's own retention and training practices may apply.
+</Warning>
+
+Namespaced model ids do not receive automatic reasoning-prefix detection. If
+the selected model requires `max_completion_tokens`, set
+`LLMWIKI_OPENAI_TOKEN_PARAM=max_completion_tokens`; configure reasoning effort
+only with a value that model supports. See
+[OpenAI-compatible request options](/configuration/environment-variables#openai-compatible-request-options).
+
+`LLMWIKI_PROVIDER` also accepts `atlas-cloud` and `atlas` as aliases.
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `atlascloud` (or `atlas-cloud`, `atlas`) |
+| `ATLASCLOUD_API_KEY` | Yes | Your Atlas Cloud API key. `ATLAS_CLOUD_API_KEY` is accepted as an alternative |
+| `LLMWIKI_MODEL` | No | Model override. Must be a namespaced id from Atlas Cloud's catalogue, in the same form as the default `qwen/qwen3.5-35b-a3b` |
+| `ATLASCLOUD_BASE_URL` | No | Override the API base URL. `ATLAS_CLOUD_BASE_URL` is accepted as an alternative |
+
+**Setup**
+
+```bash
+export LLMWIKI_PROVIDER=atlascloud
+export ATLASCLOUD_API_KEY=<your-key>
+llmwiki compile
+```
+
+**Choosing a model**
+
+`llmwiki compile` extracts concepts through a tool call and requires the model to return tool arguments, so an override must be a model Atlas Cloud lists as supporting tools. The default, `qwen/qwen3.5-35b-a3b`, does. A model without tool support fails on the first extraction request rather than degrading. An earlier version of this page gave `deepseek-ai/deepseek-v3.2` as an example; that id is no longer in Atlas Cloud's [public catalogue](https://api.atlascloud.ai/api/v1/models).
+
+**Embeddings**
+
+Atlas Cloud embeddings are not wired up in llmwiki, so the provider fails closed rather than inheriting OpenAI's embedding semantics. To keep Atlas Cloud for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=atlascloud
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
