@@ -7,7 +7,6 @@
  *   - happy paths for transcript parsers (.vtt, .srt, .txt)
  *   - tightened .txt transcript heuristic: requires repeated speaker + 2 distinct names
  *   - PDF title resolution (preserves Info.Title, falls back to filename)
- *   - image ingest surfaces a clear error when the active provider is non-vision
  *   - YouTube URL detection routes to the transcript handler
  *
  * Heavy lifting (real PDF parsing, real Anthropic vision calls, real YouTube
@@ -22,7 +21,6 @@ import { detectSourceType, buildDocument, enforceCharLimit } from "../src/comman
 import { parseFrontmatter } from "../src/utils/markdown.js";
 import ingestTranscript, { isYoutubeUrl } from "../src/ingest/transcript.js";
 import { resolveTitle } from "../src/ingest/pdf.js";
-import ingestImage from "../src/ingest/image.js";
 
 const tempDirsToCleanup: string[] = [];
 
@@ -319,20 +317,5 @@ describe("PDF ingest helpers", () => {
   it("resolveTitle ignores empty Info.Title", () => {
     const title = resolveTitle("/tmp/spec.pdf", { Title: "   " });
     expect(title).toBe("spec");
-  });
-});
-
-describe("image ingest provider gating", () => {
-  it("throws a clear error when the active provider is not Anthropic", async () => {
-    const original = process.env.LLMWIKI_PROVIDER;
-    process.env.LLMWIKI_PROVIDER = "ollama";
-    try {
-      await expect(ingestImage("/tmp/anything.png")).rejects.toThrow(
-        /Image ingest requires the Anthropic provider/,
-      );
-    } finally {
-      if (original === undefined) delete process.env.LLMWIKI_PROVIDER;
-      else process.env.LLMWIKI_PROVIDER = original;
-    }
   });
 });

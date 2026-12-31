@@ -123,6 +123,11 @@ export function ensureCompileProviderAvailable(refreshEmbeddings = true): void {
   ensureRequiredProvidersAvailable(refreshEmbeddings && !embeddingsDisabled());
 }
 
+/** Throw unless the chat provider is available, for an entry point that never embeds. */
+export function ensureActiveChatProviderAvailable(): void {
+  ensureRequiredProvidersAvailable(false);
+}
+
 /** Chat providers whose own embedding call always fails, so embeddings need a separate backend. */
 const EMBEDDING_INCAPABLE_CHAT_PROVIDERS: readonly string[] = ["codex-agent", "converse", "runcrate", "morse", "nodecode", "atlara", "hopscotch", "straitly", "trustedrouter", "kunavo", "sidehop"];
 

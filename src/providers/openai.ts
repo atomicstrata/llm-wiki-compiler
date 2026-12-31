@@ -8,7 +8,7 @@
 import type OpenAI from "openai";
 import { requireOnUse } from "../utils/require-on-use.js";
 import { normalizeUsage, recordUsage, usageEnabled } from "./usage.js";
-import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
+import type { LLMImage, LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
 import { EMBEDDING_MODELS, OPENAI_DEFAULT_TIMEOUT_MS } from "../utils/constants.js";
 import * as output from "../utils/output.js";
 import { assertVectorValid, normalizeEmbeddingData } from "../utils/embeddings-validate.js";
@@ -241,10 +241,24 @@ export class OpenAIProvider implements LLMProvider {
 
   /** Send a single non-streaming completion request. */
   async complete(system: string, messages: LLMMessage[], maxTokens: number): Promise<string> {
-    const response = await this.client.chat.completions.create({
-      ...this.requestBase(system, messages, maxTokens),
-    });
+    return this.sendCompletion(this.requestBase(system, messages, maxTokens));
+  }
 
+  /**
+   * Send an image as a data URL. Every OpenAI-compatible provider inherits this;
+   * whether the model can read the image is for the endpoint to say.
+   */
+  async describeImage(prompt: string, image: LLMImage, maxTokens: number): Promise<string> {
+    const url = `data:${image.mediaType};base64,${image.data}`;
+    return this.sendCompletion({
+      ...this.requestBase("", [], maxTokens),
+      messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }, { type: "text", text: prompt }] }],
+    });
+  }
+
+  /** Send a prepared non-streaming request, record its usage and return the text. */
+  private async sendCompletion(request: OpenAI.ChatCompletionCreateParamsNonStreaming): Promise<string> {
+    const response = await this.client.chat.completions.create(request);
     recordUsage(() => ({ provider: "openai", model: response.model || this.model, requestId: response._request_id, responseId: response.id, operation: "complete", usage: openaiUsage(response.usage) }));
     return response.choices[0]?.message?.content ?? "";
   }

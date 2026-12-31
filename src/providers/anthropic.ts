@@ -8,7 +8,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ClientOptions } from "@anthropic-ai/sdk";
 import { normalizeUsage, recordUsage, usageEnabled } from "./usage.js";
-import type { LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
+import type { LLMImage, LLMProvider, LLMMessage, LLMTool } from "../utils/provider.js";
 import { VoyageEmbeddingProvider } from "./voyage-embed.js";
 import { resolveToolChoice, type ToolChoiceMode } from "./tool-choice.js";
 
@@ -81,13 +81,22 @@ export class AnthropicProvider extends VoyageEmbeddingProvider implements LLMPro
 
   /** Send a single non-streaming completion request. */
   async complete(system: string, messages: LLMMessage[], maxTokens: number): Promise<string> {
-    const response = await (await this.loadClient()).messages.create({
+    return this.sendMessage({ model: this.model, max_tokens: maxTokens, system, messages });
+  }
+
+  /** Send an image as a base64 content block. */
+  async describeImage(prompt: string, image: LLMImage, maxTokens: number): Promise<string> {
+    const source = { type: "base64" as const, media_type: image.mediaType, data: image.data };
+    return this.sendMessage({
       model: this.model,
       max_tokens: maxTokens,
-      system,
-      messages,
+      messages: [{ role: "user", content: [{ type: "image", source }, { type: "text", text: prompt }] }],
     });
+  }
 
+  /** Send a prepared non-streaming request, record its usage and return the text. */
+  private async sendMessage(request: Anthropic.MessageCreateParamsNonStreaming): Promise<string> {
+    const response = await (await this.loadClient()).messages.create(request);
     recordUsage(() => ({ provider: "anthropic", model: response.model || this.model, requestId: response._request_id, responseId: response.id, operation: "complete", usage: anthropicUsage(response.usage) }));
     const textBlock = response.content.find((block) => block.type === "text");
     return textBlock?.type === "text" ? textBlock.text : "";

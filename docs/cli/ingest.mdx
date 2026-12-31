@@ -27,11 +27,24 @@ Fetches `<url>` or reads `<file>` from disk, converts the content to Markdown, e
 | **YouTube transcript** | YouTube URLs (`youtube.com`, `youtu.be`) | Auto-generated or manual transcript |
 | **PDF** | Local `.pdf` file | Text extracted from the PDF, with words split by a hyphen at a line end put back together. A hyphen that belongs to the word can occasionally be lost, so "prize-" / "winning" may become "prizewinning" |
 | **Spreadsheet** | Local `.xlsx` or `.xlsm` file | A table for each visible sheet (a list if its cells are widely scattered), with cell addresses, formatted values and formulas |
-| **Image** | Local `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`, `.tif`, `.svg` | LLM-described image content |
+| **Image** | Local `.jpg`, `.jpeg`, `.png`, `.gif` or `.webp` file | The text in the image and a description of the rest, written by [your model](#images) |
 | **Transcript** | Local `.vtt`, `.srt`, or `.txt` files that contain speaker-tag or timestamp patterns | Transcript formatted as Markdown |
 | **Markdown / text** | Any other local `.md` or `.txt` file | File content verbatim |
 
 In an `.srt` file, a digit-only line is removed only as a cue number: at the start of a block, directly before a timestamp line. Other digit-only lines, such as a year or a score, stay in the transcript as caption text.
+
+### Images
+
+The image is sent to the model you already use, `LLMWIKI_MODEL` on `LLMWIKI_PROVIDER`, so that model must be able to read images. This works with Anthropic, OpenAI, Ollama and the other OpenAI-compatible providers:
+
+```bash
+export LLMWIKI_PROVIDER=openai
+export LLMWIKI_MODEL=your-vision-model
+export OPENAI_BASE_URL=http://localhost:8080/v1   # only for a compatible endpoint
+llmwiki ingest ./diagrams/system-architecture.png
+```
+
+Nothing is saved when the endpoint refuses the image or returns no text. A server that ignores the image instead of refusing it can still answer, so check the saved source the first time you use a model. The `claude-agent`, `codex-agent`, `converse` and `offline` providers cannot send images.
 
 ### Spreadsheets
 
