@@ -3,8 +3,6 @@
  * ordinary compile from the start, on a fresh copy of the project, with the
  * answers the host has saved. Where one is missing the step goes on with all
  * work that does not need it, and ends by naming the requests still open.
- *
- * Sources read in sections are not supported yet.
  */
 import path from "node:path";
 import { loadReviewPolicy } from "../review/config.js";
@@ -12,7 +10,7 @@ import { isPolicyOff } from "../review/policy.js";
 import { AnswerPending } from "../utils/answer-pending.js";
 import { captureCompileOptions } from "../utils/compile-progress.js";
 import type { CompileResult } from "../utils/types.js";
-import { CompilerOperationError } from "./compiler-model-scope.js";
+import { CompilerOperationError, type CompilerAnswerUse, type CompilerStepAnswers } from "./compiler-model-scope.js";
 import { checkCompilerAnswer, type CompilerAnswerProblem } from "./compiler-answer.js";
 import { runOperation } from "./compiler-operation.js";
 import type { CompilerChatCall, CompilerEmbeddingCall, CompilerOperationModels, CompilerOperationRequest } from "./compiler-operation-types.js";
@@ -36,7 +34,7 @@ export interface CompilerStepModels extends Omit<CompilerOperationModels, "compl
 type CompileRequest = Extract<CompilerOperationRequest, { kind: "compile" }>;
 
 /** The input of one step: a `runCompilerOperation` compile whose answers may be missing. */
-export type CompilerStepRequest = Omit<CompileRequest, "kind" | "models" | "compiledAt" | "sectionBytes"> & Readonly<{
+export type CompilerStepRequest = Omit<CompileRequest, "kind" | "models" | "compiledAt"> & Readonly<{
   /** The same for every step of a compile; with the current time every step would ask for everything again. */
   compiledAt: string;
   models: CompilerStepModels;
@@ -51,65 +49,70 @@ export type CompilerStepResult =
   | { readonly status: "done"; readonly runId: string; readonly result: CompileResult }
   | { readonly status: "waiting"; readonly runId: string; readonly pending: readonly string[] };
 
+/** A saved answer, the id of its request, and what is wrong with its form. */
+interface SavedAnswer<T> { readonly id: string; readonly answer: T; readonly problem: CompilerAnswerProblem | undefined }
+
 /** The answers of one step: every request is looked up once, and the missing ones are kept by id. */
-class StepAnswers {
+class StepAnswers implements CompilerStepAnswers {
   readonly pending = new Set<string>();
   readonly unusable = new Map<string, CompilerAnswerProblem>();
   private readonly asked = new Map<string, Promise<unknown>>();
+  /** What is wrong with the form of an answer whose caller asks again. */
+  private readonly problems = new Map<string, CompilerAnswerProblem>();
 
   constructor(private readonly models: CompilerStepModels, private readonly modelSettings: string) {}
 
-  /** The answer to `request`, or {@link AnswerPending} when the host has none. Equal requests share one. */
-  private answer<T>(request: CompilerRequest, lookUp: (call: CompilerCallId) => Promise<T | undefined>): Promise<T> {
+  /** The host's answer to `request`, or {@link AnswerPending} when it has none. Equal requests share one. */
+  private async saved<T>(request: CompilerRequest, lookUp: (call: CompilerCallId) => Promise<T | undefined>): Promise<SavedAnswer<T>> {
     const id = compilerRequestId(request, this.modelSettings);
-    const known = this.asked.get(id) ?? this.lookedUp(id, request, () => lookUp({ id, attempt: request.kind === "chat" ? request.attempt : 1 }));
+    const known = this.asked.get(id) ?? this.lookedUp(id, () => lookUp({ id, attempt: request.kind === "chat" ? request.attempt : 1 }));
     this.asked.set(id, known);
-    return known as Promise<T>;
+    const answer = await known as T;
+    return { id, answer, problem: checkCompilerAnswer(request, answer) };
   }
 
-  /** Look one id up, noting it when there is no answer or one that does not fit. */
-  private async lookedUp<T>(id: string, request: CompilerRequest, lookUp: () => Promise<T | undefined>): Promise<T> {
+  /** Look one id up, noting it when there is no answer. */
+  private async lookedUp<T>(id: string, lookUp: () => Promise<T | undefined>): Promise<T> {
     // A copy, because an equal request may read it after the host has used its list for another answer.
     const found = structuredClone(await lookUp());
-    if (found === undefined) {
-      this.pending.add(id);
-      throw new AnswerPending();
-    }
-    const reason = checkCompilerAnswer(request, found);
-    return reason ? this.refuse(id, reason) : found;
-  }
-
-  /** Note an answer to replace. The work that needs it waits, as for a missing one, so a step finds all of them. */
-  private refuse(id: string, reason: CompilerAnswerProblem): never {
-    this.unusable.set(id, reason);
+    if (found !== undefined) return found;
+    this.pending.add(id);
     throw new AnswerPending();
   }
 
   /** The chat request `call` stands for. */
-  private chatRequest(call: CompilerChatCall): CompilerRequest {
+  private chatRequest(call: CompilerChatCall, attempt = 1): CompilerRequest {
     const { chat, extraction } = this.models;
-    return { kind: "chat", call, model: call.purpose === "compile.extract-concepts" ? extraction ?? chat : chat, attempt: 1 };
+    return { kind: "chat", call, model: call.purpose === "compile.extract-concepts" ? extraction ?? chat : chat, attempt };
   }
 
-  /** Note that the compile cannot use the answer to `call`, although it fits. */
-  readonly onUnusable = (call: CompilerChatCall): never => this.refuse(
-    compilerRequestId(this.chatRequest(call), this.modelSettings), call.purpose === "compile.extract-concepts" ? "unusable_concepts" : "empty_text",
-  );
+  /** @inheritdoc */
+  readonly complete = async (call: CompilerChatCall, { attempt, answerIds }: CompilerAnswerUse): Promise<string> => {
+    // The host gets a copy: a tool it changed would change the ids of all later requests.
+    const { id, answer, problem } = await this.saved(this.chatRequest(call, attempt), (name) => this.models.complete({ ...structuredClone(call), ...name }));
+    answerIds?.push(id);
+    if (!problem) return answer;
+    if (attempt === undefined) return this.reject([id], problem);
+    this.problems.set(id, problem);
+    return "";
+  };
 
-  /** The callbacks the ordinary operation runs with. */
-  callbacks(): Pick<CompilerOperationModels, "complete" | "embed"> {
-    const { embedding, complete, embed } = this.models;
-    return {
-      complete: (call) => this.answer(this.chatRequest(call), (name) => complete({ ...call, ...name })),
-      embed: (call) => this.answer({ kind: "embedding", call, model: embedding }, (name) => embed({ ...call, ...name })),
-    };
-  }
+  /** Note answers to replace. The work that needs them waits, as for missing ones, so a step finds all of them. */
+  readonly reject = (ids: readonly string[], reason: CompilerAnswerProblem): never => {
+    for (const id of ids) this.unusable.set(id, this.problems.get(id) ?? reason);
+    throw new AnswerPending();
+  };
+
+  /** The callback for vectors; chat requests come through {@link complete}. */
+  readonly embed: CompilerOperationModels["embed"] = async (call) => {
+    const { id, answer, problem } = await this.saved({ kind: "embedding", call, model: this.models.embedding }, (name) => this.models.embed({ ...structuredClone(call), ...name }));
+    return problem ? this.reject([id], problem) : answer;
+  };
 }
 
-/** Refuse a request that is incomplete or asks for what a step cannot do. */
+/** Refuse a request without what every step needs. */
 function requireStep(request: CompilerStepRequest): void {
   if (typeof request.compiledAt !== "string" || typeof request.modelSettings !== "string") throw new CompilerOperationError("operation_invalid");
-  if (Object.hasOwn(request, "sectionBytes")) throw new CompilerOperationError("unsupported_option");
 }
 
 /**
@@ -132,7 +135,7 @@ export async function runCompilerStep(request: CompilerStepRequest): Promise<Com
   if (!isPolicyOff(await loadReviewPolicy(root))) throw new CompilerOperationError("unsupported_option");
   const answers = new StepAnswers(models, modelSettings);
   try {
-    const result = await runOperation({ ...options, root, kind: "compile", models: { ...models, ...answers.callbacks() } }, answers.onUnusable);
+    const result = await runOperation({ ...options, root, kind: "compile", models: { ...models, complete: (call) => answers.complete(call, {}), embed: answers.embed } }, answers);
     if (answers.pending.size + answers.unusable.size === 0) return { status: "done", runId, result: result as CompileResult };
   } catch (error) {
     if (!(error instanceof AnswerPending)) throw error;
