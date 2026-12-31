@@ -34,7 +34,7 @@ export const GATEWAYS = [
     keyVar: "HOPSCOTCH_API_KEY",
     defaultModel: "z-ai/glm-5.3",
     embeddings: false,
-    vendorSays: "Hopscotch says it records request metadata, not content, except prompts it refuses under its abuse rules, which it keeps encrypted for a year. Requiring zero retention from upstream providers \"is off until set\".",
+    vendorSays: "Hopscotch says it records request metadata, not content, except prompts it refuses under its abuse rules, which it keeps encrypted for a year. Requiring zero retention from upstream providers \"is off until set\", and Hopscotch calls it \"a record we keep, not a test we run\".",
   },
   {
     id: "kunavo",
@@ -84,7 +84,7 @@ export const GATEWAYS = [
     keyVar: "SIDEHOP_API_KEY",
     defaultModel: "glm-5.3",
     embeddings: false,
-    vendorSays: "Sidehop says it normally discards content after serving it, with some exceptions. With zero retention on for a key, it uses only upstreams that committed not to keep prompts.",
+    vendorSays: "Sidehop says it normally discards content after serving it, with some exceptions. With zero retention on for a key, it uses only upstreams that committed not to keep prompts, but the option is not available for every model.",
   },
   {
     id: "straitly",
@@ -92,7 +92,7 @@ export const GATEWAYS = [
     keyVar: "STRAITLY_API_KEY",
     defaultModel: "deepseek/deepseek-v4-1-flash-1017",
     embeddings: false,
-    vendorSays: "Straitly says it discards prompts and completions after delivery, and keeps billing metadata, refusal reasons and provider errors.",
+    vendorSays: "Straitly says it discards prompts and completions after delivery, and keeps billing metadata, refusal reasons and provider errors, which can quote parts of a request. It does not say who runs the default model or how long that company keeps content.",
   },
   {
     id: "trustedrouter",
@@ -100,7 +100,7 @@ export const GATEWAYS = [
     keyVar: "TRUSTEDROUTER_API_KEY",
     defaultModel: "cerebras/gpt-oss-120b",
     embeddings: false,
-    vendorSays: "TrustedRouter says ordinary inference keeps no prompts or outputs. On 27 December 2026 every route for the default model was marked zero retention.",
+    vendorSays: "TrustedRouter says ordinary inference keeps no prompts or outputs. Upstream retention depends on the route, and llmwiki does not ask for zero retention unless you set it. On 27 December 2026 every route for the default model was marked zero retention.",
   },
 ]
 
