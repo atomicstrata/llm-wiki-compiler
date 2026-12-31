@@ -13,7 +13,8 @@
 import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
-import { callClaude, rejectAnswers } from "../utils/llm.js";
+import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import {
   parseConceptExtraction,
   parseConcepts,

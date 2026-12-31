@@ -13,7 +13,8 @@ import {
   parseFrontmatter,
 } from "../utils/markdown.js";
 import { asCompileAccess, type CompileAccess, type CompileProject } from "./compile-access.js";
-import { callClaude, rejectAnswers } from "../utils/llm.js";
+import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import type { SourceSlice } from "./prompt-budget.js";
 import { fitPageRequest, type ContextPage } from "./prompt-fit.js";
 import { addObsidianMeta } from "./obsidian.js";

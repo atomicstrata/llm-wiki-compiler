@@ -13,7 +13,6 @@ import type { LLMMessage, LLMTool } from "./provider.js";
 import { note } from "./output.js";
 import { assertRequestFits } from "./prompt-limit.js";
 import { compilerModelScope, CompilerOperationError } from "../sdk/compiler-model-scope.js";
-import type { CompilerAnswerProblem } from "../sdk/compiler-answer.js";
 import type { CompilerChatPurpose } from "../sdk/compiler-operation-types.js";
 
 const DEFAULT_COMPLETION_TOKENS = 4096;
@@ -73,7 +72,7 @@ interface CallClaudeOptions {
   onToken?: (text: string) => void;
   /** Which try this is, when the caller asks again after an answer it cannot use. */
   attempt?: number;
-  /** Gets the id of the answer in a compile in steps, for {@link rejectAnswers}; stays empty in any other. */
+  /** Gets the id of the answer in a compile in steps, for `rejectAnswers`; stays empty in any other. */
   answerIds?: string[];
 }
 
@@ -92,15 +91,6 @@ export async function callClaude(options: CallClaudeOptions): Promise<string> {
     return scope.complete({ purpose, system: options.system, messages: options.messages, ...(tools.length === 1 && { tool: tools[0] }) }, options);
   }
   return callAmbientProvider(options);
-}
-
-/**
- * Say that the answers with these `ids` cannot be used, and why. A compile in steps then
- * names them to its host and goes on with other work, so this throws; for any
- * other compile it does nothing, and the caller treats the answer as failed.
- */
-export function rejectAnswers(ids: readonly string[], reason: CompilerAnswerProblem): void {
-  compilerModelScope()?.rejectAnswers(ids, reason);
 }
 
 /** Only concept extraction may use the separately configured destination. */

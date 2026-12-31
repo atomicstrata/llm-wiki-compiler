@@ -9,7 +9,8 @@
  * still read side by side, under the compile's own concurrency limit.
  */
 
-import { callClaude, rejectAnswers } from "../utils/llm.js";
+import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import { slugify } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
 import type { ExtractedConcept, ProvenanceState, TextSpan } from "../utils/types.js";
