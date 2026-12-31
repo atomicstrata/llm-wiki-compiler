@@ -15,10 +15,22 @@ import type {
 
 const storage = new AsyncLocalStorage<CompilerModelScope>();
 
+/** The numbers of a `page_limit_exceeded` refusal. */
+export interface CompilerPageLimit {
+  /** The pages that need vectors in this compile. */
+  readonly pages: number;
+  /** The most of them one compile can take. */
+  readonly maxPages: number;
+}
+
 /** Raised when a supported scope cannot admit or finish an operation. */
 export class CompilerOperationError extends Error {
-  constructor(readonly code: string) {
+  /** Only with the code `page_limit_exceeded`. */
+  readonly pageLimit?: CompilerPageLimit;
+
+  constructor(readonly code: string, pageLimit?: CompilerPageLimit) {
     super(code);
+    if (pageLimit) this.pageLimit = Object.freeze({ ...pageLimit });
     this.name = "CompilerOperationError";
   }
 }

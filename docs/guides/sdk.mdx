@@ -408,6 +408,8 @@ await runCompilerOperation({ kind: "compile", root, models, binaryEmbeddings: tr
 - `binaryEmbeddings` other than a boolean, and `maxEmbeddingBytes` other than a whole number above zero or without `binaryEmbeddings: true`, are refused with `operation_invalid` before any model call.
 - `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` are `true` in versions that support these options. Versions without them ignore the options.
 
+One `runCompilerOperation` compile can make vectors for at most 5,000 pages, and for fewer when their names are very long. A compile that would write more concept pages rejects with a `CompilerOperationError` whose `code` is `page_limit_exceeded`, after the sources are read and before the first page is requested. Pages it writes again count as well, because their text is not known yet; rebuild fewer sources at once then. When the number is only known later, because of seed pages or a new embedding model, the same code comes before any text is embedded. The error's `pageLimit` has the number of `pages` that need vectors and `maxPages`, the most of them that fit. An ordinary `compile()` has no such limit: it embeds the other pages in later compiles.
+
 #### Batch compile
 
 On a project whose segmented compile state is ready, `compile()` runs as a batch run. Its result carries `mode: "batch"` and a `batch` summary (run id, phase and counters); `concepts` and `pages` are empty. Pass `embeddings: false`; `batchSize` and `restart` are accepted on such a project and refused on any other.

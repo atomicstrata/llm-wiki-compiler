@@ -39,7 +39,8 @@ export type { CompileProgress, CompileStep, LeftOutOfPrompt, LeftOutPart, Limite
 export { CompilerOperationError, runCompilerOperation } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export type {
   CompilerChatCall, CompilerChatPurpose, CompilerEmbeddingCall, CompilerModelIdentity,
-  CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest, CompilerQueryGeneration,
+  CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest, CompilerPageLimit,
+  CompilerQueryGeneration,
 } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export { startViewer, type StartViewerOptions } from "@atomicstrata/llmwiki-core";
 export { canonicalizeWikilinks, CANONICALIZE_WIKILINKS_ALGORITHM_VERSION } from "@atomicstrata/llmwiki-core";

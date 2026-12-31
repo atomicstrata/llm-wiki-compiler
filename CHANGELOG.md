@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compile
 
+- A `runCompilerOperation` compile that needs vectors for more pages than one compile can make, 5,000 or fewer when their names are very long, is refused with the new code `page_limit_exceeded` before the first page is requested, or, when seed pages or a new embedding model make them too many, before any text is embedded. The error's `pageLimit` has both numbers. Before, such a compile failed with `compile_incomplete` after every model call.
 - Add `binaryEmbeddings` and `maxEmbeddingBytes` to `runCompilerOperation` compiles. The first saves the vectors in the smaller binary file, `embeddings.bin`, and leaves no `embeddings.json` next to it; a project that has only the JSON file is converted, and vectors that are still up to date are copied without a model call. The second is the most bytes that file may have: a compile whose vectors would not fit is refused with the code `embedding_limit_exceeded` before any text is embedded. Without the options nothing changes, and `LLMWIKI_BINARY_EMBEDDINGS` still does not affect these compiles. `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` tell whether a version supports them.
+- Adding links is much faster in a compile that adds thousands of pages. A page is searched only for titles whose words it contains; the links are the same.
 
 ### Fixed
 
