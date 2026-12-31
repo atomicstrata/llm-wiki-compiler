@@ -42,6 +42,7 @@ import {
 } from "./embeddings-store.js";
 import { diskStoredEmbeddingWrites, hostConversionDue, type StoredEmbeddingWrites } from "./embeddings-storage.js";
 import { requireHostRoom } from "./embeddings-host-limit.js";
+import { requireHostRoomForPages } from "./embeddings-page-limit.js";
 import { resolveEmbedBatchSize } from "./embeddings-batch.js";
 import { getActiveEmbeddingProviderName } from "./embedding-provider.js";
 import { releaseLock } from "./lock.js";
@@ -194,6 +195,7 @@ export async function updateEmbeddingsLockedCoreFrom(
   // takes the active identity as data and never reads the environment.
   const preservable = storeMatchesActiveEmbedding(parsedOld?.store) ? parsedOld : null;
   const { store: migrated, reembedPageIds } = migrateEmbeddingStore(preservable, collected, model);
+  requireHostRoomForPages(reembedPageIds);
   const discovered = unionReembed(reembedPageIds, changedPageIds, collected);
   // The draining caller records discovered work BEFORE any provider call and
   // removes quarantined ids. Direct callers retain the existing refresh contract.
