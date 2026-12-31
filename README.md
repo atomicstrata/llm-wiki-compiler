@@ -25,7 +25,7 @@ Install by exact version: `npm install --global llm-wiki-compiler@1.8.0`. The su
 - **See the work first.** `compile --dry-run` prints the plan without a model call, and `--rebuild-source <ids...>` compiles chosen sources again.
 - **More useful answers.** `query --pages <n>` reads more pages for one question, `llmwiki context` quotes the passages it found, and it offers looser matches, marked as such, when nothing matches strictly. [Query docs](docs/cli/query.mdx).
 - **Four new SDK methods.** `compileDryRun`, `attestPageSources`, `getSourceOriginal` and `removeSource`. Hand-written `Wiki` mocks must add them. [Upgrade notes](docs/guides/sdk-upgrade.mdx).
-- **Four more gateways.** `straitly`, `trustedrouter`, `kunavo` and `sidehop`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Provider setup](docs/configuration/providers.mdx).
+- **Four more gateways.** `straitly`, `trustedrouter`, `kunavo` and `sidehop`. llmwiki uses each for chat and tool calls only, so disable embedding refreshes or choose a separate embedding provider. [Gateway setup](docs/configuration/gateways.mdx).
 - **Provider settings stay apart.** `OPENAI_CUSTOM_HEADERS` and the other OpenAI account settings no longer reach other providers. If you used them for one, such as a proxy in front of Ollama, those headers are no longer sent.
 - **Existing wikis need no migration.** Back up a wiki you care about first.
 
@@ -395,7 +395,7 @@ Provider selection is environment-driven:
 | Kunavo | `LLMWIKI_PROVIDER=kunavo`, `KUNAVO_API_KEY`. Use a separate embedding provider or set `LLMWIKI_EMBEDDINGS=off`. |
 | Sidehop | `LLMWIKI_PROVIDER=sidehop`, `SIDEHOP_API_KEY`; separate embedding provider required when enabled, or set `LLMWIKI_EMBEDDINGS=off` |
 
-See [`docs/configuration/providers.mdx`](docs/configuration/providers.mdx) and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the provider notes before sending private sources.
+See [`docs/configuration/gateways.mdx`](docs/configuration/gateways.mdx), with one page per gateway, and [`docs/configuration/environment-variables.mdx`](docs/configuration/environment-variables.mdx). Gateways differ in who serves a request, how long content is kept, and what their default model is. Read the gateway's page before sending private sources.
 
 ## Quality and safety model
 

@@ -1,0 +1,39 @@
+---
+title: "Hopscotch"
+description: "Use Hopscotch as a third-party gateway for llmwiki."
+---
+
+The `hopscotch` provider sends chat and tool calls to [Hopscotch](https://docs.hopscotchlabs.ai/integrations/overview), an OpenAI-compatible LLM router at `https://api.hopscotchlabs.ai/v1`. Model ids are pinned `provider/model`, such as `z-ai/glm-5.3` or `anthropic/claude-sonnet-5-5`.
+
+<Warning>
+  What Hopscotch logs and what an upstream provider keeps are separate. Hopscotch [states](https://docs.hopscotchlabs.ai/manage/data-and-privacy.md) that it records metadata about a request, not its content, with one exception: prompts it refuses under its rules on child sexual abuse material and non-consensual intimate imagery are kept, encrypted, for one year. Requiring zero data retention from upstream providers is a setting that Hopscotch's [docs](https://docs.hopscotchlabs.ai/manage/zero-data-retention.md) say "is off until set", and they describe it as "a record we keep, not a test we run". Set it before sending private sources if you need it.
+</Warning>
+
+**Variables**
+
+| Variable | Required | Description |
+|---|---|---|
+| `LLMWIKI_PROVIDER` | Yes | Set to `hopscotch` |
+| `HOPSCOTCH_API_KEY` | Yes | Your Hopscotch API key |
+| `LLMWIKI_MODEL` | No | Model override. Defaults to `z-ai/glm-5.3`; must be a model that supports tool calls |
+
+**Setup**
+
+Hopscotch has no embeddings endpoint, so either turn embedding refreshes off as below or route them to another backend (see [Embeddings](/configuration/environment-variables#embeddings)).
+
+```bash
+export LLMWIKI_PROVIDER=hopscotch
+export HOPSCOTCH_API_KEY=<your-key>
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+**Embeddings**
+
+The provider fails closed on embeddings rather than inheriting OpenAI's embedding semantics. To keep Hopscotch for chat while using embeddings, route them to another backend with `LLMWIKI_EMBEDDING_PROVIDER` - see [Environment Variables](/configuration/environment-variables):
+
+```bash
+export LLMWIKI_PROVIDER=hopscotch
+export LLMWIKI_EMBEDDING_PROVIDER=openai
+export OPENAI_EMBEDDINGS_API_KEY=<your-key>
+```
