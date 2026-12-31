@@ -85,15 +85,15 @@ export async function renderMergedPage(
     relatedPages,
     linkTargets: entry.linkTargets,
   });
-  const rawPageBody = await callClaude(request);
-
-  const pageBody = canonicalizeGeneratedLinks(normalizeCitationsInBody(
-    rawPageBody,
+  const bodyFrom = (answer: string): string => canonicalizeGeneratedLinks(normalizeCitationsInBody(
+    answer,
     entry.sourceFiles,
     combinedContent,
     entry.rebuild === true,
     new Set(entry.sourceSlices?.filter(({ runs }) => runs).map(({ file }) => file)),
   ), entry);
+  // An answer can consist of nothing but references that are taken out.
+  const pageBody = bodyFrom(await callClaude({ ...request, isUsable: (answer) => bodyFrom(answer).trim() !== "" }));
 
   const frontmatter = buildMergedFrontmatter(entry, existingPage, schema, pageBody);
   reportContradictionWarnings(entry.concept.concept, entry.concept);

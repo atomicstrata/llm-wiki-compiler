@@ -30,5 +30,5 @@ export function requireHostRoomForPages(pageIds: readonly PageId[]): void {
   const planned = [...new Set(pageIds)].sort((a, b) => room(a) - room(b))
     .map((pageId) => ({ pageId, attempts: 1, contentHash: ANY_CONTENT_HASH }));
   const maxPages = fitAdmissions([], planned).admitted.length;
-  if (maxPages < planned.length) host.refuse(new CompilerOperationError("page_limit_exceeded", { pages: planned.length, maxPages }));
+  if (maxPages < planned.length) host.refuse(new CompilerOperationError("page_limit_exceeded", { pageLimit: { pages: planned.length, maxPages } }));
 }

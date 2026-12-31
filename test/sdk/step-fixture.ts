@@ -54,7 +54,7 @@ export interface Outcome {
 }
 
 /** Every file of the project at `root`, by its path. */
-async function filesOf(root: string): Promise<Record<string, string>> {
+export async function filesOf(root: string): Promise<Record<string, string>> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort();
   const texts = await Promise.all(files.map(async (file) => (await readFile(file)).toString("latin1")));
@@ -105,6 +105,7 @@ export async function inSteps(input: string, options: Options = {}, arrival: Arr
   const saved = new Map<string, unknown>();
   const waits: string[][] = [];
   const ids = new Set<string>();
+  let runId: string | undefined;
   for (let step = 0; step < MOST_STEPS; step++) {
     const root = await copyOf(input);
     const open = new Map<string, Recorded>();
@@ -120,7 +121,8 @@ export async function inSteps(input: string, options: Options = {}, arrival: Arr
       complete: async ({ id, attempt, ...call }: CompilerChatCall & CompilerCallId) => lookUp({ id, attempt, purpose: call.purpose }, () => chatAnswer(call)),
       embed: async ({ id, attempt, ...call }: CompilerEmbeddingCall & CompilerCallId) => lookUp({ id, attempt, purpose: call.purpose }, () => vectorAnswer(call)),
     };
-    const end = await runCompilerStep({ root, compiledAt: TIME, modelSettings: SETTINGS, ...options, models });
+    const end = await runCompilerStep({ root, compiledAt: TIME, modelSettings: SETTINGS, runId, ...options, models });
+    runId = end.runId;
     if (end.status === "done") return { files: await filesOf(root), result: end.result, ids: [...ids].sort(), waits };
     if ([...end.pending].sort().join() !== [...open.keys()].sort().join()) throw new Error("the step names other requests than it asked for");
     waits.push([...new Set([...open.values()].map(({ purpose }) => purpose.replace("compile.", "")))].sort());

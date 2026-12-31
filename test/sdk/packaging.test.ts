@@ -104,12 +104,12 @@ async function verifyPublicSurface(fixture: string, symbols: string[]): Promise<
 /**
  * The installed package runs a host-driven compile in both vector-file forms: JSON without the option, then the
  * binary file alone with it, and a refusal by code when the file would be too large. Exit 7: a wrong set of files;
- * exit 8: no refusal, or another one.
+ * exit 8: no refusal, or another one. Then a compile in steps, which waits three times; exit 9: other ends.
  */
 async function verifyHostVectorFile(fixture: string): Promise<void> {
   await writeFile(path.join(fixture, "probe-vectors.mjs"), `
     import { readdir } from "node:fs/promises";
-    import { initWiki, runCompilerOperation, SDK_FEATURES } from "llm-wiki-compiler";
+    import { initWiki, runCompilerOperation, runCompilerStep, SDK_FEATURES } from "llm-wiki-compiler";
     const root = "host-wiki";
     const wiki = await initWiki({ root });
     await wiki.ingestText({ title: "Alpha", text: "Alpha is a synthetic fixture source. ".repeat(6) });
@@ -128,6 +128,17 @@ async function verifyHostVectorFile(fixture: string): Promise<void> {
     if (refusal !== "embedding_limit_exceeded") process.exit(8);
     await compile({ binaryEmbeddings: true });
     if (await files() !== "embeddings.bin") process.exit(7);
+    const saved = new Map();
+    const lookUp = (answer) => async ({ id, attempt, ...call }) => { const found = saved.get(id); saved.set(id, await answer(call)); return found; };
+    const ends = [];
+    for (let runId; ends.length < 9 && ends.at(-1) !== "done";) {
+      const copy = "step-" + ends.length;
+      await (await initWiki({ root: copy })).ingestText({ title: "Alpha", text: "Alpha is a synthetic fixture source. ".repeat(6), ingestedAt: "2026-01-31T09:30:00.000Z" });
+      const step = await runCompilerStep({ root: copy, runId, compiledAt: "2026-01-31T09:30:00.000Z", modelSettings: "", models: { ...models, complete: lookUp(models.complete), embed: lookUp(models.embed) } });
+      ends.push(step.status);
+      runId = step.runId;
+    }
+    if (ends.join() !== "waiting,waiting,waiting,done") process.exit(9);
   `);
   execFileSync("node", ["probe-vectors.mjs"], { cwd: fixture, stdio: "pipe" });
 }
