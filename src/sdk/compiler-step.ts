@@ -113,17 +113,18 @@ function requireStep(request: CompilerStepRequest): void {
 }
 
 /**
- * Run one step of a compile. `request.root` is a fresh copy of the project; the
- * host keeps it only after `done`. A failure rejects as in
- * `runCompilerOperation`, also when other answers are missing. Answers that
- * cannot be used reject with `answer_unusable` and their ids; the host replaces
- * them and calls again.
+ * Run one step of a compile. `request.root` is a fresh copy of the project that
+ * nothing else writes to until the step has ended; the host keeps it only after
+ * `done`. A failure rejects as in `runCompilerOperation`, also when other
+ * answers are missing. Answers that cannot be used reject with
+ * `answer_unusable` and their ids; the host replaces them and calls again.
  */
 export async function runCompilerStep(request: CompilerStepRequest): Promise<CompilerStepResult> {
   const { modelSettings, runId: expected, models: given, ...options } = captureCompileOptions({ ...request, content: { ...request.content } });
   // As with the options, what counts is the call: the ids and the vectors must name the same models to the end.
   const models = { ...given, chat: { ...given.chat }, extraction: given.extraction && { ...given.extraction }, embedding: { ...given.embedding } };
   requireStep(request);
+  // Once and before anything is awaited: a relative path must name the same copy to the end.
   const root = path.resolve(options.root);
   const runId = await compilerRunId(root, { options, models, modelSettings });
   if (expected !== undefined && expected !== runId) throw new CompilerOperationError("step_mismatch");
@@ -131,7 +132,7 @@ export async function runCompilerStep(request: CompilerStepRequest): Promise<Com
   if (!isPolicyOff(await loadReviewPolicy(root))) throw new CompilerOperationError("unsupported_option");
   const answers = new StepAnswers(models, modelSettings);
   try {
-    const result = await runOperation({ ...options, kind: "compile", models: { ...models, ...answers.callbacks() } }, answers.onUnusable);
+    const result = await runOperation({ ...options, root, kind: "compile", models: { ...models, ...answers.callbacks() } }, answers.onUnusable);
     if (answers.pending.size + answers.unusable.size === 0) return { status: "done", runId, result: result as CompileResult };
   } catch (error) {
     if (!(error instanceof AnswerPending)) throw error;

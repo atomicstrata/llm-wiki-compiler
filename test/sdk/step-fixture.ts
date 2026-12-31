@@ -54,7 +54,7 @@ export interface Outcome {
 }
 
 /** Every file of the project at `root`, by its path. */
-async function filesOf(root: string): Promise<Record<string, string>> {
+export async function filesOf(root: string): Promise<Record<string, string>> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort();
   const texts = await Promise.all(files.map(async (file) => (await readFile(file)).toString("latin1")));
