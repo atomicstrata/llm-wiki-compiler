@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { initWiki } from "../../src/index.js";
 import { runCompilerStep, type CompilerStepRequest, type CompilerStepResult } from "../../src/sdk/compiler-step.js";
-import { chatAnswer, copyOf, MODELS, SETTINGS, sourceAbout, vectorAnswer } from "./step-fixture.js";
+import { chatAnswer, copyOf, filesOf, MODELS, SETTINGS, sourceAbout, vectorAnswer } from "./step-fixture.js";
 
 type Change = Partial<Omit<CompilerStepRequest, "root" | "models">> & { models?: object };
 let folder: string, input: string;
@@ -82,6 +82,21 @@ describe("a step with a run id", () => {
     await writeFile(path.join(changed, ".llmwiki", "config.json"), JSON.stringify({ version: 1, review: { hold: ["all"] } }));
     await expect(step(changed, { runId, models: { complete } })).rejects.toMatchObject({ code: "step_mismatch" });
     await expect(step(await copyOf(input), { runId, systemPolicy: "Be brief.", models: { complete } })).rejects.toMatchObject({ code: "step_mismatch" });
+  });
+
+  it("compiles the copy it was called for, also when the working directory changes meanwhile", async () => {
+    const called = await copyOf(input), other = await copyOf(input);
+    const before = await filesOf(other), home = process.cwd();
+    try {
+      process.chdir(path.dirname(called));
+      const running = step("project", {}, true);
+      process.chdir(path.dirname(other));
+      expect(await running).toMatchObject({ status: "done" });
+    } finally {
+      process.chdir(home);
+    }
+    expect(await filesOf(other)).toEqual(before);
+    expect(Object.keys(await filesOf(called))).toContain(path.join("wiki", "concepts", "shared.md"));
   });
 
   it("refuses a project with links in it", async () => {
