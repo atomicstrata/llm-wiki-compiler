@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "indexHash": "",
+  "sources": {
+    "harbor-note.md": {
+      "hash": "da0b9849b866c62920e2673864441e9560166502be7d184c0c06ed831c4b4b9c",
+      "concepts": [
+        "harbor-lanterns"
+      ],
+      "compiledAt": "2026-10-19T00:00:00.000Z"
+    }
+  }
+}

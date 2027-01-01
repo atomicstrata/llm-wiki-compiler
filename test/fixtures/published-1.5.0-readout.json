@@ -1,0 +1,65 @@
+{
+  "pages": {
+    "pages": [
+      {
+        "slug": "harbor-lanterns",
+        "pageDirectory": "concepts",
+        "title": "Harbor Lanterns",
+        "summary": "Lantern inspection schedule and pier count.",
+        "tags": [],
+        "links": [],
+        "orphaned": false,
+        "archived": false,
+        "body": "\nHarbor lanterns are inspected every Tuesday. ^[harbor-note.md]\nThe north pier has three lamps. ^[harbor-note.md]\n"
+      }
+    ]
+  },
+  "sources": {
+    "sources": [
+      {
+        "id": "harbor-note.md",
+        "title": "harbor note",
+        "source": "../harbor-note.md",
+        "sourceType": "file",
+        "ingestedAt": "2026-11-23T09:22:17.232Z",
+        "body": "\nHarbor lanterns are inspected every Tuesday.\nThe north pier has three lamps.\n\n"
+      }
+    ]
+  },
+  "source": {
+    "id": "harbor-note.md",
+    "title": "harbor note",
+    "source": "../harbor-note.md",
+    "sourceType": "file",
+    "ingestedAt": "2026-11-23T09:22:17.232Z",
+    "body": "\nHarbor lanterns are inspected every Tuesday.\nThe north pier has three lamps.\n\n"
+  },
+  "page": {
+    "slug": "harbor-lanterns",
+    "pageDirectory": "concepts",
+    "title": "Harbor Lanterns",
+    "summary": "Lantern inspection schedule and pier count.",
+    "tags": [],
+    "links": [],
+    "orphaned": false,
+    "archived": false,
+    "body": "\nHarbor lanterns are inspected every Tuesday. ^[harbor-note.md]\nThe north pier has three lamps. ^[harbor-note.md]\n"
+  },
+  "status": {
+    "pages": {
+      "concepts": 1,
+      "queries": 0,
+      "total": 1
+    },
+    "sources": 1,
+    "lastCompiledAt": "2026-10-19T00:00:00.000Z",
+    "stalePages": [],
+    "staleCount": 0,
+    "orphanedPages": [],
+    "orphanedCount": 0,
+    "stateStatus": "ok",
+    "pendingCandidates": 0,
+    "pendingChanges": [],
+    "pendingChangesCount": 0
+  }
+}
