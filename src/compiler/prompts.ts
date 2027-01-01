@@ -46,7 +46,9 @@ function sourcesSectionLines(): string[] {
  * that could alter compiled page content. The export provenance stamp
  * (`promptVersion` in the JSON export envelope) carries this value so a
  * downstream auditor can distinguish pages produced under different prompt
- * generations even when the model id is identical. Format is `vMAJOR`.
+ * generations even when the model id is identical. Format is `vMAJOR`, with
+ * `-dedicated` added on pages whose concepts came from a dedicated extraction
+ * endpoint (`extraction-output.ts`).
  */
 export const PROMPT_VERSION = "v8";
 
@@ -221,6 +223,7 @@ function reassessmentLines(previous: readonly string[], part: SourcePart | undef
  * @param existingIndex - The current wiki index.md contents (may be empty).
  * @param previous - Prior slugs requiring a decision in bounded mode.
  * @param part - Which section `sourceContent` is, when the source is read in sections.
+ * @param answerLine - How to answer, where the request carries no function tool.
  * @returns System prompt string for the extraction call.
  */
 export function buildExtractionPrompt(
@@ -228,6 +231,7 @@ export function buildExtractionPrompt(
   existingIndex: string,
   previous: readonly string[] = [],
   part?: SourcePart,
+  answerLine = "Use the extract_concepts tool to return your findings.",
 ): string {
   const indexSection = existingIndex
     ? `\n\nHere is the existing wiki index — avoid duplicating concepts already covered:\n\n${existingIndex}`
@@ -238,7 +242,7 @@ export function buildExtractionPrompt(
       "You are a knowledge extraction engine. Analyze the following source document",
       ...(part ? partScopeLines() : conceptScopeLines()),
       "Focus on key ideas, techniques, patterns, or entities — not trivial details.",
-      "Use the extract_concepts tool to return your findings.",
+      answerLine,
     ),
     "",
     "For every concept, emit provenance metadata so downstream tools can reason",

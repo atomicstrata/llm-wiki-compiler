@@ -27,10 +27,11 @@ import type { ExtractedConcept } from "../utils/types.js";
  * can attribute a page to a model that never touched it. Surfaced per-page in
  * the JSON export (`ExportPage.modelId` / `promptVersion`).
  * @param fields - Mutable frontmatter record being assembled for a page.
+ * @param promptVersion - The prompt version, where it is not the usual one.
  */
-export function addModelProvenanceMeta(fields: Record<string, unknown>): void {
+export function addModelProvenanceMeta(fields: Record<string, unknown>, promptVersion: string = PROMPT_VERSION): void {
   fields.modelId = resolveActiveModelId();
-  fields.promptVersion = PROMPT_VERSION;
+  fields.promptVersion = promptVersion;
   const modifiers = promptModifierPairs();
   if (modifiers.length > 0) fields.promptModifiers = modifiers;
 }

@@ -14,6 +14,8 @@ import { extractionProviderIdentity } from "../utils/extraction-provider.js";
 import type { ExtractedConcept, SourceState, SourceChange, WikiState } from "../utils/types.js";
 import type { ExtractionResult } from "./deps.js";
 import { activeConceptExtractionTool, buildExtractionPrompt, PROMPT_VERSION } from "./prompts.js";
+import { dedicatedAnswerLine } from "./extraction-output.js";
+import { activeReExtractionTool } from "./re-extraction.js";
 import { plainConceptTitle } from "./concept-title.js";
 import { spansFit } from "./source-sections.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
@@ -55,9 +57,11 @@ export function extractionSourceHash(content: string): string {
 /** Bind reuse to the extraction contract, language/policy, provider and model. */
 export function extractionFingerprint(): string {
   const host = compilerModelScope()?.models.extraction;
+  // The reassessment line holds the discovery line, so a change to either counts.
+  const answerLine = dedicatedAnswerLine(activeReExtractionTool());
   return extractionSourceHash(JSON.stringify([
     PROMPT_VERSION, ...(host ? [host.provider, host.model] : extractionProviderIdentity()),
-    buildExtractionPrompt("", ""), activeConceptExtractionTool(),
+    buildExtractionPrompt("", "", [], undefined, answerLine), activeConceptExtractionTool(),
   ]));
 }
 

@@ -9,13 +9,14 @@
  * advisory; local validation is the authority.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { readdir, rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { compileAndReport } from "../src/compiler/index.js";
-import { makeCompileProjectRoot } from "./fixtures/compile-project.js";
-import { recordingServer, type RecordingServer } from "./fixtures/split-model-server.js";
-import { restoreEnv, stubEnv } from "./stubs.js";
+import { splitModelProject, type SplitModelProject } from "./fixtures/split-model-project.js";
+import type { RecordingServer } from "./fixtures/split-model-server.js";
+import { restoreEnv } from "./stubs.js";
 
+let project: SplitModelProject;
 let root: string;
 let extract: RecordingServer;
 let writer: RecordingServer;
@@ -24,20 +25,14 @@ type WireSchema = { properties: { concepts: { maxItems?: number; items: { proper
 const wireSchema = (server: RecordingServer): WireSchema => server.requests[0].body.response_format!.json_schema.schema as WireSchema;
 
 beforeEach(async () => {
-  root = await makeCompileProjectRoot({ dirSuffix: "extraction-strict", sourceFile: "alpha.md" });
-  [extract, writer] = await Promise.all([recordingServer(), recordingServer()]);
+  project = await splitModelProject({ dirSuffix: "extraction-strict", sourceFile: "alpha.md" });
+  ({ root, extract, writer } = project);
   extract.behavior.enforceStrictSubset = true;
-  const config: Record<string, string> = {
-    LLMWIKI_PROVIDER: "openai", LLMWIKI_MODEL: "writer-model", OPENAI_API_KEY: "writer-key", OPENAI_BASE_URL: writer.baseURL,
-    LLMWIKI_EXTRACTION_MODEL: "extract-model-v1", LLMWIKI_EXTRACTION_BASE_URL: extract.baseURL, LLMWIKI_EXTRACTION_API_KEY: "extract-key",
-  };
-  for (const [key, value] of Object.entries(config)) stubEnv(key, value);
-  stubEnv("LLMWIKI_EMBEDDINGS", "off");
   spyOn(console, "log").mockImplementation(() => {});
 });
 
 afterEach(async () => {
-  await Promise.all([extract.close(), writer.close(), rm(root, { recursive: true, force: true })]);
+  await project.close();
   restoreEnv();
 });
 

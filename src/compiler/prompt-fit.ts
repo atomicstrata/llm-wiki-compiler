@@ -19,6 +19,7 @@ import type { callClaude } from "../utils/llm.js";
 import { noteLeftOut, overLimit, promptLimit, PromptLimitError, requestBytes, utf8Bytes, utf8Start, type OversizedPrompt } from "../utils/prompt-limit.js";
 import type { PageKindRule, SeedPage } from "../schema/index.js";
 import { slugify } from "../utils/markdown.js";
+import { dedicatedAnswerLine } from "./extraction-output.js";
 import { withoutSummaries } from "./indexgen.js";
 import { FRONTMATTER, formatSlices, LEAST_BODY_BYTES, numberSlice, sourceBlock, sourceTextOf, withoutLineNumbers, type SourceSlice } from "./prompt-budget.js";
 import { activeConceptExtractionTool, buildExtractionPrompt, buildPagePrompt, buildSeedPagePrompt, type SourcePart } from "./prompts.js";
@@ -108,11 +109,12 @@ function missingBytes(text: string, shown: string): number {
 /** The request that reads one source, or one section of it. */
 function sourceRequest(source: string, index: string, previous: readonly string[], part?: SourcePart): ModelRequest {
   const reassess = part ? sectionReExtractionTool : activeReExtractionTool();
+  const tool = previous.length ? reassess : activeConceptExtractionTool();
   return {
     purpose: "compile.extract-concepts",
-    system: buildExtractionPrompt(source, index, previous, part),
+    system: buildExtractionPrompt(source, index, previous, part, dedicatedAnswerLine(tool)),
     messages: [{ role: "user", content: "Extract the key concepts from this source." }],
-    tools: [previous.length ? reassess : activeConceptExtractionTool()],
+    tools: [tool],
   };
 }
 
