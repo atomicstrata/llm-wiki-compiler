@@ -183,7 +183,11 @@ update with `npm install -g @openai/codex@latest`.
 
 ---
 
-## Atlas Cloud
+## Third-party gateways
+
+These hosted gateways pass your requests on to upstream model providers. Each has its own key variable. See [Third-party gateways](/configuration/gateways) to compare them and for what each vendor says it keeps.
+
+### Atlas Cloud
 
 | Variable | Required | Description |
 |---|---|---|
@@ -194,7 +198,7 @@ Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the defaul
 
 ---
 
-## OrcaRouter
+### OrcaRouter
 
 | Variable | Required | Description |
 |---|---|---|
@@ -202,7 +206,7 @@ Model names are namespaced by publisher (e.g. `qwen/qwen3.5-35b-a3b`, the defaul
 
 ---
 
-## Runcrate
+### Runcrate
 
 | Variable | Required | Description |
 |---|---|---|
@@ -212,7 +216,7 @@ An override must be an open model Runcrate lists as supporting tools, because `c
 
 ---
 
-## Morse
+### Morse
 
 | Variable | Required | Description |
 |---|---|---|
@@ -222,7 +226,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ---
 
-## Nodecode
+### Nodecode
 
 | Variable | Required | Description |
 |---|---|---|
@@ -232,7 +236,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ---
 
-## Atlara
+### Atlara
 
 | Variable | Required | Description |
 |---|---|---|
@@ -242,7 +246,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ---
 
-## Hopscotch
+### Hopscotch
 
 | Variable | Required | Description |
 |---|---|---|
@@ -252,7 +256,7 @@ An override must be a model that supports tool calls, because `compile` extracts
 
 ---
 
-## Straitly
+### Straitly
 
 Requires llmwiki `1.8.0` or later.
 
@@ -264,19 +268,19 @@ For concept extraction, choose a model that accepts `tool_choice: "required"` an
 
 ---
 
-## TrustedRouter
+### TrustedRouter
 
 Requires llmwiki `1.8.0` or later.
 
 | Variable | Required | Description |
 |---|---|---|
-| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the route; see the [provider notes](/configuration/providers) for how to require zero retention |
+| `TRUSTEDROUTER_API_KEY` | Yes (for `trustedrouter` provider) | API key for [TrustedRouter](https://trustedrouter.com/docs), an OpenAI-compatible LLM router at `https://api.trustedrouter.com/v1` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys)). The default model is `cerebras/gpt-oss-120b` and `LLMWIKI_MODEL` overrides it. What an upstream provider retains depends on the route; see the [TrustedRouter page](/configuration/gateways/trustedrouter) for how to require zero retention |
 
 For concept extraction, choose a model and route that accept `tool_choice: "required"`. `GET https://api.trustedrouter.com/v1/models/{vendor}/{model}/endpoints` lists the routes of a model. Embeddings are not wired up for this provider.
 
 ---
 
-## Kunavo
+### Kunavo
 
 Requires llmwiki `1.8.0` or later.
 
@@ -285,11 +289,11 @@ Requires llmwiki `1.8.0` or later.
 | `KUNAVO_API_KEY` | Yes for `LLMWIKI_PROVIDER=kunavo` | Inference key for the [Kunavo chat endpoint](https://kunavo.com/docs/chat). The provider rejects a missing or blank value. |
 
 The default model is `claude-haiku-4-5`. To override it, set `LLMWIKI_MODEL` to a bare chat model ID with tool support.
-Choose a separate embedding backend or disable embedding writes. See [Kunavo setup](/configuration/providers#providers).
+Choose a separate embedding backend or disable embedding writes. See [Kunavo setup](/configuration/gateways/kunavo).
 
 ---
 
-## Sidehop
+### Sidehop
 
 Requires llmwiki `1.8.0` or later.
 
@@ -301,7 +305,7 @@ For concept extraction, choose a model marked **Yes** in the **Tools** column of
 
 ---
 
-## Xindu
+### Xindu
 
 | Variable | Required | Description |
 |---|---|---|
@@ -309,7 +313,7 @@ For concept extraction, choose a model marked **Yes** in the **Tools** column of
 
 Set `LLMWIKI_MODEL` to override `gpt-6.3-astra`. The adapter requires a separate
 embedding backend unless you disable refreshes with `LLMWIKI_EMBEDDINGS=off` for compile.
-See [provider setup](/configuration/providers#providers) before sharing private sources.
+See [Xindu setup and data handling](/configuration/gateways/xindu) before sharing private sources.
 
 ---
 

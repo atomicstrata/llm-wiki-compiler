@@ -70,6 +70,10 @@ interface CallClaudeOptions {
   maxTokens?: number;
   stream?: boolean;
   onToken?: (text: string) => void;
+  /** Which try this is, when the caller asks again after an answer it cannot use. */
+  attempt?: number;
+  /** Gets the id of the answer in a compile in steps, for `rejectAnswers`; stays empty in any other. */
+  answerIds?: string[];
 }
 
 /**
@@ -81,10 +85,10 @@ export async function callClaude(options: CallClaudeOptions): Promise<string> {
   assertRequestFits(options, options.purpose ?? "chat");
   const scope = compilerModelScope();
   if (scope) {
-    const { purpose, system, messages, tools = [], stream } = options;
+    const { purpose, tools = [], stream } = options;
     if (purpose === undefined) return scope.refuse(new CompilerOperationError("unsupported_purpose"));
     if (stream || tools.length > 1) return scope.refuse(new CompilerOperationError("unsupported_call_kind"));
-    return scope.complete({ purpose, system, messages, ...(tools.length === 1 && { tool: tools[0] }) });
+    return scope.complete({ purpose, system: options.system, messages: options.messages, ...(tools.length === 1 && { tool: tools[0] }) }, options);
   }
   return callAmbientProvider(options);
 }

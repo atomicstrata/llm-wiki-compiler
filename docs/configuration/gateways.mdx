@@ -1,0 +1,41 @@
+---
+title: "Third-party gateways"
+description: "Hosted gateways that route llmwiki's chat and tool calls to upstream model providers."
+---
+
+import { GATEWAYS, GatewayPicker } from "/snippets/gateways.jsx"
+
+A gateway is a hosted service that takes your request and passes it to an upstream model provider. Your prompts and source excerpts go to the gateway and on to that provider, so what each one keeps matters.
+
+llmwiki sends each gateway only its own key and endpoint. Your OpenAI organization, project and custom headers never reach a gateway.
+
+<Warning>
+  The retention and sourcing statements below are each vendor's own claims, with the source linked on the gateway's page. llmwiki does not verify them.
+</Warning>
+
+<Visibility for="humans">
+  <GatewayPicker gateways={GATEWAYS} />
+</Visibility>
+
+<Visibility for="agents">
+
+- [Atlara](/configuration/gateways/atlara): `LLMWIKI_PROVIDER=atlara`, key `ATLARA_API_KEY`
+- [Atlas Cloud](/configuration/gateways/atlascloud): `LLMWIKI_PROVIDER=atlascloud`, key `ATLASCLOUD_API_KEY`
+- [Hopscotch](/configuration/gateways/hopscotch): `LLMWIKI_PROVIDER=hopscotch`, key `HOPSCOTCH_API_KEY`
+- [Kunavo](/configuration/gateways/kunavo): `LLMWIKI_PROVIDER=kunavo`, key `KUNAVO_API_KEY`
+- [Morse](/configuration/gateways/morse): `LLMWIKI_PROVIDER=morse`, key `MORSE_API_KEY`
+- [Nodecode](/configuration/gateways/nodecode): `LLMWIKI_PROVIDER=nodecode`, key `NODECODE_API_KEY`
+- [OrcaRouter](/configuration/gateways/orcarouter): `LLMWIKI_PROVIDER=orcarouter`, key `ORCAROUTER_API_KEY`
+- [Runcrate](/configuration/gateways/runcrate): `LLMWIKI_PROVIDER=runcrate`, key `RUNCRATE_API_KEY`
+- [Sidehop](/configuration/gateways/sidehop): `LLMWIKI_PROVIDER=sidehop`, key `SIDEHOP_API_KEY`
+- [Straitly](/configuration/gateways/straitly): `LLMWIKI_PROVIDER=straitly`, key `STRAITLY_API_KEY`
+- [TrustedRouter](/configuration/gateways/trustedrouter): `LLMWIKI_PROVIDER=trustedrouter`, key `TRUSTEDROUTER_API_KEY`
+- [Xindu](/configuration/gateways/xindu): `LLMWIKI_PROVIDER=xindu`, key `XINDU_API_KEY`
+
+</Visibility>
+
+## Choosing a gateway
+
+- Check the default model. Two gateways default to uncensored or abliterated models; set `LLMWIKI_MODEL` to choose one yourself.
+- Check embeddings. Most gateways do not serve them, so set `LLMWIKI_EMBEDDING_PROVIDER` to another backend or turn refreshes off with `LLMWIKI_EMBEDDINGS=off`.
+- Read the vendor's retention terms before sending private sources.

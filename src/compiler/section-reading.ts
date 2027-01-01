@@ -10,6 +10,7 @@
  */
 
 import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import { slugify } from "../utils/markdown.js";
 import * as output from "../utils/output.js";
 import type { ExtractedConcept, ProvenanceState, TextSpan } from "../utils/types.js";
@@ -47,28 +48,37 @@ const MOST_CAREFUL_FIRST: readonly ProvenanceState[] = ["ambiguous", "inferred",
 export async function readInSections(source: SectionedSource): Promise<ExtractedConcept[] | undefined> {
   const found = new Map<string, ExtractedConcept>();
   const undecided = new Set<string>();
+  const used: string[] = [];
   for (const [position, span] of source.sections.entries()) {
     // What an earlier section kept stays, so a later one need not decide on it.
     const asked = source.previous.filter((slug) => !found.has(slug));
     const part = { number: position + 1, count: source.sections.length, found: [...found.values()].map(({ concept }) => concept) };
     const answer = await readSection(source, span, asked, part);
     if (!answer) return undefined;
+    used.push(...answer.answerIds);
     for (const concept of answer.concepts) addConcept(found, concept, span);
     for (const slug of answer.undecided) undecided.add(slug);
   }
   const open = [...undecided].filter((slug) => !found.has(slug));
+  const isEmpty = found.size === 0 && !noPagesLimitEnabled();
+  // Each answer can be used by itself, so a new one for any section may settle it.
+  if (open.length > 0 || isEmpty) rejectAnswers(used, "unusable_concepts");
   if (open.length > 0) return warnUnusable(source.name, `no part kept these pages, and at least one did not say so: ${open.join(", ")}`);
-  return found.size > 0 || noPagesLimitEnabled() ? [...found.values()] : undefined;
+  return isEmpty ? undefined : [...found.values()];
 }
 
 /** What the model says about one section, or `undefined` when none of its answers can be used. */
 async function readSection({ name, text, index }: SectionedSource, span: TextSpan, asked: readonly string[], part: SourcePart) {
   output.status("*", output.dim(`  ${name}: part ${part.number} of ${part.count}`));
+  const tried: string[] = [];
   for (let attempt = 1; attempt <= SECTION_ATTEMPTS; attempt += 1) {
-    const raw = await callClaude(fitSourceRequest(name, text.slice(span.start, span.end), index, asked, part));
+    const answerIds: string[] = [];
+    const raw = await callClaude({ ...fitSourceRequest(name, text.slice(span.start, span.end), index, asked, part), attempt, answerIds });
     const answer = parseSectionAnswer(raw, asked);
-    if (answer) return answer;
+    if (answer) return { ...answer, answerIds };
+    tried.push(...answerIds);
   }
+  rejectAnswers(tried, "unusable_concepts");
   return warnUnusable(name, `part ${part.number} of ${part.count} got no usable answer. If answers are cut off, raise LLMWIKI_MAX_TOKENS or choose smaller sections`);
 }
 

@@ -32,7 +32,7 @@
 
 import { parseFrontmatter } from "../../utils/markdown.js";
 import { CONCEPTS_DIR } from "../../utils/constants.js";
-import { addWikilinks, linkableTitleOf, mentionsTitle, canOverlap, type LinkableTitle } from "../resolver.js";
+import { addWikilinks, linkableTitleOf, mentionedIn, canOverlap, type LinkableTitle } from "../resolver.js";
 import { keySeq, seqKey } from "./contracts.js";
 import type { GeneratedPageV1 } from "./generate.js";
 import { scanPages } from "./page-scan.js";
@@ -106,7 +106,7 @@ function overlappingTitles(run: BatchRun): () => Promise<LinkableTitle[]> {
 
 /** `body` with every title linked (a changed page), or only the new pages' titles (any other page). */
 async function linkedBody(run: BatchRun, body: string, title: string, unchanged: false | (() => Promise<LinkableTitle[]>)): Promise<string> {
-  const mentioned = await titlesWhere(run, unchanged ? "tn:" : "tt:", (one) => mentionsTitle(body, one.title));
+  const mentioned = await titlesWhere(run, unchanged ? "tn:" : "tt:", mentionedIn(body));
   if (mentioned.length === 0) return body;
   return addWikilinks(body, mentioned, title, unchanged ? await unchanged() : undefined);
 }

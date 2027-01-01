@@ -13,6 +13,7 @@
  * and the page `embeddingTextHash` differ.
  */
 
+import { inTurn } from "./answer-pending.js";
 import { expectWork } from "./compile-progress.js";
 import type { EmbeddingAttemptRecorder } from "./embedding-attempts.js";
 import { getEmbeddingProvider } from "./embedding-provider.js";
@@ -99,8 +100,12 @@ export async function embedTargets(
   const pass = { provider, batchSize, expectedDim, now: recordTime(), recorder };
   const chunkWork = buildChunkWork(targets);
   expectWork("embedding", targets.length + chunkWork.length);
-  const pageEntries = await embedPageLevel(pass, targets);
-  const chunkEntries = await embedChunkLevel(pass, chunkWork);
+  let pageEntries: PageEmbeddingV3[] = [];
+  let chunkEntries: ChunkEmbeddingV3[] = [];
+  await inTurn([
+    async () => { pageEntries = await embedPageLevel(pass, targets); },
+    async () => { chunkEntries = await embedChunkLevel(pass, chunkWork); },
+  ], (embed) => embed());
   return { pageEntries, chunkEntries, report: { pagesEmbedded: pageEntries.length, chunksEmbedded: chunkEntries.length, requests: requestCount() } };
 }
 

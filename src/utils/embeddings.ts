@@ -42,6 +42,8 @@ import {
 } from "./embeddings-store.js";
 import { diskStoredEmbeddingWrites, hostConversionDue, type StoredEmbeddingWrites } from "./embeddings-storage.js";
 import { requireHostRoom } from "./embeddings-host-limit.js";
+import { unlessFailed } from "./known-failure.js";
+import { requireHostRoomForPages } from "./embeddings-page-limit.js";
 import { resolveEmbedBatchSize } from "./embeddings-batch.js";
 import { getActiveEmbeddingProviderName } from "./embedding-provider.js";
 import { releaseLock } from "./lock.js";
@@ -194,6 +196,7 @@ export async function updateEmbeddingsLockedCoreFrom(
   // takes the active identity as data and never reads the environment.
   const preservable = storeMatchesActiveEmbedding(parsedOld?.store) ? parsedOld : null;
   const { store: migrated, reembedPageIds } = migrateEmbeddingStore(preservable, collected, model);
+  requireHostRoomForPages(reembedPageIds);
   const discovered = unionReembed(reembedPageIds, changedPageIds, collected);
   // The draining caller records discovered work BEFORE any provider call and
   // removes quarantined ids. Direct callers retain the existing refresh contract.
@@ -211,7 +214,9 @@ export async function updateEmbeddingsLockedCoreFrom(
   if (!persist) return { embedded: [], eligible, pruned };
   requireHostRoom(migrated, collected, reembed);
 
-  await embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder);
+  // A page that needs vectors and was left out gets none in this run, whatever the answers for the others are.
+  const leavesPageOut = (): boolean => reembedPageIds.some((id) => !reembed.has(id));
+  await unlessFailed(leavesPageOut, () => embedAndPersist(sources.writes, migrated, collected, reembed, onDiskVersion, recorder));
   // The re-embed INTENT set (what we attempted). It may over-include an id the
   // writer skips — see the @returns note; the marker lifecycle tolerates that.
   return { embedded: [...reembed], eligible, pruned };

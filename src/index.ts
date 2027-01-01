@@ -36,10 +36,11 @@ export {
 export { createWiki } from "./sdk/wiki.js";
 export { PromptLimitError, SDK_FEATURES } from "@atomicstrata/llmwiki-core";
 export type { CompileProgress, CompileStep, LeftOutOfPrompt, LeftOutPart, LimitedPrompt, OversizedPrompt } from "@atomicstrata/llmwiki-core";
-export { CompilerOperationError, runCompilerOperation } from "@atomicstrata/llmwiki-core/compiler-sdk";
+export { checkCompilerAnswer, COMPILER_STEP_CONTRACT, CompilerOperationError, compilerRequestId, runCompilerOperation, runCompilerStep } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export type {
   CompilerChatCall, CompilerChatPurpose, CompilerEmbeddingCall, CompilerModelIdentity,
-  CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest, CompilerQueryGeneration,
+  CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest, CompilerPageLimit, CompilerQueryGeneration,
+  CompilerAnswerProblem, CompilerCallId, CompilerRequest, CompilerStepModels, CompilerStepRequest, CompilerStepResult, CompilerUnusableAnswer,
 } from "@atomicstrata/llmwiki-core/compiler-sdk";
 export { startViewer, type StartViewerOptions } from "@atomicstrata/llmwiki-core";
 export { canonicalizeWikilinks, CANONICALIZE_WIKILINKS_ALGORITHM_VERSION } from "@atomicstrata/llmwiki-core";

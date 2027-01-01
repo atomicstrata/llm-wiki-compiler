@@ -48,7 +48,7 @@ npm install -g llm-wiki-compiler@1.8.0
 
 **Review before upgrading:** `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` now apply only to the `openai` provider. A custom profile can no longer name a workflow `attest`. Back up a wiki you care about before upgrading. See the [upgrade notes](/guides/sdk-upgrade) for details.
 
-Coming from `1.6.0` or earlier, review `1.7.0` too. `1.7.0` adds native Windows support on the configuration above, the Nodecode, Atlara and Hopscotch [providers](/configuration/providers), and wildcard [viewer](/cli/view) binds. Since `1.7.0`, `llmwiki ingest <url>` refuses private and loopback destinations, including on redirects. If you ingest from an internal site, pass `--allow-private-origin <origin>` ([ingest docs](/cli/ingest)).
+Coming from `1.6.0` or earlier, review `1.7.0` too. `1.7.0` adds native Windows support on the configuration above, the Nodecode, Atlara and Hopscotch [gateways](/configuration/gateways), and wildcard [viewer](/cli/view) binds. Since `1.7.0`, `llmwiki ingest <url>` refuses private and loopback destinations, including on redirects. If you ingest from an internal site, pass `--allow-private-origin <origin>` ([ingest docs](/cli/ingest)).
 
 Verify the installation:
 

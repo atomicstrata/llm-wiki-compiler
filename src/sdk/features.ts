@@ -28,4 +28,6 @@ export const SDK_FEATURES = Object.freeze({
   binaryEmbeddings: true,
   /** `maxEmbeddingBytes` on a `runCompilerOperation` compile. */
   maxEmbeddingBytes: true,
+  /** `runCompilerStep`. */
+  compilerStep: true,
 } as const);

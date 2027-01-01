@@ -13,6 +13,7 @@
  * batch sizing is passed in explicitly by the orchestrator.
  */
 
+import { AnswerPending, inTurn } from "./answer-pending.js";
 import { workDone } from "./compile-progress.js";
 import type { EmbeddingInputType, LLMProvider } from "./provider.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
@@ -42,7 +43,7 @@ async function observed<T>(track: RequestTrack | undefined, request: () => Promi
     track?.observer.succeeded(track.indices);
     return result;
   } catch (err) {
-    track?.observer.failed(track.indices);
+    if (!(err instanceof AnswerPending)) track?.observer.failed(track.indices);
     throw err;
   }
 }
@@ -251,7 +252,8 @@ async function embedSubBatch(
  * failure, annotate the thrown error with `failedIndex` (the global index of the
  * first item in the failing sub-batch) so the page/chunk pass can name the
  * offending slug in its report. The error type is preserved (no wrapper), so
- * the taxonomy classifiers still apply to it directly.
+ * the taxonomy classifiers still apply to it directly. A sub-batch whose answer
+ * a compile in steps still waits for does not keep the others from being sent.
  */
 export async function embedTextBatch(
   provider: LLMProvider,
@@ -262,21 +264,23 @@ export async function embedTextBatch(
   observer?: EmbeddingRequestObserver,
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
-  const out: number[][] = [];
-  for (const sub of chunked(texts, batchSize)) {
-    const startIndex = out.length;
+  let sent = 0;
+  const batches = chunked(texts, batchSize).map((sub) => ({ sub, startIndex: (sent += sub.length) - sub.length }));
+  const vectors = await inTurn(batches, async ({ sub, startIndex }) => {
     const track = observer && { observer, indices: sub.map((_, i) => startIndex + i) };
     try {
-      out.push(...(await embedSubBatch(provider, sub, expectedDim, inputType, track)));
+      const embedded = await embedSubBatch(provider, sub, expectedDim, inputType, track);
       workDone("embedding", sub.length);
+      // A copy, because a provider may fill the same list again for the next request.
+      return [...embedded];
     } catch (err) {
       if (err && typeof err === "object" && (err as { failedIndex?: number }).failedIndex === undefined) {
         (err as { failedIndex?: number }).failedIndex = startIndex;
       }
       throw err;
     }
-  }
-  return out;
+  });
+  return vectors.flat();
 }
 
 /**
@@ -306,6 +310,7 @@ export async function embedWorkItems<T>(
   try {
     return await embedTextBatch(provider, items.map(getText), batchSize, expectedDim, "document", observer);
   } catch (err) {
+    if (err instanceof AnswerPending) throw err;
     throw enrichEmbedError(err, pass, getLabel);
   }
 }

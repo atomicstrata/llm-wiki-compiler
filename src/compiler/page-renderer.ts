@@ -14,6 +14,7 @@ import {
 } from "../utils/markdown.js";
 import { asCompileAccess, type CompileAccess, type CompileProject } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import type { SourceSlice } from "./prompt-budget.js";
 import { fitPageRequest, type ContextPage } from "./prompt-fit.js";
 import { addObsidianMeta } from "./obsidian.js";
@@ -85,7 +86,8 @@ export async function renderMergedPage(
     relatedPages,
     linkTargets: entry.linkTargets,
   });
-  const rawPageBody = await callClaude(request);
+  const answerIds: string[] = [];
+  const rawPageBody = await callClaude({ ...request, answerIds });
 
   const pageBody = canonicalizeGeneratedLinks(normalizeCitationsInBody(
     rawPageBody,
@@ -94,6 +96,8 @@ export async function renderMergedPage(
     entry.rebuild === true,
     new Set(entry.sourceSlices?.filter(({ runs }) => runs).map(({ file }) => file)),
   ), entry);
+  // An answer can consist of nothing but references that are taken out.
+  if (pageBody.trim() === "") rejectAnswers(answerIds, "empty_text");
 
   const frontmatter = buildMergedFrontmatter(entry, existingPage, schema, pageBody);
   reportContradictionWarnings(entry.concept.concept, entry.concept);

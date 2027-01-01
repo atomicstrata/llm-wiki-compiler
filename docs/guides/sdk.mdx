@@ -21,7 +21,7 @@ requires SHA-256 hashes for `wiki/index.md` and the authoritative embedding
 file. It verifies the hashes before model calls and makes no project writes.
 Review and the segmented `local-indexed` layout are outside this operation
 surface. The host owns authorization, callback cancellation and any deadlines.
-A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes`, `sectionBytes`, `rebuildSources`, `binaryEmbeddings` and `maxEmbeddingBytes`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress), [Limiting request size](#limiting-request-size), [Long sources](#long-sources) and [Size of the vector file](#size-of-the-vector-file).
+A compile also accepts `compiledAt`, `onProgress`, `maxPromptBytes`, `sectionBytes`, `rebuildSources`, `binaryEmbeddings` and `maxEmbeddingBytes`; see [Repeatable attempts](#repeatable-attempts), [Following progress](#following-progress), [Limiting request size](#limiting-request-size), [Long sources](#long-sources) and [Size of the vector file](#size-of-the-vector-file). A host that queues its model calls can [compile in steps](#compiling-in-steps).
 
 Use the SDK when you are embedding llmwiki in your own tooling: a build script, a CI harness, a REST API, a test suite, or any context where you want structured results and clean composability. Use the CLI when you are working interactively from the terminal. Use the MCP server when you want AI agents to drive the pipeline - see [MCP Integration](/guides/mcp-agent-integration).
 
@@ -407,6 +407,52 @@ await runCompilerOperation({ kind: "compile", root, models, binaryEmbeddings: tr
 - The [limits of the binary form](/configuration/environment-variables#embedding-storage) apply with or without `maxEmbeddingBytes`. With `binaryEmbeddings: true`, going over one of them gives the same code.
 - `binaryEmbeddings` other than a boolean, and `maxEmbeddingBytes` other than a whole number above zero or without `binaryEmbeddings: true`, are refused with `operation_invalid` before any model call.
 - `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` are `true` in versions that support these options. Versions without them ignore the options.
+
+One `runCompilerOperation` compile can make vectors for at most 5,000 pages, and for fewer when their names are very long. A compile that would write more concept pages rejects with a `CompilerOperationError` whose `code` is `page_limit_exceeded`, after the sources are read and before the first page is requested. Pages it writes again count as well, because their text is not known yet; rebuild fewer sources at once then. When the number is only known later, because of seed pages or a new embedding model, the same code comes before any text is embedded. The error's `pageLimit` has the number of `pages` that need vectors and `maxPages`, the most of them that fit. An ordinary `compile()` has no such limit: it embeds the other pages in later compiles.
+
+#### Compiling in steps
+
+`runCompilerOperation` needs one process that stays alive from the first model call to the last. `runCompilerStep` does not. Each step runs the compile from the start on a fresh copy of the project, with the answers the host has saved. Where answers are missing, it goes on with everything that does not need them and ends by naming the requests that are still open:
+
+```ts
+import { runCompilerStep } from "llm-wiki-compiler";
+
+const step = await runCompilerStep({
+  root: await freshCopy(project),
+  compiledAt,                    // the same for every step
+  modelSettings: "tokens=8192",  // what shapes an answer and the compiler cannot see
+  runId,                         // from the first step
+  models: {
+    ...models,
+    complete: async ({ id, attempt, ...request }) => (await saved(id)) ?? record(id, request),
+    embed: async ({ id, attempt, ...request }) => (await saved(id)) ?? record(id, request),
+  },
+});
+// step.status is "waiting", with the open ids in step.pending, or "done", with step.result.
+```
+
+`saved` returns an answer or `undefined`. `record` puts the request in your queue and returns `undefined`. Call the function again, on another fresh copy, when there are more answers. A small project needs three or four rounds: one for the sources, one for the pages, one for seed pages if there are any, and one for the vectors. Unchanged sources that share a new subject can add a round. With `sectionBytes`, a long source needs one round for each section, because each section is told what the ones before it found; other sources do not wait for it to be asked for.
+
+- Give each step a copy of its own, and let nothing else write to it until the step has ended: its input is read before the project's lock is taken. Keep the files only after `done`. Throw the copy away after every other end.
+- **Ids.** An `id` is a hash of the whole request, the model it goes to and `modelSettings`. Save each answer under it and record each request once. Two sources with the same text share one. `compilerRequestId` computes the same id, so a worker can check a request before it pays for it. `COMPILER_STEP_CONTRACT` is the version of the ids; they change only together with it.
+- **Saved answers.** They can hold text from the sources, or vectors made from it, so keep those of each project apart: an equal `id` says that two requests are the same, not that a project may see the answer. Delete them when the compile is done, or limit how many you keep. Within one step an equal request is looked up once; across workers and steps your queue has to see to that, so let a worker claim the project and `id` in one atomic operation before it calls the model.
+- **The same input.** `runId` is a hash of the files in `sources/`, `wiki/` and `.llmwiki/`, the options, the models, the package version and the sorting rules of the machine. Pass the one from the first step to the later ones. When something differs, the step rejects with `step_mismatch` before it asks for anything. Without `runId` it starts a new compile, and saved answers still count wherever the request is the same.
+- **Answers that cannot be used.** Every answer is checked before it is used: text that is not empty, concepts with every field, vectors that are valid and in the right number. This is stricter than an ordinary compile, which leaves out a malformed concept of a new source and uses the rest, and which can save numbers above the 32-bit range in the JSON file. An answer for a source must also name at least one concept and decide on the concepts the source had before, and a page must have text left once references to lines that do not exist are taken out. Otherwise the step rejects with `answer_unusable`, and the error's `answers` lists each `id` and `reason`. Replace those answers and call again; the others are kept. A section of a long source gets a second try first: the same request with `attempt: 2` and an id of its own. Only when that answer cannot be used either are both named. When the sections can be used one by one but not together, the answers of all of them are named. `checkCompilerAnswer(request, answer)` checks only the form of an answer, before you save it. The step also decides whether it can use the answer: it knows which concepts a source had, and a section needs a name and a summary for every concept. Limit how often you ask one request again.
+- **Failures.** A callback that throws, an abort, and everything else that ends a `runCompilerOperation` compile end a step in the same way, also when answers are missing.
+- The callbacks should only look up and record. The step holds the project's lock while they run, up to `concurrency` of them at a time. `onProgress` counts from zero in every step.
+- The options are those of a `runCompilerOperation` compile. `compiledAt` is required. Projects with a review policy and projects with symbolic links are refused with `unsupported_option`.
+- `SDK_FEATURES.compilerStep` is `true` in versions that have `runCompilerStep`.
+
+A worker can hold these two examples against its own ids. Both use the settings `"tokens=4096"`:
+
+```ts
+compilerRequestId({ kind: "chat", attempt: 1, model: { provider: "host", model: "writer" },
+  call: { purpose: "compile.generate-page", system: "Write.", messages: [{ role: "user", content: "Go on." }] } }, "tokens=4096");
+// c1149eaf8b347a1decabd5eda480b1309dd516b707ed3aa4af3f869a358d1d27
+compilerRequestId({ kind: "embedding", model: { provider: "host", model: "vectors", dimensions: 2, fingerprint: "a".repeat(64) },
+  call: { purpose: "compile.embed-documents", inputs: ["one", "two"] } }, "tokens=4096");
+// bc93e8ceb79a5689222a2ac33d33f6d72c5c80f3c7ab9915a8b59023a3811452
+```
 
 #### Batch compile
 

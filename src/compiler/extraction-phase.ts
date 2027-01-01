@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 import path from "path";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
+import { rejectAnswers } from "../utils/reject-answers.js";
 import {
   parseConceptExtraction,
   parseConcepts,
@@ -23,7 +24,7 @@ import { parseReExtraction } from "./re-extraction.js";
 import { fitSourceRequest, oversizedSources, requiredSourceBytes } from "./prompt-fit.js";
 import { readInSections } from "./section-reading.js";
 import { sectionsOf } from "./source-sections.js";
-import { enforceConceptBudget } from "./concept-policy.js";
+import { enforceConceptBudget, fitsConceptBudget } from "./concept-policy.js";
 import {
   findLateAffectedSources,
   type ExtractionResult,
@@ -247,9 +248,12 @@ async function extractConcepts(
   const sections = sectionsOf(sourceContent);
   const previous = reassessedSlugs(prior, sections);
   if (sections.length > 1) return readInSections({ name: sourceFile, text: sourceContent, sections, index: existingIndex, previous });
-  const rawOutput = await callClaude(fitSourceRequest(sourceFile, sourceContent, existingIndex, previous));
+  const request = fitSourceRequest(sourceFile, sourceContent, existingIndex, previous);
+  const answerIds: string[] = [];
+  const rawOutput = await callClaude({ ...request, answerIds });
 
   const concepts = parseExtractionAnswer(rawOutput, previous);
+  if (!concepts || !fitsConceptBudget(concepts)) rejectAnswers(answerIds, "unusable_concepts");
   // An explicit concept budget is enforced before generation; an unusable answer has no concepts to count.
   return concepts && enforceConceptBudget(concepts);
 }

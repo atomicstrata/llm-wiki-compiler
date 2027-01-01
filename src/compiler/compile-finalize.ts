@@ -20,6 +20,7 @@
  * stage timings.
  */
 
+import { unlessFailed } from "../utils/known-failure.js";
 import { expectWork, workDone } from "../utils/compile-progress.js";
 import path from "path";
 import type { CompileStateDraft } from "./compile-state-draft.js";
@@ -127,12 +128,14 @@ export async function seedThenFinalizeWith(
   options: CompileOptions,
   draft: CompileStateDraft | null,
 ): Promise<void> {
-  if (!options.review && !options.skipSeedPages) {
-    await steps.seedPages(root, schema, generation);
-  }
-  await finalizeWikiWith(steps, root, draft, generation.writtenPages, generation.seedSlugs, {
-    scoped: options.changeFilter !== undefined,
-    embeddings: options.embeddings !== false,
+  await unlessFailed(() => generation.errors.length + generation.candidates.length > 0, async () => {
+    if (!options.review && !options.skipSeedPages) {
+      await steps.seedPages(root, schema, generation);
+    }
+    await finalizeWikiWith(steps, root, draft, generation.writtenPages, generation.seedSlugs, {
+      scoped: options.changeFilter !== undefined,
+      embeddings: options.embeddings !== false,
+    });
   });
 }
 

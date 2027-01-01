@@ -4,20 +4,37 @@
  * the process model configuration.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { AnswerPending } from "../utils/answer-pending.js";
 import { assertEveryVectorValid } from "../utils/embeddings-validate.js";
 import type { EmbeddingStoreV3 } from "../utils/embeddings-store.js";
 import { MAX_BINARY_STORE_BYTES } from "../utils/embeddings-binary.js";
 import type { EmbeddingInputType, LLMProvider } from "../utils/provider.js";
+import type { CompilerAnswerProblem, CompilerUnusableAnswer } from "./compiler-answer.js";
 import type {
   CompilerChatCall, CompilerEmbeddingCall, CompilerOperationContent, CompilerOperationModels, CompilerOperationRequest,
 } from "./compiler-operation-types.js";
 
 const storage = new AsyncLocalStorage<CompilerModelScope>();
 
+/** The numbers of a `page_limit_exceeded` refusal. */
+export interface CompilerPageLimit {
+  /** The pages that need vectors in this compile. */
+  readonly pages: number;
+  /** The most of them one compile can take. */
+  readonly maxPages: number;
+}
+
 /** Raised when a supported scope cannot admit or finish an operation. */
 export class CompilerOperationError extends Error {
-  constructor(readonly code: string) {
+  /** Only with the code `answer_unusable`: the answers the host has to replace. */
+  readonly answers?: readonly CompilerUnusableAnswer[];
+  /** Only with the code `page_limit_exceeded`. */
+  readonly pageLimit?: CompilerPageLimit;
+
+  constructor(readonly code: string, { answers, pageLimit }: Pick<CompilerOperationError, "answers" | "pageLimit"> = {}) {
     super(code);
+    if (answers) this.answers = answers;
+    if (pageLimit) this.pageLimit = Object.freeze({ ...pageLimit });
     this.name = "CompilerOperationError";
   }
 }
@@ -25,6 +42,21 @@ export class CompilerOperationError extends Error {
 /** Current scope, including a closed scope inherited by a continuation. */
 export function compilerModelScope(): CompilerModelScope | undefined {
   return storage.getStore();
+}
+
+/** What a compile in steps needs to know next to a chat request. */
+export interface CompilerAnswerUse {
+  /** Set by a caller that itself decides whether it can use the answer, and may ask again. */
+  readonly attempt?: number;
+  /** Gets the id of the answer. */
+  readonly answerIds?: string[];
+}
+
+/** The saved answers of a compile in steps. Both functions throw where the compile has to wait for a new answer. */
+export interface CompilerStepAnswers {
+  /** The answer to `call`. With an `attempt`, one in the wrong form is empty text, so that the caller asks again. */
+  readonly complete: (call: CompilerChatCall, use: CompilerAnswerUse) => Promise<string>;
+  readonly reject: (ids: readonly string[], reason: CompilerAnswerProblem) => never;
 }
 
 /** One scope's immutable callback bindings and first failure. */
@@ -38,7 +70,8 @@ export class CompilerModelScope {
   private snapshot: EmbeddingStoreV3 | undefined;
   private question: { text: string; vector: Promise<number[][]> } | undefined;
 
-  constructor(request: CompilerOperationRequest) {
+  /** @param steps - Set for a compile in steps, which looks answers up instead of asking for them. */
+  constructor(request: CompilerOperationRequest, private readonly steps?: CompilerStepAnswers) {
     this.kind = request.kind;
     this.signal = request.signal;
     this.content = Object.freeze({ ...request.content });
@@ -58,6 +91,15 @@ export class CompilerModelScope {
 
   readonly kind: CompilerOperationRequest["kind"];
   readonly signal: AbortSignal | undefined;
+
+  /** Pass on a missing answer, which is no failure; latch anything else. */
+  private failed(error: unknown): never {
+    if (error instanceof AnswerPending) {
+      this.check();
+      throw error;
+    }
+    return this.refuse(error);
+  }
 
   /** Latch the first failure even when the compiler catches it. */
   refuse(error: unknown): never {
@@ -80,7 +122,7 @@ export class CompilerModelScope {
       this.check();
       return result;
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     } finally {
       this.closed = true;
     }
@@ -101,17 +143,24 @@ export class CompilerModelScope {
   /** Dispatch a tagged completion exactly once, without provider retries. */
   // Accessed through compilerModelScope() by the shared chat utility.
   // fallow-ignore-next-line unused-class-member
-  async complete(request: CompilerChatCall): Promise<string> {
+  async complete(request: CompilerChatCall, use: CompilerAnswerUse = {}): Promise<string> {
     this.check();
     if (!request.purpose.startsWith(this.kind + ".")) this.refuse(new CompilerOperationError("unsupported_purpose"));
     try {
-      const output = await this.models.complete(request);
+      const output = await (this.steps ? this.steps.complete(request, use) : this.models.complete(request));
       this.check();
       if (typeof output !== "string") this.refuse(new CompilerOperationError("model_output_invalid"));
       return output;
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     }
+  }
+
+  /** Name answers the compile cannot use to the host of a compile in steps; nothing for any other. */
+  // Accessed through compilerModelScope() by the shared chat utility.
+  // fallow-ignore-next-line unused-class-member
+  rejectAnswers(ids: readonly string[], reason: CompilerAnswerProblem): void {
+    this.steps?.reject(ids, reason);
   }
 
   /** Retrieve a batch with exact width and cardinality checks. */
@@ -126,7 +175,7 @@ export class CompilerModelScope {
       assertEveryVectorValid(output, this.models.embedding.dimensions);
       return output.map((vector) => Array.from(vector));
     } catch (error) {
-      return this.refuse(error);
+      return this.failed(error);
     }
   }
 
