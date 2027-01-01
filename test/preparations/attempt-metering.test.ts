@@ -355,10 +355,11 @@ function exactQuote(request: HostModelQuoteRequestV1): HostModelQuoteObservation
   return { ...base, quoteDigest: hostModelQuoteDigest(base) };
 }
 
+/** Prices without an end date: the invocation reads the real clock. */
 function priceTable(priceUsdPerUnit: number): HostPriceTableV1 {
   return {
     schemaVersion: 1, currency: "USD", validFrom: "2026-01-01T00:00:00.000Z",
-    validUntil: "2027-01-01T00:00:00.000Z", entries: [{
+    validUntil: "9999-12-31T23:59:59.999Z", entries: [{
       brokerContract: "model:1.0.0", service: "test-service", modelOrSku: "test-model",
       unit: "token", priceUsdPerUnit,
     }],
