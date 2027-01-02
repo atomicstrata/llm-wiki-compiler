@@ -18,6 +18,7 @@ import { rejectAnswers } from "../utils/reject-answers.js";
 import type { SourceSlice } from "./prompt-budget.js";
 import { fitPageRequest, type ContextPage } from "./prompt-fit.js";
 import { addObsidianMeta } from "./obsidian.js";
+import { extractedPagePromptVersion } from "./extraction-output.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
 import { normalizeCitationsInBody } from "./citation-normalize.js";
 import { openingSentence } from "./page-summary.js";
@@ -165,7 +166,7 @@ function buildMergedFrontmatter(
   };
   addObsidianMeta(frontmatterFields, entry.concept.concept, entry.concept.tags ?? []);
   addProvenanceMeta(frontmatterFields, entry.concept);
-  addModelProvenanceMeta(frontmatterFields);
+  addModelProvenanceMeta(frontmatterFields, extractedPagePromptVersion());
   return buildFrontmatter(frontmatterFields);
 }
 
