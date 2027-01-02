@@ -59,6 +59,13 @@ export interface LLMTool {
   input_schema: Record<string, unknown>;
 }
 
+/** An image to send to a model that can read images. */
+export interface LLMImage {
+  mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+  /** The file's bytes in base64. */
+  data: string;
+}
+
 /** Embedding input purpose for providers that tune document/query vectors. */
 export type EmbeddingInputType = "document" | "query";
 
@@ -77,6 +84,8 @@ export interface LLMProvider {
     tools: LLMTool[],
     maxTokens: number,
   ): Promise<string>;
+  /** Answer `prompt` about an image. Absent when the provider cannot send images. */
+  describeImage?(prompt: string, image: LLMImage, maxTokens: number): Promise<string>;
   /** Return a single embedding vector for the given text. */
   embed(text: string, inputType?: EmbeddingInputType): Promise<number[]>;
   /** Embed multiple texts in a single provider-native request (optional). */
