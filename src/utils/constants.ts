@@ -122,6 +122,7 @@ export const SUPPORTED_PROVIDER_INPUTS = [
   "trustedrouter",
   "kunavo",
   "sidehop",
+  "xindu",
 ] as const;
 
 /** Normalize accepted LLMWIKI_PROVIDER aliases to provider implementation names. */
@@ -178,6 +179,7 @@ export const PROVIDER_MODELS: Record<string, string> = {
   // compile's extraction pass sends `tool_choice: required`; this default accepts
   // it, while some Sidehop models only accept `auto`.
   sidehop: "glm-5.3",
+  xindu: "gpt-6.3-astra",
 };
 
 /** Default Ollama API base URL. */
@@ -221,6 +223,9 @@ export const KUNAVO_BASE_URL = "https://api.kunavo.com/v1";
 
 /** Sidehop OpenAI-compatible API base URL. */
 export const SIDEHOP_BASE_URL = "https://api.sidehop.com/v1";
+
+/** Xindu OpenAI-compatible API base URL. */
+export const XINDU_BASE_URL = "https://xindu.xyz/v1";
 
 /**
  * Default request timeout for cloud OpenAI-compatible providers (10 minutes).

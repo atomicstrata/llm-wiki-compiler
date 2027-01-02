@@ -1,0 +1,49 @@
+---
+title: "Xindu"
+description: "Configure Xindu for chat and tool calls with a dedicated key and a separate embedding backend."
+---
+
+The `xindu` provider sends chat, streaming and tool requests to
+`https://xindu.xyz/v1/chat/completions`. It uses its own endpoint and key,
+even when you have OpenAI credentials configured.
+
+<Warning>
+  Xindu receives prompts, source excerpts and tool results. Its
+  [archive notice](https://xindu.xyz/legal/data-archive) says it stores full
+  conversations, including request bodies, delivered outputs and media.
+  The current default is three days. The actual period can vary with the
+  record's expiry time, configuration, legal obligations or incident handling.
+  The notice does not say which upstream serves a particular request or how
+  long that upstream keeps the data.
+</Warning>
+
+## Setup
+
+[Get an API key](https://xindu.xyz) and supply `XINDU_API_KEY` through your
+shell or secret manager. A missing or blank key stops the request.
+
+In a wiki with sources you can share, run
+
+```bash
+export LLMWIKI_PROVIDER=xindu
+export LLMWIKI_EMBEDDINGS=off
+llmwiki compile
+```
+
+This writes pages under `wiki/` and skips embedding refreshes. To use semantic
+search, unset `LLMWIKI_EMBEDDINGS` and set `LLMWIKI_EMBEDDING_PROVIDER` to a
+[configured embedding backend](/configuration/environment-variables#embeddings)
+such as `ollama`. The Xindu adapter does not serve embeddings.
+
+## Model selection
+
+The default is `gpt-6.3-astra`. Set `LLMWIKI_MODEL` to a model your key can
+use, such as `claude-opus-5-6` or `gemini-4-argon`. For concept extraction,
+choose a route that accepts `tool_choice: required`.
+
+To list the model IDs available to your key, run
+
+```bash
+curl -fsS https://xindu.xyz/v1/models \
+  -H "Authorization: Bearer ${XINDU_API_KEY:?Set XINDU_API_KEY first}"
+```

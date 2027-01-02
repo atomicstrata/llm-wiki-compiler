@@ -40,6 +40,7 @@ const { setEnv, restore } = createEnvSnapshot([
   "STRAITLY_API_KEY",
   "TRUSTEDROUTER_API_KEY",
   "SIDEHOP_API_KEY",
+  "XINDU_API_KEY",
 ]);
 
 afterEach(restore);
@@ -119,6 +120,7 @@ const CHAT_ONLY_GATEWAYS = [
   { provider: "trustedrouter", keyVar: "TRUSTEDROUTER_API_KEY" },
   { provider: "kunavo", keyVar: "KUNAVO_API_KEY" },
   { provider: "sidehop", keyVar: "SIDEHOP_API_KEY" },
+  { provider: "xindu", keyVar: "XINDU_API_KEY" },
 ] as const;
 
 for (const { provider, keyVar } of CHAT_ONLY_GATEWAYS) {

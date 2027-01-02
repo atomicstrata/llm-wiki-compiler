@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Providers
+
+- Add the optional `xindu` chat and tool provider with its own `XINDU_API_KEY`. Embeddings require a separate provider or `LLMWIKI_EMBEDDINGS=off`.
+
 ### Compile
 
 - Add `runCompilerStep`: a host compile that can wait for its model answers. Each step uses the answers the host has saved and ends by naming the requests that are still open, so no process has to stay alive while a model works. The result is the one an uninterrupted compile makes of the same answers; only an answer with a malformed concept, or with a vector that does not fit in 32-bit numbers, is refused where an ordinary compile can go on. With it come `compilerRequestId`, `checkCompilerAnswer`, `COMPILER_STEP_CONTRACT` and the code `answer_unusable`.

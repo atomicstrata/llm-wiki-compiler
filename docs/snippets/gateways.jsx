@@ -102,6 +102,14 @@ export const GATEWAYS = [
     embeddings: false,
     vendorSays: "TrustedRouter says ordinary inference keeps no prompts or outputs. Upstream retention depends on the route, and llmwiki does not ask for zero retention unless you set it. On 27 December 2026 every route for the default model was marked zero retention.",
   },
+  {
+    id: "xindu",
+    name: "Xindu",
+    keyVar: "XINDU_API_KEY",
+    defaultModel: "gpt-6.3-astra",
+    embeddings: false,
+    vendorSays: "Xindu says it stores full conversations for three days by default. The period can vary. Its notice does not specify retention by the upstream provider.",
+  },
 ]
 
 /** Drop-down that shows one gateway's key facts and links to its page. */

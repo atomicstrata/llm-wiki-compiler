@@ -89,7 +89,8 @@
                   "configuration/gateways/runcrate",
                   "configuration/gateways/sidehop",
                   "configuration/gateways/straitly",
-                  "configuration/gateways/trustedrouter"
+                  "configuration/gateways/trustedrouter",
+                  "configuration/gateways/xindu"
                 ]
               },
               "configuration/environment-variables",
