@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach } from "bun:test";
 import {
   AtlasCloudProvider,
   resolveAtlasCloudApiKeyFromEnv,
-  resolveAtlasCloudBaseURLFromEnv,
+  resolveAtlasCloudEndpointFromEnv,
 } from "../src/providers/atlascloud.js";
 import { ATLASCLOUD_BASE_URL } from "../src/utils/constants.js";
 
@@ -42,10 +42,25 @@ describe("AtlasCloudProvider", () => {
     expect(resolveAtlasCloudApiKeyFromEnv()).toBe("alias-key");
   });
 
-  it("resolves the Atlas Cloud base URL alias", () => {
+  it("resolves the Atlas Cloud base URL alias and names it if the URL redirects", () => {
     process.env.ATLAS_CLOUD_BASE_URL = "https://atlas-proxy.example/v1";
 
-    expect(resolveAtlasCloudBaseURLFromEnv()).toBe("https://atlas-proxy.example/v1");
+    const { baseURL, redirectAdvice } = resolveAtlasCloudEndpointFromEnv();
+    expect(baseURL).toBe("https://atlas-proxy.example/v1");
+    expect(redirectAdvice).toContain("set ATLAS_CLOUD_BASE_URL to");
+  });
+
+  it("prefers ATLASCLOUD_BASE_URL over the alias for both the URL and the name", () => {
+    process.env.ATLASCLOUD_BASE_URL = "https://primary.example/v1";
+    process.env.ATLAS_CLOUD_BASE_URL = "https://alias.example/v1";
+
+    const { baseURL, redirectAdvice } = resolveAtlasCloudEndpointFromEnv();
+    expect(baseURL).toBe("https://primary.example/v1");
+    expect(redirectAdvice).toContain("set ATLASCLOUD_BASE_URL to");
+  });
+
+  it("has no setting to name when the built-in URL is used", () => {
+    expect(resolveAtlasCloudEndpointFromEnv()).toEqual({ baseURL: "https://api.atlascloud.ai/v1" });
   });
 
   it("throws on embed() with a helpful message", async () => {

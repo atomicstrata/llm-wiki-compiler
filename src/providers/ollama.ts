@@ -9,6 +9,7 @@
 import type { LLMMessage, LLMTool } from "../utils/provider.js";
 import { readTimeoutEnv } from "./openai.js";
 import { OpenAICompatibleGateway } from "./openai-compatible-gateway.js";
+import { fetchWithoutRedirects } from "./endpoint-redirects.js";
 import {
   EMBEDDING_MODELS,
   OLLAMA_DEFAULT_HOST,
@@ -91,6 +92,14 @@ function buildNativeChatBody(
   };
 }
 
+/**
+ * What to do when the host in `setting` redirects. A native request has no
+ * `/v1` in its path, so the message says that the setting still needs it.
+ */
+function ollamaRedirectAdvice(setting: string): string {
+  return `Check that address, then set ${setting} to the final address, with any path prefix and ending in /v1, such as https://host/ollama/v1.`;
+}
+
 /** Read assistant content from a successful Ollama `/api/chat` JSON body. */
 function readNativeChatContent(data: { message?: { content?: string } }): string {
   const content = data.message?.content;
@@ -109,12 +118,12 @@ async function postNativeChat(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`${nativeBaseUrl}/api/chat`, {
+    const response = await fetchWithoutRedirects(`${nativeBaseUrl}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: controller.signal,
-    });
+    }, ollamaRedirectAdvice("OLLAMA_HOST"));
     if (!response.ok) {
       const detail = await response.text();
       throw new Error(`Ollama /api/chat failed (${response.status}): ${detail}`);
@@ -136,7 +145,9 @@ export class OllamaProvider extends OpenAICompatibleGateway {
     super(model, {
       baseURL: options.baseURL,
       apiKey: "ollama",
+      redirectAdvice: ollamaRedirectAdvice("OLLAMA_HOST"),
       embeddingsBaseURL: options.embeddingsBaseURL,
+      embeddingsRedirectAdvice: ollamaRedirectAdvice("OLLAMA_EMBEDDINGS_HOST"),
       embeddingModel: options.embeddingModel,
       timeoutMs,
     });

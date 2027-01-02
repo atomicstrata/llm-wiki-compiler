@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `binaryEmbeddings` and `maxEmbeddingBytes` to `runCompilerOperation` compiles. The first saves the vectors in the smaller binary file, `embeddings.bin`, and leaves no `embeddings.json` next to it; a project that has only the JSON file is converted, and vectors that are still up to date are copied without a model call. The second is the most bytes that file may have: a compile whose vectors would not fit is refused with the code `embedding_limit_exceeded` before any text is embedded. Without the options nothing changes, and `LLMWIKI_BINARY_EMBEDDINGS` still does not affect these compiles. `SDK_FEATURES.binaryEmbeddings` and `SDK_FEATURES.maxEmbeddingBytes` tell whether a version supports them.
 - Adding links is much faster in a compile that adds thousands of pages. A page is searched only for titles whose words it contains; the links are the same.
 
+### Providers
+
+- Requests to a hosted gateway, to Ollama, or to an OpenAI-compatible URL you set no longer follow HTTP redirects. Before, a 307 or 308 sent the whole prompt on to the other address, and a 301, 302 or 303 turned the request into an empty one that failed without a clear reason. Now the request stops with a message that says where the redirect points and which setting to correct, or asks you to report it when the gateway's address is built into llmwiki. If your setup relies on a redirect, set the base URL to the final address. This applies to `OPENAI_BASE_URL`, `OPENAI_EMBEDDINGS_BASE_URL`, `OLLAMA_HOST`, `OLLAMA_EMBEDDINGS_HOST`, `ATLASCLOUD_BASE_URL` (also as `ATLAS_CLOUD_BASE_URL`) and `LLMWIKI_EXTRACTION_BASE_URL`. OpenAI's own default endpoint does not change. Thanks to cooldk for the proposal ([#406](https://github.com/atomicstrata/llm-wiki-compiler/issues/406)).
+
 ### Fixed
 
 - `llmwiki ingest-session` keeps only the text of ChatGPT messages that contain an image or voice recording. Before, each such part was saved as "[object Object]", which could also become the title. Thanks to gvdnikhil ([#419](https://github.com/atomicstrata/llm-wiki-compiler/pull/419)).
