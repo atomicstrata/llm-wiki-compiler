@@ -431,6 +431,18 @@ not guarantees provided by this adapter.
   </Tab>
 </Tabs>
 
+## Redirects
+
+llmwiki does not follow HTTP redirects when it sends a request to a hosted gateway, to Ollama, or to an OpenAI-compatible URL you set. A redirect could pass your prompt to a server you did not choose. The request fails at once with the redirect's status, the address it points to, and what to correct.
+
+Set the final address yourself:
+
+- Use `https://` if the server redirects from `http://`, and the host name the server settles on.
+- Give the API base URL, usually ending in `/v1`, not the address of a single request such as `/v1/chat/completions`.
+- For Ollama, keep any path prefix and end in `/v1`, for example `https://host/ollama/v1`.
+
+This applies to `OPENAI_BASE_URL`, `OPENAI_EMBEDDINGS_BASE_URL`, `OLLAMA_HOST`, `OLLAMA_EMBEDDINGS_HOST`, `ATLASCLOUD_BASE_URL` (also as `ATLAS_CLOUD_BASE_URL`) and `LLMWIKI_EXTRACTION_BASE_URL`. The addresses of the other gateways are built into llmwiki, so please [report a redirect](https://github.com/atomicstrata/llm-wiki-compiler/issues) from one of them. OpenAI's default endpoint, used when `OPENAI_BASE_URL` is not set, is not affected.
+
 ## Dedicated extraction endpoint
 
 You can send only concept extraction to a separate OpenAI-compatible server, for example a small local model, while your configured provider keeps writing pages, selecting query context and answering questions.

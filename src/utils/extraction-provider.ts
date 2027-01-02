@@ -8,6 +8,7 @@
  */
 import { OpenAIProvider } from "../providers/openai.js";
 import { OpenAIRequestConfigError } from "../providers/openai-request.js";
+import { baseURLAdvice } from "../providers/endpoint-redirects.js";
 import { getProvider, getActiveProviderName, resolveActiveModelId, type LLMProvider } from "./provider.js";
 
 const SETTINGS = ["LLMWIKI_EXTRACTION_MODEL", "LLMWIKI_EXTRACTION_BASE_URL", "LLMWIKI_EXTRACTION_API_KEY"] as const;
@@ -50,6 +51,7 @@ export function getExtractionProvider(): LLMProvider {
   if (!config) return getProvider();
   return new OpenAIProvider(config.model, {
     baseURL: config.baseURL, apiKey: config.apiKey, toolMode: "json_schema", isolateCredentials: true,
+    redirectAdvice: baseURLAdvice("LLMWIKI_EXTRACTION_BASE_URL"),
   });
 }
 

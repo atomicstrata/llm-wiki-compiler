@@ -17,6 +17,7 @@ import { AnswerPending, inTurn } from "./answer-pending.js";
 import { workDone } from "./compile-progress.js";
 import type { EmbeddingInputType, LLMProvider } from "./provider.js";
 import { compilerModelScope } from "../sdk/compiler-model-scope.js";
+import { isRedirectRefusal } from "../providers/endpoint-redirects.js";
 import {
   EMBED_BATCH_SIZES,
   EMBED_BATCH_SIZE_FALLBACK,
@@ -90,6 +91,8 @@ export function isIntegrityError(err: unknown): boolean {
 }
 
 export function isAuthError(err: unknown): boolean {
+  // The message of a refused redirect names a host, which may contain one of the words below.
+  if (isRedirectRefusal(err)) return false;
   const s = statusOf(err);
   if (s === 401 || s === 403) return true;
   return /api[_ ]?key|unauthor|forbidden|not set/i.test(messageOf(err));
@@ -105,6 +108,7 @@ export function isRequestTooLarge(err: unknown): boolean {
 }
 
 export function isTransient(err: unknown): boolean {
+  if (isRedirectRefusal(err)) return false; // as in isAuthError
   const s = statusOf(err);
   if (s === 429 || (s !== undefined && s >= 500)) return true;
   return /etimedout|econnreset|socket hang up|network|fetch failed|timeout/i.test(messageOf(err));

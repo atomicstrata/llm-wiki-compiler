@@ -9,6 +9,7 @@
 import { RETRY_COUNT, RETRY_BASE_MS, RETRY_MULTIPLIER } from "./constants.js";
 import { getProvider } from "./provider.js";
 import { getExtractionProvider } from "./extraction-provider.js";
+import { isRedirectRefusal } from "../providers/endpoint-redirects.js";
 import type { LLMMessage, LLMTool } from "./provider.js";
 import { note } from "./output.js";
 import { assertRequestFits } from "./prompt-limit.js";
@@ -39,9 +40,9 @@ function sleep(ms: number): Promise<void> {
 // (rate-limit), which is transient and worth retrying.
 const NON_RETRIABLE_RE = /^4(?!29)\d\d\b/;
 
-/** Return true for client errors that will never succeed on retry (e.g. 401, 403). */
+/** Return true for errors that will never succeed on retry: a 401 or 403, or a refused redirect. */
 function isNonRetriable(error: unknown): boolean {
-  if ((error as { nonRetryable?: unknown })?.nonRetryable === true) return true;
+  if ((error as { nonRetryable?: unknown })?.nonRetryable === true || isRedirectRefusal(error)) return true;
   const msg = error instanceof Error ? error.message : String(error);
   return NON_RETRIABLE_RE.test(msg);
 }

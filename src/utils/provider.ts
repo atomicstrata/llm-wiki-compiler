@@ -28,7 +28,7 @@ import { OfflineProvider } from "../providers/offline.js";
 import {
   AtlasCloudProvider,
   resolveAtlasCloudApiKeyFromEnv,
-  resolveAtlasCloudBaseURLFromEnv,
+  resolveAtlasCloudEndpointFromEnv,
 } from "../providers/atlascloud.js";
 import { RuncrateProvider } from "../providers/runcrate.js";
 import { MorseProvider } from "../providers/morse.js";
@@ -39,6 +39,7 @@ import { KunavoProvider } from "../providers/kunavo.js";
 import { TrustedRouterProvider } from "../providers/trustedrouter.js";
 import { StraitlyProvider } from "../providers/straitly.js";
 import { SidehopProvider } from "../providers/sidehop.js";
+import { baseURLAdvice } from "../providers/endpoint-redirects.js";
 import { warnDefaultModel } from "../providers/default-model-notice.js";
 import {
   resolveAnthropicAuthFromEnv,
@@ -154,7 +155,9 @@ export function buildProvider(providerName: string): LLMProvider {
     case "openai":
       return new OpenAIProvider(getModelForProvider("openai"), {
         baseURL: readOptionalEnv("OPENAI_BASE_URL"),
+        redirectAdvice: baseURLAdvice("OPENAI_BASE_URL"),
         embeddingsBaseURL: readOptionalEnv("OPENAI_EMBEDDINGS_BASE_URL"),
+        embeddingsRedirectAdvice: baseURLAdvice("OPENAI_EMBEDDINGS_BASE_URL"),
         embeddingsApiKey: readOptionalEnv("OPENAI_EMBEDDINGS_API_KEY"),
         embeddingModel: readOptionalEnv("LLMWIKI_EMBEDDING_MODEL"),
       });
@@ -286,7 +289,7 @@ function getAtlasCloudProvider(): AtlasCloudProvider {
   return new AtlasCloudProvider(
     getModelForProvider("atlascloud"),
     apiKey,
-    resolveAtlasCloudBaseURLFromEnv(),
+    resolveAtlasCloudEndpointFromEnv(),
   );
 }
 

@@ -15,6 +15,7 @@ import { assertVectorValid, normalizeEmbeddingData } from "../utils/embeddings-v
 import { reasoningParams, tokenLimitParams } from "./openai-request.js";
 import { extraBodyParams } from "./openai-extra-body.js";
 import { isolatedCredentialOptions } from "./openai-isolated-credentials.js";
+import { builtInURLAdvice, refuseRedirects } from "./endpoint-redirects.js";
 import { schemaToolRequest, validatedSchemaOutput, type OpenAIToolMode } from "./openai-structured-output.js";
 
 /**
@@ -30,6 +31,8 @@ function loadOpenAI(): typeof OpenAI {
 /** Construction options for an OpenAI-compatible provider. */
 interface OpenAIProviderOptions {
   baseURL?: string;
+  /** What a user should do when `baseURL` redirects. Defaults to reporting it, as for a built-in URL. */
+  redirectAdvice?: string;
   apiKey?: string;
   /**
    * `json_schema` sends the one tool's schema as a strict `response_format` for
@@ -44,6 +47,8 @@ interface OpenAIProviderOptions {
    */
   isolateCredentials?: boolean;
   embeddingsBaseURL?: string;
+  /** The same advice for `embeddingsBaseURL`. */
+  embeddingsRedirectAdvice?: string;
   /**
    * Credential for the EMBEDDINGS endpoint, when it differs from the chat one.
    * Without this the embeddings client reuses `apiKey`/OPENAI_API_KEY, which
@@ -170,6 +175,15 @@ export function translateToolToOpenAI(
   };
 }
 
+/**
+ * The endpoint of one SDK client. A base URL of its own never follows
+ * redirects; without one the client is stock OpenAI and keeps the SDK's fetch.
+ */
+function endpointOptions(baseURL: string | undefined, advice: string | undefined) {
+  if (!baseURL) return { baseURL: null };
+  return { baseURL, fetch: refuseRedirects(advice ?? builtInURLAdvice(baseURL)) };
+}
+
 /** OpenAI-backed LLM provider. */
 export class OpenAIProvider implements LLMProvider {
   protected readonly client: OpenAI;
@@ -190,7 +204,7 @@ export class OpenAIProvider implements LLMProvider {
     const timeout = options.timeoutMs ?? resolveOpenAITimeoutMs() ?? OPENAI_DEFAULT_TIMEOUT_MS;
     this.client = new (loadOpenAI())({
       apiKey: resolvedKey,
-      baseURL: options.baseURL ?? null,
+      ...endpointOptions(options.baseURL, options.redirectAdvice),
       timeout,
       ...(options.isolateCredentials ? isolatedCredentialOptions(resolvedKey) : {}),
     });
@@ -214,7 +228,9 @@ export class OpenAIProvider implements LLMProvider {
       apiKey,
       // Falls back to the chat base URL: when only the credential differs, the
       // endpoint is unchanged.
-      baseURL: options.embeddingsBaseURL ?? options.baseURL ?? null,
+      ...(options.embeddingsBaseURL
+        ? endpointOptions(options.embeddingsBaseURL, options.embeddingsRedirectAdvice)
+        : endpointOptions(options.baseURL, options.redirectAdvice)),
       timeout,
       ...(options.isolateCredentials ? isolatedCredentialOptions(apiKey) : {}),
     });

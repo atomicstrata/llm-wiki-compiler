@@ -17,6 +17,10 @@ export interface GatewayOptions {
   apiKey: string;
   embeddingModel?: string;
   embeddingsBaseURL?: string;
+  /** What to do when `baseURL` redirects. Leave it out for a URL the user cannot set. */
+  redirectAdvice?: string;
+  /** The same for `embeddingsBaseURL`. */
+  embeddingsRedirectAdvice?: string;
   timeoutMs?: number;
 }
 

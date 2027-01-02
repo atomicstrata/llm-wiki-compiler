@@ -2,7 +2,8 @@
  * @file Verify the credential and destination together at the HTTP boundary.
  * OpenAI-compatible clients can inherit the OpenAI key, URL, account ids and
  * custom headers. Supply all of them as competing defaults and intercept every
- * request. Only the `openai` provider may send them.
+ * request. Only the `openai` provider may send them. The same requests show
+ * which endpoints refuse a redirect: all but stock OpenAI.
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { OpenAICompatibleGateway } from "../src/providers/openai-compatible-gateway.js";
@@ -65,18 +66,19 @@ function selectProvider(provider: string): void {
 
 /** Intercept every request and answer it with `body`. */
 function captureRequests(body: unknown) {
-  const requests: Array<{ url: string; headers: Headers }> = [];
+  const requests: Array<{ url: string; headers: Headers; redirect: RequestRedirect | undefined }> = [];
   stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    requests.push({ url: String(url), headers: new Headers(init.headers) });
+    requests.push({ url: String(url), headers: new Headers(init.headers), redirect: init.redirect });
     return Response.json(body);
   });
   return requests;
 }
 
-/** Assert one request went to `url` with only `key` and nothing from the OpenAI settings. */
+/** Assert one request went to `url`, not to be redirected, with only `key` and nothing from the OpenAI settings. */
 function expectIsolated(requests: ReturnType<typeof captureRequests>, url: string, key: string): void {
   expect(requests.map((request) => request.url)).toEqual([url]);
-  const { headers } = requests[0]!;
+  const { headers, redirect } = requests[0]!;
+  expect(redirect).toBe("manual");
   expect(headers.get("authorization")).toBe(`Bearer ${key}`);
   for (const name of ["openai-organization", "openai-project", "x-proxy-token"]) {
     expect(headers.has(name)).toBe(false);
@@ -126,6 +128,27 @@ describe("OpenAI-compatible credential isolation", () => {
     expect(headers.get("openai-organization")).toBe("leaked-organization");
     expect(headers.get("openai-project")).toBe("leaked-project");
     expect(headers.get("x-proxy-token")).toBe("mine");
+  });
+
+  it("leaves stock OpenAI's redirect handling to the SDK", async () => {
+    selectProvider("openai");
+    stubEnv("OPENAI_BASE_URL", undefined);
+    const requests = captureRequests(CHAT_REPLY);
+    await getProvider().complete("Reply briefly", [{ role: "user", content: "Hello" }], 16);
+    expect(requests.map(({ url, redirect }) => ({ url, redirect })))
+      .toEqual([{ url: "https://api.openai.com/v1/chat/completions", redirect: undefined }]);
+  });
+});
+
+describe("a redirect from a built-in gateway URL", () => {
+  afterEach(() => { restoreGlobals(); restoreEnv(); });
+
+  it.each(gateways.filter(([name]) => name !== "ollama"))("%s asks the user to report it", async (provider, _variable, endpoint) => {
+    selectProvider(provider);
+    stubGlobal("fetch", async () => new Response(null, { status: 308, headers: { location: "https://moved.example/v1" } }));
+    const failure = getProvider().complete("Reply briefly", [{ role: "user", content: "Hello" }], 16);
+    await expect(failure).rejects.toThrow("308 The model endpoint answered with a redirect to https://moved.example.");
+    await expect(failure).rejects.toThrow(`${endpoint} is built into llmwiki, so please report this at https://github.com/`);
   });
 });
 
