@@ -46,12 +46,15 @@ interface Publisher {
   build: (force?: boolean, refresh?: boolean) => Promise<{ sequence: number; packageCount: number }>;
 }
 
+/** When the workspace's first keys are made. It names them, and no test here rotates to that month. */
+const CREATED_AT = new Date("2026-07-15T00:00:00Z");
+
 /** A ready workspace plus an out-of-workspace output directory. */
 async function publisher(): Promise<Publisher> {
   const root = await roots.create("pub");
   const dir = path.join(root, "workspace");
   const out = path.join(root, "dist");
-  const init = await initWorkspace(dir, { tap: "community", publisher: "acme" });
+  const init = await initWorkspace(dir, { tap: "community", publisher: "acme", now: CREATED_AT });
   const paths = resolveWorkspacePaths(dir);
   return {
     paths,
