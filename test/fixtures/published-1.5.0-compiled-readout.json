@@ -1,0 +1,39 @@
+{
+  "pages": {
+    "pages": []
+  },
+  "sources": {
+    "sources": [
+      {
+        "id": "harbor-note.md",
+        "title": "harbor note",
+        "source": "../harbor-note.md",
+        "sourceType": "file",
+        "ingestedAt": "2026-11-23T09:29:46.376Z",
+        "body": "\nHarbor lanterns are inspected every Tuesday.\nThe north pier has three lamps.\n\n"
+      }
+    ]
+  },
+  "status": {
+    "pages": {
+      "concepts": 0,
+      "queries": 0,
+      "total": 0
+    },
+    "sources": 1,
+    "lastCompiledAt": "2026-11-23T09:29:51.441Z",
+    "stalePages": [],
+    "staleCount": 0,
+    "orphanedPages": [],
+    "orphanedCount": 0,
+    "stateStatus": "ok",
+    "pendingCandidates": 0,
+    "pendingChanges": [
+      {
+        "file": "harbor-note.md",
+        "status": "changed"
+      }
+    ],
+    "pendingChangesCount": 1
+  }
+}
