@@ -82,6 +82,7 @@
                   "configuration/gateways/atlara",
                   "configuration/gateways/atlascloud",
                   "configuration/gateways/hopscotch",
+                  "configuration/gateways/infer",
                   "configuration/gateways/kunavo",
                   "configuration/gateways/morse",
                   "configuration/gateways/nodecode",
